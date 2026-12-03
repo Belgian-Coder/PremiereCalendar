@@ -170,8 +170,10 @@ there, never here.
 - **Heavy builds off this machine.** For full validation or packaging, request the
   bridge instead of building on WINDOWS11-VM:
   `python -B eng/request-release.py --target <target> --mode validate --host auto --execution-context console --ssh-config $HOME/.ssh/build-release/config`
-  (targets: `nas-linux-amd64`). `auto` picks PC-MARC, then MacBook-Pro (only for targets
-  that list it in `hosts`), then WINDOWS11-VM, and skips busy or offline hosts.
+  (targets: `nas-linux-amd64`). `auto` tries only the hosts a target lists in its `hosts` field
+  (PC-MARC first, then MacBook-Pro, then WINDOWS11-VM), skipping busy or offline
+  ones; without `hosts` it stays on the target's own host. Add a host to `hosts`
+  only after validate and package passed there.
   It builds committed source only, so commit first. Quick focused tests may stay local.
 - **Build once.** A `package` or `upload` request reuses an earlier successful
   package of the same commit and version on that host (`reusedFrom` in the result).

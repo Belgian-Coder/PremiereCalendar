@@ -88,10 +88,18 @@ class HostUnavailable(RequestError):
 
 def allowed_hosts(target):
     # Explicit "hosts" lists every host (any OS) that may run the target's commands.
-    # Without it, every host whose native OS/architecture matches the target may.
+    # Without it, every host whose native OS/architecture matches the target may
+    # (explicit --host only; --host auto uses auto_hosts).
     if "hosts" in target:
         return list(target["hosts"])
     return [h for h in HOSTS if HOSTS[h][1:] == (target["platform"], target["architecture"])]
+
+
+def auto_hosts(target):
+    # --host auto is opt-in per target: only hosts the manifest lists as verified.
+    # Without "hosts" it stays on the declared host, because some targets have
+    # host-bound side effects (for example a staging stack only one host serves).
+    return list(target["hosts"]) if "hosts" in target else [target["host"]]
 
 
 def require(condition, message):
@@ -336,7 +344,7 @@ def check_pinned_ignores(root, commit, manifest):
 
 def auto_candidates(target, args):
     """Hosts --host auto may try, in owner priority order. Offline; no probing."""
-    candidates = [h for h in AUTO_ORDER if h in allowed_hosts(target)]
+    candidates = [h for h in AUTO_ORDER if h in auto_hosts(target)]
     bridge_config = getattr(args, "bridge_config", None)
     if bridge_config is not None:
         # An explicit bridge config never silently falls back to a default route:
