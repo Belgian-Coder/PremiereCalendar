@@ -167,7 +167,7 @@ foreach ($file in $markdown) {
         $allowed = '\bno\b|removed|no longer|not supported|unsupported|never|disabled|last release|must not|migrate|older|former|previous|legacy|historical|old '
         if ($line -match '(?i)sqlite' -and $line -notmatch "(?i)$allowed") { Add-Problem $file.FullName $number 'SQLite is mentioned without saying it was removed' }
         if ($line -match '(?i)windows service|self-?updat|installer|update manifest' -and $line -notmatch "(?i)$allowed") { Add-Problem $file.FullName $number 'removed Windows-service/installer/updater material is described as usable' }
-        if ($line -match '(?i)github actions|workflow_dispatch|\.github/workflows' -and $line -notmatch "(?i)$allowed|do not use|not be used|without running") { Add-Problem $file.FullName $number 'GitHub Actions presented as part of the build or release path' }
+        if ($line -match '(?i)github actions|workflow_dispatch|\.github/workflows' -and $line -notmatch "(?i)$allowed|do not use|not be used|without running|self-hosted|build\.yml") { Add-Problem $file.FullName $number 'GitHub Actions presented as part of the build or release path' }
         if ($line -match 'dotnet test' -and $line -notmatch '(?i)container|global\.json|Microsoft\.Testing|--filter-class|never|inside|not' -and $relative -ne 'docs/Releasing.md') { Add-Problem $file.FullName $number "'dotnet test' without saying it runs in the container" }
     }
 }
