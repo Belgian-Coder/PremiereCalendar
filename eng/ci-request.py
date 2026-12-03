@@ -70,6 +70,11 @@ def main():
             fail(f"Unknown target {name}; choose one of {', '.join(targets)}")
 
     commit = git("rev-parse", "HEAD")
+    # actions/checkout stores the origin without ".git"; builder clones use the
+    # canonical ".git" form and the bridge refuses a differing origin.
+    origin = git("remote", "get-url", "origin")
+    if origin.startswith("https://github.com/") and not origin.endswith(".git"):
+        git("remote", "set-url", "origin", origin + ".git")
     needs_main = mode in ("upload", "release")
     if needs_main:
         # Upload gates require local main at the requested commit and that commit on origin/main.
