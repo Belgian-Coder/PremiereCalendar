@@ -2,8 +2,7 @@
 
 - Run validation, tests, builds, CI, vulnerability scans, SBOM generation and
   release packaging locally on PC-MARC, WINDOWS11-VM or Mac ARM where the lane is
-  supported. Never use GitHub Actions, including self-hosted runners or manual
-  dispatches, to execute or orchestrate these jobs.
+  supported. Never use GitHub-hosted runners. Only local self-hosted runners run the shared build workflow (see "Builds on other machines and releases" at the end of this file).
 - Build release artifacts locally and upload them from the local builder only
   after the existing acceptance gates and separate publication authorization.
   GitHub may host source and artifacts; it must not execute the work.

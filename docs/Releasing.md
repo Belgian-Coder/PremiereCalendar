@@ -1,14 +1,14 @@
 # Releasing
 
-A release is built, tested, scanned and packaged **locally**, then uploaded from the local builder. Never run or orchestrate validation, tests, builds or CI with GitHub Actions, including self-hosted runners or manual dispatches. The former CI and Container entrypoints are removed (see `AGENTS.md`). GitHub may host source and uploaded artifacts only. The supported release builder is Windows x64 with its local WSL Linux/amd64 engine; Mac ARM remains a static-check lane. Production is the Docker stack on the NAS (Portainer stack 20, endpoint 2: the app, PostgreSQL and a backup service) and a release changes exactly one thing there: the app image digest. PostgreSQL, application data and backups are preserved.
+A release is built, tested, scanned and packaged **locally**, then uploaded from the local builder. GitHub Actions run only on local self-hosted `build-dispatch` runners through the shared `.github/workflows/build.yml`, never on GitHub-hosted runners (see "Builds on other machines and releases" in `AGENTS.md`). The former CI and Container entrypoints are removed. GitHub may host source and uploaded artifacts only. The supported release builder is Windows x64 with its local WSL Linux/amd64 engine; Mac ARM remains a static-check lane. Production is the Docker stack on the NAS (Portainer stack 20, endpoint 2: the app, PostgreSQL and a backup service) and a release changes exactly one thing there: the app image digest. PostgreSQL, application data and backups are preserved.
 
 The scripts live in `D:\Projects\PremiereCalendar\eng\release`. They are plain PowerShell 7 and Python 3 and replace the former helper folders that sat outside the repository. This page is the runbook for the whole release; each script also has built-in help (`Get-Help <script> -Full`).
 
 ## Local replacements for removed workflows
 
 The retired workflow files remain in Git history. Their useful work belongs to
-the canonical local scripts below; no workflow dispatcher or self-hosted runner
-is required. Former host SDK setup, hosted Chromium setup and automatic registry
+the canonical local scripts below; the shared `build.yml` on local self-hosted
+runners is the only workflow. Former host SDK setup, hosted Chromium setup and automatic registry
 login are obsolete and are not copied into the local path.
 
 | Former job recipe | Canonical local replacement and retained evidence |

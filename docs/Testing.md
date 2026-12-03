@@ -3,9 +3,8 @@
 ## Local-only execution
 
 Validation, tests, builds and CI run locally on PC-MARC, WINDOWS11-VM or Mac ARM
-where the lane is supported. Never execute or orchestrate them with GitHub Actions,
-including self-hosted runners or manual dispatches. The former workflow
-entrypoints are removed; source pushes do not request remote validation.
+where the lane is supported. GitHub Actions run only on local self-hosted `build-dispatch` runners through the shared `.github/workflows/build.yml`, never on GitHub-hosted runners. The former workflow
+entrypoints are removed.
 
 From a PowerShell 7 session in the native checkout, run source checks with:
 

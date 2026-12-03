@@ -242,8 +242,7 @@ pwsh -NoProfile -File D:\Projects\PremiereCalendar\eng\Invoke-Validation.ps1 -Ch
 
 Validation, tests, builds, CI, vulnerability scans, SBOM generation and release
 packaging run locally on the supported PC-MARC, WINDOWS11-VM or Mac ARM lane.
-GitHub Actions must never execute or orchestrate these jobs, including self-hosted
-runners and manual dispatches. The former workflow entrypoints are removed.
+GitHub Actions run only on local self-hosted `build-dispatch` runners through the shared `.github/workflows/build.yml`, never on GitHub-hosted runners (see "Builds on other machines and releases" in AGENTS.md). The former workflow entrypoints are removed.
 GitHub may host source and artifacts uploaded from the local builder without
 running CI. Canonical commands are in [local-only execution](docs/Testing.md#local-only-execution). The scripted end-to-end release (fresh NAS backup,
 isolated restore check, build, NuGet audit, scan and SBOM, tests, smoke test, image
