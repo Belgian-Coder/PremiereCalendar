@@ -1,0 +1,50 @@
+# Shared template from Infrastructure/Scripts/build-release/github/build.yml.
+# Keep repository copies identical. Runs only on local self-hosted runners;
+# the bridge picks PC-MARC, then MacBook-Pro, then WINDOWS11-VM and builds once.
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target from eng/release-targets.json, or all
+        default: all
+        required: true
+      mode:
+        description: release = upload where supported, else package
+        type: choice
+        options: [package, validate, upload, release]
+        default: package
+      version:
+        description: Version parameter (only for targets that declare one)
+        required: false
+      parameters:
+        description: Extra NAME=VALUE pairs separated by ;
+        required: false
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, build-dispatch]
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          clean: true
+      - name: Build on best available machine
+        shell: pwsh
+        env:
+          CI_TARGET: ${{ inputs.target }}
+          CI_MODE: ${{ github.ref_type == 'tag' && 'release' || inputs.mode }}
+          CI_VERSION: ${{ inputs.version }}
+          CI_PARAMETERS: ${{ inputs.parameters }}
+        run: python -B eng/ci-request.py

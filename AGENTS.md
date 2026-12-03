@@ -159,3 +159,26 @@ Preserve warm dependencies and OS/cache isolation. Remove only proven task-owned
 disposable files and clean, pushed worktrees after reviewing ignored contents
 and checking resolved paths stay in the project; retain unknown data, caches,
 evidence and recovery branches. Never force worktree removal or sweep/prune.
+
+## Builds on other machines and releases
+
+Owner decision 2026-12-03. It replaces every older rule in this repository and
+its docs that forbids GitHub Actions, self-hosted runners or manual dispatch:
+only the local self-hosted runner flow below is allowed. Shared tooling from `Infrastructure/Scripts/build-release`;
+change `eng/request-release.py`, `eng/ci-request.py` and `.github/workflows/build.yml`
+there, never here.
+
+- **Heavy builds off this machine.** For full validation or packaging, request the
+  bridge instead of building on WINDOWS11-VM:
+  `python -B eng/request-release.py --target <target> --mode validate --host auto --execution-context console --ssh-config $HOME/.ssh/build-release/config`
+  (targets: `nas-linux-amd64`). `auto` picks PC-MARC, then MacBook-Pro (only for targets
+  that list it in `hosts`), then WINDOWS11-VM, and skips busy or offline hosts.
+  It builds committed source only, so commit first. Quick focused tests may stay local.
+- **Build once.** A `package` or `upload` request reuses an earlier successful
+  package of the same commit and version on that host (`reusedFrom` in the result).
+- **Release.** Push a tag `v<version>` on a commit that is on `main`. The local
+  self-hosted `build-dispatch` runner runs `build.yml`: each target is packaged
+  once and uploaded where the target supports upload. Tagging and pushing still
+  need the owner's approval and every existing release gate.
+- **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/PremiereCalendar -f target=all -f mode=package -f version=<x.y.z>`.
+  Never use GitHub-hosted runners or add other workflows.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import fnmatch
 import glob
@@ -14,6 +15,7 @@ import platform
 import re
 import shutil
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -26,7 +28,11 @@ HOSTS = {
     "pc-marc": ("PC-MARC", "windows", "x64"),
     "macbook-pro": ("MacBook-Pro", "macos", "arm64"),
 }
+# Owner priority for --host auto (2026-12-03): fastest first, VM last.
+AUTO_ORDER = ("pc-marc", "macbook-pro", "windows11-vm")
 MODES = ("validate", "package", "upload")
+# Runs kept per lane; older non-upload runs are pruned automatically.
+RETAIN_RUNS = 20
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
@@ -37,12 +43,55 @@ PLACEHOLDER = re.compile(r"\{(output|target|commit|jobs|param:" + PARAM_NAME + r
 LAUNCHER = "import sys; n=int(sys.stdin.buffer.readline()); s=sys.stdin.buffer.read(n); exec(compile(s,'request-release.py','exec'),{'__name__':'__remote__'})"
 CONSOLE_PYTHON = {
     "windows11-vm": "C:/Users/marcp/AppData/Local/Programs/Python/Python312/python.exe",
+    "pc-marc": "C:/Users/marcp/AppData/Roaming/uv/python/cpython-3.12.11-windows-x86_64-none/python.exe",
     "macbook-pro": "/Library/Frameworks/Python.framework/Versions/3.10/bin/python3",
 }
+BRIDGE_GUARD = "ps7-sha256-held-read-handle"
+WINDOWS_BRIDGE_GUARD = r"""$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$config=ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__CONFIG__')))
+$handle=$null
+$code=125
+try {
+    if($env:COMPUTERNAME -ine $config.expectedHost){throw 'Host mismatch'}
+    $path=[IO.Path]::GetFullPath($config.path)
+    if($path -ine $config.path.Replace('/','\')){throw 'Noncanonical bridge path'}
+    $node=$path
+    while($node){
+        $item=Get-Item -LiteralPath $node -Force
+        if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Linked bridge path'}
+        $node=[IO.Path]::GetDirectoryName($node)
+    }
+    $handle=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($handle)).ToLowerInvariant()
+    if($hash -cne $config.sha256){throw 'Bridge hash mismatch'}
+    & $path -PythonExecutable $config.python -TimeoutSeconds ([int]$config.timeoutSeconds)
+    $code=$LASTEXITCODE
+    if($null -eq $code){throw 'Missing bridge exit code'}
+} catch {
+    [Console]::Out.WriteLine('{"exitCode":125,"error":"Pinned Windows bridge refused; verify host, protected path and SHA-256"}')
+    $code=125
+} finally {
+    if($null -ne $handle){$handle.Dispose()}
+}
+exit $code
+"""
 
 
 class RequestError(Exception):
     pass
+
+
+class HostUnavailable(RequestError):
+    """Host could not start the request (offline, busy or refused); auto may try the next host."""
+
+
+def allowed_hosts(target):
+    # Explicit "hosts" lists every host (any OS) that may run the target's commands.
+    # Without it, every host whose native OS/architecture matches the target may.
+    if "hosts" in target:
+        return list(target["hosts"])
+    return [h for h in HOSTS if HOSTS[h][1:] == (target["platform"], target["architecture"])]
 
 
 def require(condition, message):
@@ -110,12 +159,17 @@ def load_manifest(raw):
     for name, target in targets.items():
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name), "Unsafe target identifier")
         target_fields = {"host", "platform", "architecture", "commands", "artifacts", "uploadPolicy", "notes"}
-        require(isinstance(target, dict) and target_fields <= set(target) <= target_fields | {"parameters"},
+        require(isinstance(target, dict) and target_fields <= set(target) <= target_fields | {"parameters", "hosts"},
             f"{name}: missing/unknown target fields")
         host = target["host"]
         require(isinstance(host, str) and host in HOSTS, f"{name}: unsupported host")
         require((target["platform"], target["architecture"]) == HOSTS[host][1:],
                 f"{name}: host/platform/architecture mismatch")
+        if "hosts" in target:
+            hosts = target["hosts"]
+            require(isinstance(hosts, list) and hosts and all(isinstance(h, str) and h in HOSTS for h in hosts) and
+                    len(set(hosts)) == len(hosts) and host in hosts,
+                    f"{name}: hosts must be a unique list of known hosts that includes host")
         require(target["uploadPolicy"] in ("existing-gates", "draft-only", "unsupported"), "Invalid uploadPolicy")
         require(isinstance(target["notes"], list) and all(isinstance(x, str) for x in target["notes"]), "notes must be strings")
         parameters = target.get("parameters", {})
@@ -280,7 +334,21 @@ def check_pinned_ignores(root, commit, manifest):
                     not fields[2].startswith(b"!"), f"{key} must be ignored by pinned source .gitignore files")
 
 
-def resolve_plan(root, args):
+def auto_candidates(target, args):
+    """Hosts --host auto may try, in owner priority order. Offline; no probing."""
+    candidates = [h for h in AUTO_ORDER if h in allowed_hosts(target)]
+    bridge_config = getattr(args, "bridge_config", None)
+    if bridge_config is not None:
+        # An explicit bridge config never silently falls back to a default route:
+        # Windows hosts without a pinned entry are not candidates.
+        with Path(bridge_config).open("rb") as stream:
+            listed = json.loads(stream.read(16385)).get("hosts", {})
+        candidates = [h for h in candidates if HOSTS[h][1] != "windows" or h in listed]
+    require(candidates, "No host is allowed for this target under --host auto")
+    return candidates
+
+
+def resolve_plan(root, args, host_override=None):
     commit_arg = args.commit or "HEAD"
     require(args.commit is None or re.fullmatch(r"[0-9a-fA-F]{40}", args.commit), "--commit requires an exact full 40-character Git SHA")
     commit = git(root, "rev-parse", "--verify", f"{commit_arg}^{{commit}}").stdout.decode().strip()
@@ -289,15 +357,29 @@ def resolve_plan(root, args):
     manifest = load_manifest(git(root, "show", f"{commit}:eng/release-targets.json").stdout)
     require(args.target in manifest["targets"], f"Unsupported target: {args.target}")
     target = manifest["targets"][args.target]
-    host = args.host or target["host"]
-    require(HOSTS[host][1:] == (target["platform"], target["architecture"]), "Host override is incompatible with target platform/architecture")
+    candidates = None
+    if host_override is None and args.host == "auto":
+        require(not args.remote_python and not args.remote_root,
+                "--host auto uses per-host defaults; --remote-python/--remote-root need an explicit --host")
+        candidates = auto_candidates(target, args)
+        host = candidates[0]
+    else:
+        host = host_override or args.host or target["host"]
+    require(host in HOSTS and host in allowed_hosts(target), "Host is not allowed for this target (platform/architecture or hosts list)")
+    native_os = HOSTS[host][1]
     require(1 <= args.jobs <= MAX_JOBS, f"--jobs must be in 1..{MAX_JOBS}")
     require(1 <= args.timeout_seconds <= 86400, "--timeout-seconds must be in 1..86400")
     require(args.execution_context != "console" or 30 <= args.timeout_seconds <= 14400,
             "Console --timeout-seconds must be in 30..14400 (host bridge bound)")
     interpreter = args.remote_python or (CONSOLE_PYTHON.get(host) if args.execution_context == "console" else None)
     if interpreter:
-        interpreter = validate_python_path(interpreter, target["platform"])
+        interpreter = validate_python_path(interpreter, native_os)
+    bridge = None
+    bridge_config = getattr(args, "bridge_config", None)
+    if bridge_config is not None and not (args.host == "auto" and native_os != "windows"):
+        require(args.execution_context == "console" and native_os == "windows",
+                "--bridge-config requires Windows console execution")
+        bridge = load_bridge_config(bridge_config, host)
     require(args.mode == "plan" or args.execution_context != "console" or interpreter,
             "Console execution on this host requires an explicit --remote-python native interpreter path")
     mode = args.mode
@@ -312,10 +394,11 @@ def resolve_plan(root, args):
         require(commit == git(root, "rev-parse", "HEAD").stdout.decode().strip(), "Upload requires current source branch HEAD")
     parameters, missing = resolve_parameters(target, args.parameter, phases if mode != "plan" else list(target["commands"]))
     require(mode == "plan" or not missing, "Missing --parameter values: " + ", ".join(missing))
-    remote_root = args.remote_root or (f"D:/Projects/{manifest['project']}" if target["platform"] == "windows" else f"~/Projects/{manifest['project']}")
-    validate_remote_root(remote_root, target["platform"])
-    return {"schemaVersion": 1, "manifest": manifest, "commit": commit, "target": args.target,
+    remote_root = args.remote_root or (f"D:/Projects/{manifest['project']}" if native_os == "windows" else f"~/Projects/{manifest['project']}")
+    validate_remote_root(remote_root, native_os)
+    plan = {"schemaVersion": 1, "manifest": manifest, "commit": commit, "target": args.target,
             "host": host, "mode": mode, "phases": phases, "jobs": args.jobs,
+            "reuse": not getattr(args, "no_reuse", False),
             "remoteRoot": remote_root, "retrieveArtifacts": bool(args.output_dir),
             "commands": {p: target["commands"][p] for p in phases or target["commands"]},
             "parameters": parameters, "unresolvedParameters": missing,
@@ -323,6 +406,11 @@ def resolve_plan(root, args):
             "executionContext": args.execution_context, "remotePython": interpreter,
             "timeoutSeconds": args.timeout_seconds,
             "expectedHost": HOSTS[host][0], "sourcePolicy": "committed-bundle-only"}
+    if bridge is not None:
+        plan.update(windowsBridge=bridge, bridgeGuard=BRIDGE_GUARD)
+    if candidates is not None:
+        plan["hostCandidates"] = candidates
+    return plan
 
 
 def validate_remote_root(value, os_name):
@@ -347,13 +435,65 @@ def validate_python_path(value, os_name):
     return value
 
 
+def validate_windows_bridge(value):
+    require(isinstance(value, dict) and set(value) == {"path", "sha256"},
+            "Windows bridge must contain exactly path and sha256")
+    path, sha256 = value["path"], value["sha256"]
+    require(isinstance(path, str) and len(path) <= 260 and ".." not in path and
+            re.fullmatch(r"C:/ProgramData/BuildRelease/Invoke-NativeBuildJob[A-Za-z0-9._-]*\.ps1", path, re.I),
+            "Bridge path must be a direct-child Invoke-NativeBuildJob*.ps1 under C:/ProgramData/BuildRelease")
+    require(isinstance(sha256, str) and re.fullmatch(r"[0-9a-f]{64}", sha256),
+            "Bridge sha256 must be exactly 64 lowercase hexadecimal characters")
+    return {"path": path, "sha256": sha256}
+
+
+def load_bridge_config(path, host):
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "Duplicate bridge-config key")
+            result[key] = value
+        return result
+
+    with Path(path).open("rb") as stream:
+        raw = stream.read(16385)
+    require(len(raw) <= 16384, "Bridge config exceeds 16 KiB")
+    config = json.loads(raw, object_pairs_hook=unique_object)
+    require(isinstance(config, dict) and set(config) == {"schemaVersion", "hosts"} and
+            type(config["schemaVersion"]) is int and config["schemaVersion"] == 1,
+            "Bridge config requires schemaVersion 1 and hosts only")
+    hosts = config["hosts"]
+    require(isinstance(hosts, dict) and hosts and set(hosts) <= {"pc-marc", "windows11-vm"},
+            "Bridge config hosts must be pc-marc or windows11-vm")
+    selections = {name: validate_windows_bridge(value) for name, value in hosts.items()}
+    require(host in selections, f"Bridge config has no entry for selected host: {host}")
+    return selections[host]
+
+
+def pinned_windows_command(plan, interpreter):
+    require(plan.get("bridgeGuard") == BRIDGE_GUARD, "Unknown Windows bridge guard")
+    bridge = validate_windows_bridge(plan["windowsBridge"])
+    config = dict(bridge, expectedHost=HOSTS[plan["host"]][0], python=interpreter,
+                  timeoutSeconds=plan["timeoutSeconds"])
+    source = WINDOWS_BRIDGE_GUARD.replace("__CONFIG__", base64.b64encode(json_bytes(config)).decode("ascii"))
+    command = subprocess.list2cmdline([
+        "C:/Program Files/PowerShell/7/pwsh.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+        "-EncodedCommand", base64.b64encode(source.encode("utf-16-le")).decode("ascii")])
+    require(len(command) < 8191, "Pinned bridge command exceeds Windows cmd.exe limit")
+    return command
+
+
 def remote_command(plan, probed_python=None):
     native_os = HOSTS[plan["host"]][1]
     interpreter = plan["remotePython"]
+    require("windowsBridge" not in plan or (plan["executionContext"] == "console" and native_os == "windows"),
+            "Pinned Windows bridge requires Windows console execution")
     if plan["executionContext"] == "console":
         require(interpreter, "Console interpreter path is unresolved")
         interpreter = validate_python_path(interpreter, native_os)
         if native_os == "windows":
+            if "windowsBridge" in plan:
+                return pinned_windows_command(plan, interpreter)
             # OpenSSH's verified cmd.exe default shell starts PS7 directly.
             # No PowerShell 5 wrapper/pipeline may decode the binary protocol.
             return subprocess.list2cmdline([
@@ -540,7 +680,65 @@ def collect_artifacts(output, patterns):
     return sorted(results, key=lambda artifact: artifact["path"])
 
 
-def execute_commands(worktree, output, request, project_root):
+def package_parameters(target, parameters):
+    # Values that can change validate/package output; upload-only inputs are excluded.
+    names = {m.group(1)[6:] for phase in ("validate", "package") for argv in target["commands"].get(phase, [])
+             for arg in argv for m in PLACEHOLDER.finditer(arg) if m.group(1).startswith("param:")}
+    return {k: v for k, v in parameters.items() if k in names}
+
+
+def run_results(lane):
+    """(run_dir, result-or-None) for every run in this lane, oldest first."""
+    runs = []
+    for run_dir in lane.glob("run-*"):
+        if not run_dir.is_dir() or run_dir.is_symlink():
+            continue
+        try:
+            result = json.loads((run_dir / "result.json").read_bytes())
+        except (OSError, ValueError):
+            result = None
+        runs.append((run_dir.stat().st_mtime, run_dir, result))
+    return [(d, r) for _, d, r in sorted(runs, key=lambda item: (item[0], item[1].name))]
+
+
+def find_reusable_package(lane, worktree, request, target):
+    """Newest successful package run for the same commit, branch context and package inputs."""
+    wanted = package_parameters(target, request["parameters"])
+    for run_dir, result in reversed(run_results(lane)):
+        if not (isinstance(result, dict) and result.get("mode") == "package" and result.get("exitCode") == 0 and
+                result.get("commit") == request["commit"] and result.get("sourceBranch", "?") == request["sourceBranch"] and
+                isinstance(result.get("parameters"), dict) and package_parameters(target, result["parameters"]) == wanted):
+            continue
+        try:
+            output = within(worktree, Path(result["output"]))
+        except RequestError:
+            continue
+        if not output.is_dir():
+            continue
+        # Reuse only if every recorded artifact is still present and unchanged.
+        current = {a["path"]: a for a in collect_artifacts(output, target["artifacts"])}
+        if result.get("artifacts") and all(current.get(a["path"]) == a for a in result["artifacts"]):
+            return run_dir, output
+    return None
+
+
+def prune_runs(lane, root):
+    """Keep at most RETAIN_RUNS-1 older runs so a new run fits; upload runs are release evidence and kept."""
+    runs = run_results(lane)
+    removable = [(d, r) for d, r in runs if not (isinstance(r, dict) and r.get("mode") == "upload")]
+    excess = len(runs) - (RETAIN_RUNS - 1)
+    for run_dir, result in removable[:max(0, excess)]:
+        if isinstance(result, dict) and isinstance(result.get("output"), str):
+            clone_run = Path(result["output"]).parent
+            with contextlib.suppress(RequestError, OSError):
+                # Only the clone-local run folder of the same name inside this project root.
+                if clone_run.name == run_dir.name and within(root, clone_run).is_dir():
+                    shutil.rmtree(clone_run)
+        within(lane, run_dir)
+        shutil.rmtree(run_dir)
+
+
+def execute_commands(worktree, output, request, project_root, phases=None):
     results = []
     original_root = Path(project_root).resolve()
     require(Path(worktree).resolve().is_relative_to(original_root), "Execution clone is outside the validated native project root")
@@ -550,7 +748,7 @@ def execute_commands(worktree, output, request, project_root):
                        BUILD_RELEASE_PROJECT_ROOT=str(original_root))
     variables = {"output": str(output), "target": request["target"], "commit": request["commit"], "jobs": str(request["jobs"])}
     target = request["manifest"]["targets"][request["target"]]
-    for phase in request["phases"]:
+    for phase in request["phases"] if phases is None else phases:
         for index, argv in enumerate(target["commands"][phase]):
             resolved = interpolate(argv, variables, request["parameters"])
             if resolved[0] in ("python", "python3", "python.exe", "python3.exe"):
@@ -591,7 +789,8 @@ def remote_main():
     manifest = load_manifest(json_bytes(request["manifest"]))
     require(request["host"] in HOSTS and request["target"] in manifest["targets"], "Invalid request target")
     target = manifest["targets"][request["target"]]
-    require(HOSTS[request["host"]][1:] == (target["platform"], target["architecture"]), "Request target/host mismatch")
+    require(request["host"] in allowed_hosts(target), "Request target/host mismatch")
+    native_os, native_arch = HOSTS[request["host"]][1:]
     require(request["mode"] in MODES and request["phases"] == list(MODES[:MODES.index(request["mode"]) + 1]), "Invalid phase sequence")
     require(all(target["commands"].get(p) for p in request["phases"]), "Unsupported mode")
     if request["mode"] == "upload":
@@ -604,7 +803,7 @@ def remote_main():
     require(re.fullmatch(r"[0-9a-f]{40}", request["commit"]), "Invalid commit")
     require(isinstance(request["bundleSize"], int) and 0 < request["bundleSize"] <= 8 * 1024**3, "Bundle size must be in 1..8 GiB")
     actual = verify_host(request["host"])
-    validate_remote_root(request["remoteRoot"], target["platform"])
+    validate_remote_root(request["remoteRoot"], native_os)
     root = Path(request["remoteRoot"]).expanduser()
     require(not root.is_symlink() and root.resolve() == Path(os.path.abspath(root)), "Linked remote project root forbidden")
     root = root.resolve()
@@ -626,11 +825,13 @@ def remote_main():
     if new_state:
         state.mkdir(parents=True)
     ownership(state, {"project": manifest["project"]}, create=new_state)
-    lane = within(root, state / (request["target"] + "-" + target["platform"] + "-" + target["architecture"]))
+    # Lanes are per executing host OS/architecture, so cross-OS targets never share state.
+    lane = within(root, state / (request["target"] + "-" + native_os + "-" + native_arch))
     lane.mkdir(exist_ok=True)
     with lock(lane / "request.lock"):
-        # Retain at most 20 request directories; fail rather than delete old evidence.
-        require(len(list(lane.glob("run-*"))) < 20, f"Request metadata limit reached: {lane}; archive reviewed evidence explicitly")
+        # Owner decision 2026-12-03: prune oldest non-upload runs automatically.
+        prune_runs(lane, root)
+        require(len(list(lane.glob("run-*"))) < RETAIN_RUNS, f"Request metadata limit reached by upload evidence: {lane}; archive reviewed evidence explicitly")
         run_dir = lane / ("run-" + uuid.uuid4().hex)
         run_dir.mkdir()
         bundle = run_dir / "source.bundle"
@@ -665,7 +866,16 @@ def remote_main():
             output = clone_run / "output"
             output.mkdir()
             started = time.monotonic()
-            commands, code = execute_commands(worktree, output, request, root)
+            phases = list(request["phases"])
+            reused = None
+            if request.get("reuse") is True and request["mode"] in ("package", "upload"):
+                found = find_reusable_package(lane, worktree, request, target)
+                if found:
+                    # Build once: copy the verified earlier package output; skip validate/package.
+                    reused = found[0].name
+                    shutil.copytree(found[1], output, dirs_exist_ok=True)
+                    phases = [p for p in phases if p == "upload"]
+            commands, code = execute_commands(worktree, output, request, root, phases)
             within(worktree, output)
             artifacts = collect_artifacts(output, target["artifacts"]) if code == 0 else []
             require(code != 0 or request["mode"] == "validate" or artifacts,
@@ -673,7 +883,9 @@ def remote_main():
             result = {"schemaVersion": 1, "host": actual, "commit": request["commit"], "target": request["target"],
                       "mode": request["mode"], "commands": commands, "elapsedSeconds": round(time.monotonic() - started, 3),
                       "exitCode": code, "artifacts": artifacts, "output": str(output),
-                      "executionContext": request["executionContext"], "pythonExecutable": sys.executable}
+                      "executionContext": request["executionContext"], "pythonExecutable": sys.executable,
+                      "parameters": request["parameters"], "sourceBranch": request["sourceBranch"],
+                      "phasesExecuted": phases, "reusedFrom": reused}
             (run_dir / "result.json").write_bytes(json_bytes(result) + b"\n")
             sys.stdout.buffer.write(json_bytes(result) + b"\n")
             sys.stdout.buffer.flush()
@@ -710,13 +922,31 @@ def ssh_args(host, config=None):
                      "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", host]
 
 
+def is_local_host(host):
+    """True when the selected executor is this machine (runner/dispatcher on a builder)."""
+    expected = HOSTS[host][0]
+    if platform.system() == "Darwin":
+        actual = run(["scutil", "--get", "LocalHostName"], check=False).stdout.decode().strip()
+    else:
+        actual = os.environ.get("COMPUTERNAME") or platform.node()
+    return actual.lower() == expected.lower()
+
+
+def transport_argv(ssh, host, command):
+    """Run the fixed native command over strict SSH, or directly when the executor is local.
+    Local Windows bridges accept an elevated local caller exactly like administrative SSH."""
+    if ssh is None:
+        return command if HOSTS[host][1] == "windows" else ["/bin/sh", "-c", command]
+    return ssh + [command]
+
+
 def probe_python(ssh, host):
     candidates = ("py -3", "python", "python3") if HOSTS[host][1] == "windows" else ("python3",)
     code = "import sys; print('REQUEST_RELEASE_PYTHON',sys.version_info.major,sys.version_info.minor)"
     findings = []
     for candidate in candidates:
         try:
-            proc = subprocess.run(ssh + [f'{candidate} -c "{code}"'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25)
+            proc = subprocess.run(transport_argv(ssh, host, f'{candidate} -c "{code}"'), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25)
         except subprocess.TimeoutExpired:
             findings.append(candidate + ": probe timeout")
             continue
@@ -827,12 +1057,15 @@ def dispatch(root, args, plan):
         create_bundle(root, plan["commit"], bundle)
         require(bundle.stat().st_size <= 8 * 1024**3, "Source bundle exceeds 8 GiB")
         request = dict(plan, bundleSize=bundle.stat().st_size, bundleSha256=digest(bundle), origin=origin)
-        ssh = ssh_args(plan["host"], args.ssh_config)
-        python = probe_python(ssh, plan["host"]) if plan["executionContext"] == "current" and not plan["remotePython"] else None
+        ssh = None if is_local_host(plan["host"]) else ssh_args(plan["host"], args.ssh_config)
+        try:
+            python = probe_python(ssh, plan["host"]) if plan["executionContext"] == "current" and not plan["remotePython"] else None
+        except RequestError as exc:
+            raise HostUnavailable(str(exc)) from exc
         command = remote_command(plan, python)
         source = Path(__file__).read_bytes()
         with tempfile.TemporaryFile(dir=scratch) as errors:
-            proc = subprocess.Popen(ssh + [command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
+            proc = subprocess.Popen(transport_argv(ssh, plan["host"], command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
             timer, expired = start_deadline(proc, plan["timeoutSeconds"])
             try:
                 try:
@@ -844,9 +1077,14 @@ def dispatch(root, args, plan):
                     # Host preflight can refuse before consuming the source frame.
                     with contextlib.suppress(BrokenPipeError):
                         proc.stdin.close()
-                result = read_json_line(proc.stdout, MAX_RESULT)
+                try:
+                    result = read_json_line(proc.stdout, MAX_RESULT)
+                except RequestError as exc:
+                    # No result frame: SSH failed or the host bridge stopped before starting.
+                    raise HostUnavailable(f"{HOSTS[plan['host']][0]}: no result frame ({exc})") from exc
                 if isinstance(result, dict) and "error" in result:
-                    raise RequestError("Remote refusal: " + str(result["error"]))
+                    # Refused before any command ran (busy lock, bridge refusal, prerequisite).
+                    raise HostUnavailable("Remote refusal: " + str(result["error"]))
                 validate_result(result, plan)
                 if args.output_dir:
                     destination = Path(args.output_dir).resolve()
@@ -862,21 +1100,59 @@ def dispatch(root, args, plan):
                     proc.kill()
                 proc.wait()
                 if expired.is_set():
+                    # Never retried on another host: the remote job may still be running.
                     raise RequestError(f"Request timed out after {plan['timeoutSeconds']} seconds; only the owned SSH client was killed. Remote job may still need cancellation.")
                 raise
             finally:
                 timer.cancel()
 
 
+def host_reachable(host, config=None, timeout=4):
+    """Cheap TCP check of the host's resolved SSH endpoint; no login, no commands."""
+    resolved = run(ssh_args(host, config)[:-1] + ["-G", host], check=False).stdout.decode("utf-8", "replace")
+    values = dict(line.split(" ", 1) for line in resolved.splitlines() if " " in line)
+    if is_local_host(host):
+        return True
+    try:
+        with socket.create_connection((values.get("hostname", host), int(values.get("port", "22"))), timeout=timeout):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+def dispatch_auto(root, args, plan):
+    """Try candidate hosts in priority order; fall back only when a host could not start the request."""
+    attempts = []
+    for host in plan["hostCandidates"]:
+        if not host_reachable(host, args.ssh_config):
+            attempts.append({"host": host, "status": "offline"})
+            continue
+        host_plan = resolve_plan(root, args, host_override=host)
+        try:
+            result = dispatch(root, args, host_plan)
+        except HostUnavailable as exc:
+            attempts.append({"host": host, "status": "unavailable", "reason": str(exc)})
+            print(json.dumps({"autoFallback": host, "reason": str(exc)}), file=sys.stderr)
+            continue
+        attempts.append({"host": host, "status": "selected"})
+        result["hostAttempts"] = attempts
+        return result
+    raise RequestError("No candidate host could start the request: " + json.dumps(attempts))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
     parser.add_argument("--mode", choices=("plan",) + MODES, default="plan")
-    parser.add_argument("--host", choices=HOSTS)
+    parser.add_argument("--host", choices=tuple(HOSTS) + ("auto",),
+                        help="Executor; 'auto' tries PC-MARC, then MacBook-Pro, then WINDOWS11-VM among allowed hosts")
+    parser.add_argument("--no-reuse", action="store_true",
+                        help="Always run validate/package even if a matching earlier package exists on the executor")
     parser.add_argument("--commit")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--output-dir")
     parser.add_argument("--ssh-config")
+    parser.add_argument("--bridge-config", help="Explicit local JSON mapping Windows console hosts to protected bridge paths and SHA-256 pins")
     parser.add_argument("--execution-context", choices=("current", "console"), default="current")
     parser.add_argument("--remote-python", help="Exact absolute native interpreter path; console PC-MARC requires this explicitly")
     parser.add_argument("--timeout-seconds", type=int, default=3600, help="SSH execution deadline, 1..86400 seconds; remote job may still need cancellation")
@@ -886,7 +1162,12 @@ def main(argv=None):
     try:
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
         plan = resolve_plan(root, args)
-        result = plan if args.mode == "plan" else dispatch(root, args, plan)
+        if args.mode == "plan":
+            result = plan
+        elif "hostCandidates" in plan:
+            result = dispatch_auto(root, args, plan)
+        else:
+            result = dispatch(root, args, plan)
         print(json.dumps(result, sort_keys=True, indent=2))
         return result.get("exitCode", 0)
     except (RequestError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
