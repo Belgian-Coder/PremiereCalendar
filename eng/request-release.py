@@ -37,6 +37,9 @@ QUEUE_POLL_SECONDS = 60
 # --host auto moves a host behind the others when its CPU load is at or above
 # this percentage or its available memory is below this many GiB.
 LOAD_LIMITS = {"cpu": 70.0, "freeGiB": 8.0}
+# When every allowed host is over LOAD_LIMITS, wait up to this long (--load-wait-seconds)
+# for one to calm down before starting on the least loaded one anyway.
+LOAD_WAIT_SECONDS = 1800
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
@@ -92,6 +95,10 @@ class HostUnavailable(RequestError):
 
 class HostBusy(HostUnavailable):
     """Every build slot (or this target's lane) on the host is in use; retrying later can succeed."""
+
+
+class HostLoaded(Exception):
+    """Every allowed host is over LOAD_LIMITS; waiting a while may give a calmer host."""
 
 
 def busy_refusal(message):
@@ -1204,13 +1211,29 @@ def overloaded(load):
     return load is not None and (load["cpu"] >= LOAD_LIMITS["cpu"] or load["freeGiB"] < LOAD_LIMITS["freeGiB"])
 
 
+def load_wait_active(args):
+    return (getattr(args, "load_wait_seconds", 0) or 0) > 0 and not getattr(args, "load_wait_over", False)
+
+
 def queued(run_once, args, label):
-    """Retry run_once while every candidate is busy, up to --queue-seconds (a local queue)."""
-    deadline = time.monotonic() + max(0, getattr(args, "queue_seconds", 0) or 0)
-    announced = False
+    """Retry run_once while every candidate is busy, up to --queue-seconds (a local queue),
+    and while every candidate is overloaded, up to --load-wait-seconds."""
+    start = time.monotonic()
+    deadline = start + max(0, getattr(args, "queue_seconds", 0) or 0)
+    load_deadline = start + max(0, getattr(args, "load_wait_seconds", 0) or 0)
+    announced = load_announced = False
     while True:
         try:
             return run_once()
+        except HostLoaded as exc:
+            if time.monotonic() + QUEUE_POLL_SECONDS > load_deadline:
+                args.load_wait_over = True
+                print(json.dumps({"loadWaitOver": label, "reason": str(exc)}), file=sys.stderr)
+                continue
+            if not load_announced:
+                print(json.dumps({"waitingForLoad": label, "reason": str(exc), "pollSeconds": QUEUE_POLL_SECONDS}), file=sys.stderr)
+                load_announced = True
+            time.sleep(QUEUE_POLL_SECONDS)
         except HostBusy as exc:
             if time.monotonic() + QUEUE_POLL_SECONDS > deadline:
                 raise RequestError(f"{label}: still busy after the queue wait; nothing was started ({exc})") from exc
@@ -1238,6 +1261,8 @@ def dispatch_auto_once(root, args, plan):
     # Loaded hosts move to the end, least loaded first; they are used only when no
     # host with spare capacity could start the request.
     busy = sorted((x for x in reachable if overloaded(x[1])), key=lambda x: (x[1]["cpu"], -x[1]["freeGiB"]))
+    if reachable and len(busy) == len(reachable) and load_wait_active(args):
+        raise HostLoaded("every allowed host is over the load limit: " + json.dumps(dict(reachable)))
     order = [h for h, load in reachable if not overloaded(load)] + [h for h, _ in busy]
     loads = dict(reachable)
     for host, load in busy:
@@ -1259,6 +1284,15 @@ def dispatch_auto_once(root, args, plan):
     raise RequestError("No candidate host could start the request: " + json.dumps(attempts))
 
 
+def dispatch_fixed_once(root, args, plan):
+    """One allowed host: wait (via queued) while it is overloaded, then dispatch."""
+    if load_wait_active(args):
+        load = host_load(plan["host"], args.ssh_config)
+        if overloaded(load):
+            raise HostLoaded(f"{plan['host']} is over the load limit: " + json.dumps(load))
+    return dispatch(root, args, plan)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
@@ -1267,6 +1301,8 @@ def main(argv=None):
                         help="Executor; 'auto' tries PC-MARC, then MacBook-Pro, then WINDOWS11-VM among the target's hosts, moving loaded hosts last")
     parser.add_argument("--queue-seconds", type=int, default=0,
                         help="When every allowed host is busy, wait and retry for up to this many seconds (0 = fail at once)")
+    parser.add_argument("--load-wait-seconds", type=int, default=LOAD_WAIT_SECONDS,
+                        help="When every allowed host is over the load limit, wait up to this many seconds for one to calm down, then start on the least loaded (0 = no wait)")
     parser.add_argument("--no-reuse", action="store_true",
                         help="Always run validate/package even if a matching earlier package exists on the executor")
     parser.add_argument("--commit")
@@ -1288,7 +1324,7 @@ def main(argv=None):
         elif "hostCandidates" in plan:
             result = dispatch_auto(root, args, plan)
         else:
-            result = queued(lambda: dispatch(root, args, plan), args, f"{plan['host']} busy")
+            result = queued(lambda: dispatch_fixed_once(root, args, plan), args, f"{plan['host']} busy")
         print(json.dumps(result, sort_keys=True, indent=2))
         return result.get("exitCode", 0)
     except (RequestError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

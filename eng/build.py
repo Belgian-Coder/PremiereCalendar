@@ -11,6 +11,9 @@ Queue: when every allowed machine is busy, validate/package wait (default 120 mi
 --queue-minutes) and print one "queued" line; nothing has started while it waits, so
 stopping the command (Ctrl+C) cancels it cleanly. Once a build has started on a machine,
 stopping this command does not stop that build; it finishes or hits its timeout.
+Load: when every allowed machine is over the load limit (70% CPU or under 8 GiB free),
+it first waits for one to calm down (default 30 minutes, --load-wait-minutes), then
+starts on the least loaded one anyway.
 
 Wraps eng/request-release.py with the standard options (--host auto, console context,
 the build-release SSH config) and prints one short line per target instead of the full
@@ -56,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("mode", choices=("where", "validate", "package", "runs", "cancel"))
     parser.add_argument("run_id", nargs="?", help="GitHub run id for cancel")
     parser.add_argument("--queue-minutes", type=int, default=120, help="wait this long for a free machine (0 = fail at once)")
+    parser.add_argument("--load-wait-minutes", type=int, default=30, help="wait this long for an overloaded machine to calm down (0 = start at once)")
     parser.add_argument("--target", action="append", help="target name (repeatable); default: every target")
     parser.add_argument("--version", help="release version for targets that declare a version parameter")
     parser.add_argument("--host", default="auto", help="auto (default) or an explicit host name")
@@ -93,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
         command = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", args.mode,
                    "--host", args.host, "--execution-context", "console", "--timeout-seconds", "14400",
-                   "--queue-seconds", str(max(0, args.queue_minutes) * 60)]
+                   "--queue-seconds", str(max(0, args.queue_minutes) * 60),
+                   "--load-wait-seconds", str(max(0, args.load_wait_minutes) * 60)]
         if SSH_CONFIG.is_file():
             command += ["--ssh-config", str(SSH_CONFIG)]
         params = list(args.parameter)
@@ -105,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         stderr_lines = []
         for line in proc.stderr:
             stderr_lines.append(line)
+            if line.startswith('{"waitingForLoad"'):
+                print(f"{name:24} WAITING every allowed machine is overloaded; waiting for one to calm down (Ctrl+C cancels, nothing started yet)", flush=True)
             if line.startswith('{"queued"'):
                 print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
         stdout = proc.stdout.read()
