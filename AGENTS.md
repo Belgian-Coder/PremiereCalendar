@@ -161,25 +161,36 @@ evidence and recovery branches. Never force worktree removal or sweep/prune.
 
 ## Builds on other machines and releases
 
-Owner decision 2026-12-03. It replaces every older rule in this repository and
-its docs that forbids GitHub Actions, self-hosted runners or manual dispatch:
-only the local self-hosted runner flow below is allowed. Shared tooling from `Infrastructure/Scripts/build-release`;
-change `eng/request-release.py`, `eng/ci-request.py` and `.github/workflows/build.yml`
-there, never here.
+Owner decision 2026-12-03, updated 2026-12-04. It replaces every older rule in
+this repository and its docs that forbids GitHub Actions, self-hosted runners
+or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit once.
 
-- **Heavy builds off this machine.** For full validation or packaging, request the
-  bridge instead of building on WINDOWS11-VM:
-  `python -B eng/request-release.py --target <target> --mode validate --host auto --execution-context console --ssh-config $HOME/.ssh/build-release/config`
-  (targets: `nas-linux-amd64`). `auto` tries only the hosts a target lists in its `hosts` field
-  (PC-MARC first, then MacBook-Pro, then WINDOWS11-VM), skipping offline or busy
-  ones and moving hosts at 70% CPU or with under 8 GiB free memory last; without `hosts` it stays on the target's own host. Add a host to `hosts`
-  only after validate and package passed there.
-  It builds committed source only, so commit first. Quick focused tests may stay local.
-- **Build once.** A `package` or `upload` request reuses an earlier successful
-  package of the same commit and version on that host (`reusedFrom` in the result).
+- **Full validation or packaging: one command.** `python -B eng/build.py validate`
+  (all targets, or `--target <name>`); packaging: `python -B eng/build.py package --version <x.y.z>`.
+  It builds the last commit on the best free machine (PC-MARC, then MacBook-Pro,
+  then WINDOWS11-VM; offline, busy or loaded machines are skipped) and prints one
+  line per target. Commit first: uncommitted changes are refused. Do not run the
+  full suite, container builds or packaging directly on WINDOWS11-VM.
+- **On failure** the line names the failed step and its log path on the build
+  machine; the full result is in `artifacts/remote-release/last-<target>-<mode>.json`.
+  Fix the cause before running again; do not rerun unchanged code.
+- **Quick checks stay local:** focused tests for the files you changed. Never
+  start two heavy runs at once.
+- **Where each target builds** (`python -B eng/build.py where`, first that is free):
+
+  | Target | Machines |
+  |---|---|
+  | `nas-linux-amd64` | windows11-vm |
+
+- **Machine notes.** `nas-linux-amd64` stays on WINDOWS11-VM: validation compares against the live NAS stack (expected old version, digest and stack revision parameters).
 - **Release.** Push a tag `v<version>` on a commit that is on `main`. The local
   self-hosted `build-dispatch` runner runs `build.yml`: each target is packaged
   once and uploaded where the target supports upload. Tagging and pushing still
   need the owner's approval and every existing release gate.
 - **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/PremiereCalendar -f target=all -f mode=package -f version=<x.y.z>`.
   Never use GitHub-hosted runners or add other workflows.
+- **Shared files.** `eng/build.py`, `eng/request-release.py`, `eng/ci-request.py`
+  and `.github/workflows/build.yml` come from `Infrastructure/Scripts/build-release`;
+  change them there, never here. Large reusable inputs (container images,
+  toolchains) live in `\\NAS\Multimedia\Builds`: copy to the local disk and check
+  the `.sha256` first; never build from the share.
