@@ -6,6 +6,7 @@
   "targets": {
     "nas-linux-amd64": {
       "host": "windows11-vm",
+      "hosts": ["pc-marc", "windows11-vm"],
       "platform": "windows",
       "architecture": "x64",
       "parameters": {
