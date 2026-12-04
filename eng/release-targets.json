@@ -24,6 +24,11 @@
         "expectedStackRevision": {
           "requiredModes": ["validate", "package"],
           "pattern": "^[1-9][0-9]{0,5}$|^1000000$"
+        },
+        "wslDistribution": {
+          "default": "Ubuntu-24.04",
+          "hostDefaults": {"pc-marc": "PC-MARC-Dev"},
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
         }
       },
       "commands": {
