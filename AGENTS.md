@@ -176,6 +176,14 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
   Fix the cause before running again; do not rerun unchanged code.
 - **Quick checks stay local:** focused tests for the files you changed. Never
   start two heavy runs at once.
+- **Busy machines: it waits.** When every allowed machine is busy, `build.py`
+  waits up to 120 minutes (`--queue-minutes`) and prints `QUEUED`. Nothing has
+  started yet, so stopping the command cancels it. A build that has started is
+  not stopped by stopping the command; it finishes or times out. Machines run at
+  most 2 builds at once (PC-MARC, MacBook-Pro) or 1 (WINDOWS11-VM).
+- **Follow up or cancel GitHub builds:** `python -B eng/build.py runs` lists recent
+  runs (queued, in progress, done); `gh run watch <id>` follows one;
+  `python -B eng/build.py cancel <id>` cancels a queued or running run.
 - **Where each target builds** (`python -B eng/build.py where`, first that is free):
 
   | Target | Machines |
