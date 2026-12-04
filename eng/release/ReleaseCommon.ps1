@@ -14,7 +14,8 @@ $script:ReleaseRepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..
 $script:ReleaseScriptRoot = $PSScriptRoot
 # Dot-sourcing must work on the macOS static lane (no SystemRoot); execution still requires the Windows/WSL builder.
 $script:ReleaseWsl = if ($env:SystemRoot) { Join-Path $env:SystemRoot 'System32\wsl.exe' } else { 'wsl.exe' }
-$script:ReleaseDistro = 'Ubuntu-24.04'
+# Default Ubuntu-24.04; Invoke-Candidate -WslDistribution hands another distro (for example PC-MARC-Dev) to child scripts through this variable.
+$script:ReleaseDistro = if ($env:PREMIERE_RELEASE_WSL_DISTRIBUTION -match '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { $env:PREMIERE_RELEASE_WSL_DISTRIBUTION } else { 'Ubuntu-24.04' }
 $script:ReleaseDockerPrefix = @('-d', $script:ReleaseDistro, '--exec', 'docker', '--host', 'unix:///var/run/docker.sock')
 $script:ReleaseAllowMutation = $false
 $script:ReleaseEndpointId = 2

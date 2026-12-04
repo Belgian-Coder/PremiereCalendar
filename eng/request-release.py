@@ -33,6 +33,7 @@ AUTO_ORDER = ("pc-marc", "macbook-pro", "windows11-vm")
 MODES = ("validate", "package", "upload")
 # Runs kept per lane; older non-upload runs are pruned automatically.
 RETAIN_RUNS = 20
+QUEUE_POLL_SECONDS = 60
 # --host auto moves a host behind the others when its CPU load is at or above
 # this percentage or its available memory is below this many GiB.
 LOAD_LIMITS = {"cpu": 70.0, "freeGiB": 8.0}
@@ -89,6 +90,14 @@ class HostUnavailable(RequestError):
     """Host could not start the request (offline, busy or refused); auto may try the next host."""
 
 
+class HostBusy(HostUnavailable):
+    """Every build slot (or this target's lane) on the host is in use; retrying later can succeed."""
+
+
+def busy_refusal(message):
+    return "busy:" in message or "Request lock exists" in message
+
+
 def allowed_hosts(target):
     # Explicit "hosts" lists every host (any OS) that may run the target's commands.
     # Without it, every host whose native OS/architecture matches the target may
@@ -98,11 +107,16 @@ def allowed_hosts(target):
     return [h for h in HOSTS if HOSTS[h][1:] == (target["platform"], target["architecture"])]
 
 
-def auto_hosts(target):
+def auto_hosts(target, mode=None):
     # --host auto is opt-in per target: only hosts the manifest lists as verified.
     # Without "hosts" it stays on the declared host, because some targets have
     # host-bound side effects (for example a staging stack only one host serves).
-    return list(target["hosts"]) if "hosts" in target else [target["host"]]
+    # "packageHosts" narrows package/upload, for example to the host holding the
+    # signing identity, while validation may still run on faster hosts.
+    hosts = list(target["hosts"]) if "hosts" in target else [target["host"]]
+    if mode in ("package", "upload") and "packageHosts" in target:
+        hosts = [h for h in hosts if h in target["packageHosts"]]
+    return hosts
 
 
 def require(condition, message):
@@ -170,7 +184,7 @@ def load_manifest(raw):
     for name, target in targets.items():
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name), "Unsafe target identifier")
         target_fields = {"host", "platform", "architecture", "commands", "artifacts", "uploadPolicy", "notes"}
-        require(isinstance(target, dict) and target_fields <= set(target) <= target_fields | {"parameters", "hosts"},
+        require(isinstance(target, dict) and target_fields <= set(target) <= target_fields | {"parameters", "hosts", "packageHosts"},
             f"{name}: missing/unknown target fields")
         host = target["host"]
         require(isinstance(host, str) and host in HOSTS, f"{name}: unsupported host")
@@ -181,6 +195,12 @@ def load_manifest(raw):
             require(isinstance(hosts, list) and hosts and all(isinstance(h, str) and h in HOSTS for h in hosts) and
                     len(set(hosts)) == len(hosts) and host in hosts,
                     f"{name}: hosts must be a unique list of known hosts that includes host")
+        if "packageHosts" in target:
+            listed = target.get("hosts", [host])
+            package_hosts = target["packageHosts"]
+            require(isinstance(package_hosts, list) and package_hosts and len(set(package_hosts)) == len(package_hosts) and
+                    all(isinstance(h, str) and h in listed for h in package_hosts),
+                    f"{name}: packageHosts must be a unique nonempty subset of hosts")
         require(target["uploadPolicy"] in ("existing-gates", "draft-only", "unsupported"), "Invalid uploadPolicy")
         require(isinstance(target["notes"], list) and all(isinstance(x, str) for x in target["notes"]), "notes must be strings")
         parameters = target.get("parameters", {})
@@ -353,7 +373,7 @@ def check_pinned_ignores(root, commit, manifest):
 
 def auto_candidates(target, args):
     """Hosts --host auto may try, in owner priority order. Offline; no probing."""
-    candidates = [h for h in AUTO_ORDER if h in auto_hosts(target)]
+    candidates = [h for h in AUTO_ORDER if h in auto_hosts(target, getattr(args, "mode", None))]
     bridge_config = getattr(args, "bridge_config", None)
     if bridge_config is not None:
         # An explicit bridge config never silently falls back to a default route:
@@ -761,8 +781,11 @@ def execute_commands(worktree, output, request, project_root, phases=None):
     require(Path(worktree).resolve().is_relative_to(original_root), "Execution clone is outside the validated native project root")
     temporary = within(worktree, output.parent / "tmp")
     temporary.mkdir(exist_ok=True)
+    # The bridge's own verified interpreter comes first on PATH, so adapters that
+    # call plain `python` use it even when the console user's PATH has none.
     environment = dict(os.environ, TMPDIR=str(temporary), TEMP=str(temporary), TMP=str(temporary),
-                       BUILD_RELEASE_PROJECT_ROOT=str(original_root))
+                       BUILD_RELEASE_PROJECT_ROOT=str(original_root),
+                       PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""))
     variables = {"output": str(output), "target": request["target"], "commit": request["commit"], "jobs": str(request["jobs"])}
     target = request["manifest"]["targets"][request["target"]]
     for phase in request["phases"] if phases is None else phases:
@@ -1101,7 +1124,8 @@ def dispatch(root, args, plan):
                     raise HostUnavailable(f"{HOSTS[plan['host']][0]}: no result frame ({exc})") from exc
                 if isinstance(result, dict) and "error" in result:
                     # Refused before any command ran (busy lock, bridge refusal, prerequisite).
-                    raise HostUnavailable("Remote refusal: " + str(result["error"]))
+                    message = "Remote refusal: " + str(result["error"])
+                    raise (HostBusy if busy_refusal(message) else HostUnavailable)(message)
                 validate_result(result, plan)
                 if args.output_dir:
                     destination = Path(args.output_dir).resolve()
@@ -1180,7 +1204,27 @@ def overloaded(load):
     return load is not None and (load["cpu"] >= LOAD_LIMITS["cpu"] or load["freeGiB"] < LOAD_LIMITS["freeGiB"])
 
 
+def queued(run_once, args, label):
+    """Retry run_once while every candidate is busy, up to --queue-seconds (a local queue)."""
+    deadline = time.monotonic() + max(0, getattr(args, "queue_seconds", 0) or 0)
+    announced = False
+    while True:
+        try:
+            return run_once()
+        except HostBusy as exc:
+            if time.monotonic() + QUEUE_POLL_SECONDS > deadline:
+                raise RequestError(f"{label}: still busy after the queue wait; nothing was started ({exc})") from exc
+            if not announced:
+                print(json.dumps({"queued": label, "reason": str(exc), "pollSeconds": QUEUE_POLL_SECONDS}), file=sys.stderr)
+                announced = True
+            time.sleep(QUEUE_POLL_SECONDS)
+
+
 def dispatch_auto(root, args, plan):
+    return queued(lambda: dispatch_auto_once(root, args, plan), args, "all candidate hosts busy")
+
+
+def dispatch_auto_once(root, args, plan):
     """Fastest host first (owner priority); skip hosts that are offline, too loaded or
     cannot start the request. When every reachable host is loaded, use the least loaded."""
     attempts = []
@@ -1203,12 +1247,15 @@ def dispatch_auto(root, args, plan):
         try:
             result = dispatch(root, args, host_plan)
         except HostUnavailable as exc:
-            attempts.append({"host": host, "status": "unavailable", "reason": str(exc), "load": loads[host]})
+            status = "busy" if isinstance(exc, HostBusy) else "unavailable"
+            attempts.append({"host": host, "status": status, "reason": str(exc), "load": loads[host]})
             print(json.dumps({"autoFallback": host, "reason": str(exc)}), file=sys.stderr)
             continue
         attempts.append({"host": host, "status": "selected", "load": loads[host], "loaded": overloaded(loads[host])})
         result["hostAttempts"] = attempts
         return result
+    if any(a["status"] == "busy" for a in attempts):
+        raise HostBusy("No free build slot: " + json.dumps(attempts))
     raise RequestError("No candidate host could start the request: " + json.dumps(attempts))
 
 
@@ -1218,6 +1265,8 @@ def main(argv=None):
     parser.add_argument("--mode", choices=("plan",) + MODES, default="plan")
     parser.add_argument("--host", choices=tuple(HOSTS) + ("auto",),
                         help="Executor; 'auto' tries PC-MARC, then MacBook-Pro, then WINDOWS11-VM among the target's hosts, moving loaded hosts last")
+    parser.add_argument("--queue-seconds", type=int, default=0,
+                        help="When every allowed host is busy, wait and retry for up to this many seconds (0 = fail at once)")
     parser.add_argument("--no-reuse", action="store_true",
                         help="Always run validate/package even if a matching earlier package exists on the executor")
     parser.add_argument("--commit")
@@ -1239,7 +1288,7 @@ def main(argv=None):
         elif "hostCandidates" in plan:
             result = dispatch_auto(root, args, plan)
         else:
-            result = dispatch(root, args, plan)
+            result = queued(lambda: dispatch(root, args, plan), args, f"{plan['host']} busy")
         print(json.dumps(result, sort_keys=True, indent=2))
         return result.get("exitCode", 0)
     except (RequestError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

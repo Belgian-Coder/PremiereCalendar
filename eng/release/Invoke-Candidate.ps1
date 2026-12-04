@@ -25,7 +25,9 @@ param(
     [ValidatePattern('^sha256:[0-9a-f]{64}$')][string] $ExpectedOldDigest,
     [ValidateRange(0, 1000000)][int] $ExpectedStackRevision = 0,
     # auto (default) = the release runner's engine-derived budget (half the engine's CPUs, at least 2); 1-16 pins it.
-    [ValidatePattern('^(auto|[1-9]|1[0-6])$')][string] $Jobs = 'auto'
+    [ValidatePattern('^(auto|[1-9]|1[0-6])$')][string] $Jobs = 'auto',
+    # WSL distribution that hosts the local Docker engine (PC-MARC: PC-MARC-Dev).
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]*$')][string] $WslDistribution = 'Ubuntu-24.04'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -52,13 +54,13 @@ $bundleRoot = Join-Path $outputPath 'release'
 $bundle = Join-Path $bundleRoot $bundleName
 $commands = [ordered]@{
     initialize = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Initialize-Release.ps1'), '-Version', $Version, '-BundleName', $bundleName, '-BundleRoot', $bundleRoot, '-ResourcePrefix', "pcc$suffix", '-ExpectedOldVersion', $ExpectedOldVersion, '-ExpectedOldDigest', $ExpectedOldDigest, '-ExpectedStackRevision', "$ExpectedStackRevision")
-    validate = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-ReleaseTests.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision, '-Cpus', "$Jobs", '-MaxThreads', "$Jobs", '-BuildMaxCpuCount', "$Jobs")
+    validate = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-ReleaseTests.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision, '-Cpus', "$Jobs", '-MaxThreads', "$Jobs", '-BuildMaxCpuCount', "$Jobs", '-WslDistribution', $WslDistribution)
     package = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Build-Image.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision)
 }
 if ($Mode -eq 'plan' -or $WhatIfPreference) {
     [pscustomobject]@{
         Target = $Target; Revision = $Revision; Output = $outputPath
-        Builder = 'Windows x64 / Ubuntu-24.04 WSL / local Docker socket'
+        Builder = "Windows x64 / $WslDistribution WSL / local Docker socket"
         RequiredInput = 'Version, ExpectedOldVersion, ExpectedOldDigest and ExpectedStackRevision (real version/installed baseline)'
         Commands = $commands; Jobs = $Jobs; UploadSupported = $false; ReleaseAccepted = $false
         ArtifactManifest = Join-Path $bundle 'candidate-artifacts.json'
@@ -79,6 +81,7 @@ while ($ancestor -and -not $ancestor.FullName.Equals($root, $comparison)) {
     if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Candidate output must not traverse a linked directory.' }
     $ancestor = $ancestor.Parent
 }
+$env:PREMIERE_RELEASE_WSL_DISTRIBUTION = $WslDistribution
 . (Join-Path $PSScriptRoot 'ReleaseCommon.ps1')
 Assert-CleanSourceAtRevision -Revision $Revision
 [void][IO.Directory]::CreateDirectory($outputPath)

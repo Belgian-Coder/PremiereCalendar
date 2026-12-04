@@ -97,7 +97,8 @@ def main():
             summary(f"| {name} | {step} | - | - | skipped (not supported) |")
             continue
         argv = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", step, "--host", "auto",
-                "--execution-context", "console", "--commit", commit, "--timeout-seconds", "14400"]
+                "--execution-context", "console", "--commit", commit, "--timeout-seconds", "14400",
+                "--queue-seconds", "21600"]
         if SSH_CONFIG.is_file():
             argv += ["--ssh-config", str(SSH_CONFIG)]
         parameters = target.get("parameters", {})

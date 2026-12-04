@@ -4,6 +4,13 @@
     python -B eng/build.py where                      # which machines each target may use (offline)
     python -B eng/build.py validate [--target T]      # full validation, off this machine when possible
     python -B eng/build.py package --version X.Y.Z    # validate + package (reuses an earlier identical package)
+    python -B eng/build.py runs                       # recent GitHub build runs (queued, running, done)
+    python -B eng/build.py cancel <run-id>            # cancel a queued or running GitHub build run
+
+Queue: when every allowed machine is busy, validate/package wait (default 120 minutes,
+--queue-minutes) and print one "queued" line; nothing has started while it waits, so
+stopping the command (Ctrl+C) cancels it cleanly. Once a build has started on a machine,
+stopping this command does not stop that build; it finishes or hits its timeout.
 
 Wraps eng/request-release.py with the standard options (--host auto, console context,
 the build-release SSH config) and prints one short line per target instead of the full
@@ -46,7 +53,9 @@ def short_error(text: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", choices=("where", "validate", "package"))
+    parser.add_argument("mode", choices=("where", "validate", "package", "runs", "cancel"))
+    parser.add_argument("run_id", nargs="?", help="GitHub run id for cancel")
+    parser.add_argument("--queue-minutes", type=int, default=120, help="wait this long for a free machine (0 = fail at once)")
     parser.add_argument("--target", action="append", help="target name (repeatable); default: every target")
     parser.add_argument("--version", help="release version for targets that declare a version parameter")
     parser.add_argument("--host", default="auto", help="auto (default) or an explicit host name")
@@ -54,6 +63,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     root = git_root()
+    if args.mode in ("runs", "cancel"):
+        if args.mode == "cancel" and not (args.run_id or "").isdigit():
+            print("cancel needs the numeric run id from: python -B eng/build.py runs")
+            return 2
+        command = (["gh", "run", "list", "--workflow", "build.yml", "--limit", "10"] if args.mode == "runs"
+                   else ["gh", "run", "cancel", args.run_id])
+        return subprocess.run(command, cwd=root).returncode
     data = manifest(root)
     targets = args.target or list(data["targets"])
     unknown = [t for t in targets if t not in data["targets"]]
@@ -76,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name:24} SKIP  no package step")
             continue
         command = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", args.mode,
-                   "--host", args.host, "--execution-context", "console", "--timeout-seconds", "14400"]
+                   "--host", args.host, "--execution-context", "console", "--timeout-seconds", "14400",
+                   "--queue-seconds", str(max(0, args.queue_minutes) * 60)]
         if SSH_CONFIG.is_file():
             command += ["--ssh-config", str(SSH_CONFIG)]
         params = list(args.parameter)
@@ -84,14 +101,22 @@ def main(argv: list[str] | None = None) -> int:
             params.append(f"version={args.version}")
         for p in params:
             command += ["--parameter", p]
-        proc = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        proc = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        stderr_lines = []
+        for line in proc.stderr:
+            stderr_lines.append(line)
+            if line.startswith('{"queued"'):
+                print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
+        stdout = proc.stdout.read()
+        proc.wait()
+        proc.stderr_text = "".join(stderr_lines)
         try:
-            result = json.loads(proc.stdout)
+            result = json.loads(stdout)
         except ValueError:
             result = None
         if not isinstance(result, dict):
             failures += 1
-            print(f"{name:24} FAIL  {short_error(proc.stderr or proc.stdout)}")
+            print(f"{name:24} FAIL  {short_error(proc.stderr_text or stdout)}")
             continue
         state.mkdir(parents=True, exist_ok=True)
         (state / f"last-{name}-{args.mode}.json").write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
