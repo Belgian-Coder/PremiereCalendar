@@ -171,8 +171,8 @@ there, never here.
   bridge instead of building on WINDOWS11-VM:
   `python -B eng/request-release.py --target <target> --mode validate --host auto --execution-context console --ssh-config $HOME/.ssh/build-release/config`
   (targets: `nas-linux-amd64`). `auto` tries only the hosts a target lists in its `hosts` field
-  (PC-MARC first, then MacBook-Pro, then WINDOWS11-VM), skipping busy or offline
-  ones; without `hosts` it stays on the target's own host. Add a host to `hosts`
+  (PC-MARC first, then MacBook-Pro, then WINDOWS11-VM), skipping offline or busy
+  ones and moving hosts at 70% CPU or with under 8 GiB free memory last; without `hosts` it stays on the target's own host. Add a host to `hosts`
   only after validate and package passed there.
   It builds committed source only, so commit first. Quick focused tests may stay local.
 - **Build once.** A `package` or `upload` request reuses an earlier successful

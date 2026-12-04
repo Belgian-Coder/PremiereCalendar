@@ -33,6 +33,9 @@ AUTO_ORDER = ("pc-marc", "macbook-pro", "windows11-vm")
 MODES = ("validate", "package", "upload")
 # Runs kept per lane; older non-upload runs are pruned automatically.
 RETAIN_RUNS = 20
+# --host auto moves a host behind the others when its CPU load is at or above
+# this percentage or its available memory is below this many GiB.
+LOAD_LIMITS = {"cpu": 70.0, "freeGiB": 8.0}
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
@@ -1128,21 +1131,76 @@ def host_reachable(host, config=None, timeout=4):
         return False
 
 
+WINDOWS_LOAD_SCRIPT = (
+    "$c=1..3|%{(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;Start-Sleep -Milliseconds 400};"
+    "$o=Get-CimInstance Win32_OperatingSystem;"
+    "'REQUEST_RELEASE_LOAD {0} {1}' -f [int](($c|Measure-Object -Average).Average),[int]($o.FreePhysicalMemory/1024)")
+MAC_LOAD_COMMAND = "sysctl -n hw.ncpu vm.loadavg; vm_stat"
+
+
+def parse_load(os_name, text):
+    """Return {"cpu": percent, "freeGiB": available memory} from a load probe, or None."""
+    if os_name == "windows":
+        found = re.search(r"REQUEST_RELEASE_LOAD (\d+) (\d+)", text)
+        return {"cpu": float(found.group(1)), "freeGiB": round(int(found.group(2)) / 1024, 1)} if found else None
+    lines = text.splitlines()
+    try:
+        cpus = int(lines[0].strip())
+        load1 = float(lines[1].strip("{} \t").split()[0])
+        page = int(re.search(r"page size of (\d+) bytes", text).group(1))
+    except (IndexError, ValueError, AttributeError):
+        return None
+    pages = sum(int(m.group(2)) for m in re.finditer(r"Pages (free|inactive|speculative|purgeable):\s+(\d+)\.", text))
+    return {"cpu": round(min(100.0, load1 * 100 / cpus), 1), "freeGiB": round(pages * page / 1024**3, 1)}
+
+
+def host_load(host, config=None):
+    """Read-only CPU/memory probe of a candidate executor; None when it cannot be measured."""
+    os_name = HOSTS[host][1]
+    if os_name == "windows":
+        encoded = base64.b64encode(WINDOWS_LOAD_SCRIPT.encode("utf-16-le")).decode("ascii")
+        command = f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}"
+    else:
+        command = MAC_LOAD_COMMAND
+    ssh = None if is_local_host(host) else ssh_args(host, config)
+    try:
+        proc = subprocess.run(transport_argv(ssh, host, command), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_load(os_name, proc.stdout.decode("utf-8", "replace")) if proc.returncode == 0 else None
+
+
+def overloaded(load):
+    return load is not None and (load["cpu"] >= LOAD_LIMITS["cpu"] or load["freeGiB"] < LOAD_LIMITS["freeGiB"])
+
+
 def dispatch_auto(root, args, plan):
-    """Try candidate hosts in priority order; fall back only when a host could not start the request."""
+    """Fastest host first (owner priority); skip hosts that are offline, too loaded or
+    cannot start the request. When every reachable host is loaded, use the least loaded."""
     attempts = []
+    reachable = []
     for host in plan["hostCandidates"]:
         if not host_reachable(host, args.ssh_config):
             attempts.append({"host": host, "status": "offline"})
             continue
+        load = host_load(host, args.ssh_config)
+        reachable.append((host, load))
+    # Loaded hosts move to the end, least loaded first; they are used only when no
+    # host with spare capacity could start the request.
+    busy = sorted((x for x in reachable if overloaded(x[1])), key=lambda x: (x[1]["cpu"], -x[1]["freeGiB"]))
+    order = [h for h, load in reachable if not overloaded(load)] + [h for h, _ in busy]
+    loads = dict(reachable)
+    for host, load in busy:
+        print(json.dumps({"autoDeprioritized": host, "load": load}), file=sys.stderr)
+    for host in order:
         host_plan = resolve_plan(root, args, host_override=host)
         try:
             result = dispatch(root, args, host_plan)
         except HostUnavailable as exc:
-            attempts.append({"host": host, "status": "unavailable", "reason": str(exc)})
+            attempts.append({"host": host, "status": "unavailable", "reason": str(exc), "load": loads[host]})
             print(json.dumps({"autoFallback": host, "reason": str(exc)}), file=sys.stderr)
             continue
-        attempts.append({"host": host, "status": "selected"})
+        attempts.append({"host": host, "status": "selected", "load": loads[host], "loaded": overloaded(loads[host])})
         result["hostAttempts"] = attempts
         return result
     raise RequestError("No candidate host could start the request: " + json.dumps(attempts))
@@ -1153,7 +1211,7 @@ def main(argv=None):
     parser.add_argument("--target", required=True)
     parser.add_argument("--mode", choices=("plan",) + MODES, default="plan")
     parser.add_argument("--host", choices=tuple(HOSTS) + ("auto",),
-                        help="Executor; 'auto' tries PC-MARC, then MacBook-Pro, then WINDOWS11-VM among allowed hosts")
+                        help="Executor; 'auto' tries PC-MARC, then MacBook-Pro, then WINDOWS11-VM among the target's hosts, moving loaded hosts last")
     parser.add_argument("--no-reuse", action="store_true",
                         help="Always run validate/package even if a matching earlier package exists on the executor")
     parser.add_argument("--commit")
