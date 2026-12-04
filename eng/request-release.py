@@ -188,7 +188,7 @@ def load_manifest(raw):
         for key, definition in parameters.items():
             require(re.fullmatch(PARAM_NAME, key), "Parameter names must be safe identifiers")
             require(not re.search(r"TOKEN|PASSWORD|SECRET|PRIVATEKEY|SIGNINGKEY|CREDENTIAL", key.replace("_", "").upper()), "Secret parameters are forbidden")
-            require(isinstance(definition, dict) and set(definition) <= {"default", "requiredModes", "pattern"}, "Invalid parameter definition")
+            require(isinstance(definition, dict) and set(definition) <= {"default", "hostDefaults", "requiredModes", "pattern"}, "Invalid parameter definition")
             required = definition.get("requiredModes", [])
             require(isinstance(required, list) and all(p in MODES for p in required), "Invalid requiredModes")
             if "pattern" in definition:
@@ -200,6 +200,11 @@ def load_manifest(raw):
                     raise RequestError("Invalid parameter regex") from exc
             if "default" in definition:
                 validate_parameter(key, definition["default"], definition)
+            # Per-executor defaults, for example a WSL distro name that differs per host.
+            host_defaults = definition.get("hostDefaults", {})
+            require(isinstance(host_defaults, dict) and all(h in HOSTS for h in host_defaults), "hostDefaults must map known hosts to values")
+            for value in host_defaults.values():
+                validate_parameter(key, value, definition)
         commands = target["commands"]
         require(isinstance(commands, dict) and commands and set(commands) <= set(MODES), "Invalid command modes")
         require("validate" in commands, f"{name}: validate commands required")
@@ -241,9 +246,10 @@ def validate_parameter(name, value, definition):
     require("pattern" not in definition or re.fullmatch(definition["pattern"], value), f"Parameter {name}: value does not match declared pattern")
 
 
-def resolve_parameters(target, supplied, phases):
+def resolve_parameters(target, supplied, phases, host=None):
     definitions = target.get("parameters", {})
-    values = {key: d["default"] for key, d in definitions.items() if "default" in d}
+    values = {key: d.get("hostDefaults", {}).get(host, d.get("default")) for key, d in definitions.items()
+              if "default" in d or host in d.get("hostDefaults", {})}
     seen = set()
     for item in supplied:
         key, separator, value = item.partition("=")
@@ -403,7 +409,7 @@ def resolve_plan(root, args, host_override=None):
         require(source_branch == "main" or (policy == "draft-only" and source_branch == "feature/ci-test"),
                 "Upload requires main, except explicitly draft-only feature/ci-test candidates")
         require(commit == git(root, "rev-parse", "HEAD").stdout.decode().strip(), "Upload requires current source branch HEAD")
-    parameters, missing = resolve_parameters(target, args.parameter, phases if mode != "plan" else list(target["commands"]))
+    parameters, missing = resolve_parameters(target, args.parameter, phases if mode != "plan" else list(target["commands"]), host)
     require(mode == "plan" or not missing, "Missing --parameter values: " + ", ".join(missing))
     remote_root = args.remote_root or (f"D:/Projects/{manifest['project']}" if native_os == "windows" else f"~/Projects/{manifest['project']}")
     validate_remote_root(remote_root, native_os)
@@ -809,7 +815,7 @@ def remote_main():
         require(request["sourceBranch"] == "main" or (target["uploadPolicy"] == "draft-only" and request["sourceBranch"] == "feature/ci-test"),
                 "Invalid upload source branch")
     require(type(request["jobs"]) is int and 1 <= request["jobs"] <= MAX_JOBS, "Invalid jobs")
-    values, missing = resolve_parameters(target, [f"{k}={v}" for k, v in request["parameters"].items()], request["phases"])
+    values, missing = resolve_parameters(target, [f"{k}={v}" for k, v in request["parameters"].items()], request["phases"], request["host"])
     require(not missing and values == request["parameters"], "Invalid/unresolved parameters")
     require(re.fullmatch(r"[0-9a-f]{40}", request["commit"]), "Invalid commit")
     require(isinstance(request["bundleSize"], int) and 0 < request["bundleSize"] <= 8 * 1024**3, "Bundle size must be in 1..8 GiB")
