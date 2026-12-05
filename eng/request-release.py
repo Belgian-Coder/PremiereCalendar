@@ -583,13 +583,74 @@ def digest(path):
     return h.hexdigest()
 
 
+def process_alive(pid, created=None):
+    """True when pid runs on this host and (Windows) started before `created`; unknown counts as alive."""
+    if not isinstance(pid, int) or pid <= 0:
+        return True
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: it exists
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+                return False
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if created is not None and kernel32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+                ticks = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+                started = ticks / 10_000_000 - 11_644_473_600
+                if started > float(created) + 5:
+                    return False  # the pid was reused by a newer process
+            return True
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def set_aside_stale_lock(path):
+    """Rename a lock whose owner process is gone; returns the new name, or None when it may still be owned."""
+    try:
+        owner = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(owner, dict) or process_alive(owner.get("pid"), owner.get("created")):
+        return None
+    stale = Path(path).with_name(f"{Path(path).name}.stale-{time.strftime('%Y%m%d-%H%M%S')}-{owner.get('pid')}")
+    try:
+        os.replace(path, stale)  # kept for inspection, never deleted
+    except OSError:
+        return None
+    return stale
+
+
 @contextlib.contextmanager
 def lock(path):
     path = Path(path)
     try:
         descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
-        raise RequestError(f"Request lock exists: {path}. Inspect its owner; no stale lock is deleted automatically.") from exc
+        stale = set_aside_stale_lock(path)
+        if stale is None:
+            raise RequestError(f"Request lock exists: {path}. Its owner process may still run; inspect it.") from exc
+        print(json.dumps({"staleLock": str(stale)}), file=sys.stderr, flush=True)
+        try:
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError as again:
+            raise RequestError(f"Request lock exists: {path}. Inspect its owner.") from again
     try:
         with os.fdopen(descriptor, "w") as stream:
             json.dump({"pid": os.getpid(), "created": time.time()}, stream)
