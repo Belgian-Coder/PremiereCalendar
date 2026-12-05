@@ -134,6 +134,9 @@ try {
         sharedCacheB = @('eng/Test-WithPostgres.ps1', @{ Project = 'Component'; NugetVolume = 'fixture-linux-amd64-nuget'; NoRuntimeAsync = $true; Plan = $true })
         portable = @('eng/wsl-docker.ps1', @{ Action = 'test'; Project = 'All'; WslDistribution = 'PC-MARC-Dev'; DevImage = 'prepared-browser:local'; CacheFlavor = 'glibc'; NoRuntimeAsync = $true; Cpus = 3; BuildMaxCpuCount = 3; MaxThreads = 3; TimeoutSeconds = 2400; Plan = $true })
         watch = @('eng/wsl-docker.ps1', @{ Action = 'up'; Plan = $true })
+        watchSync = @('eng/wsl-docker.ps1', @{ Action = 'sync'; Plan = $true })
+        watchWindows = @('eng/wsl-docker.ps1', @{ Action = 'up'; SourceMount = 'Windows'; Plan = $true })
+        dockerBuild = @('eng/wsl-docker.ps1', @{ Action = 'build'; Plan = $true })
         checkPortable = @('eng/wsl-docker.ps1', @{ Action = 'check'; WslDistribution = 'PC-MARC-Dev'; BuildVolume = 'fixture-build'; NugetVolume = 'fixture-packages'; Cpus = 3; BuildMaxCpuCount = 3; Plan = $true })
         windowsMount = @('eng/Test-WithPostgres.ps1', @{ Project = 'Unit'; SourceMount = 'Windows'; Plan = $true })
         checkWindows = @('eng/wsl-docker.ps1', @{ Action = 'check'; SourceMount = 'Windows'; Plan = $true })
@@ -164,7 +167,8 @@ try {
     Assert-Harness ($plan.SourceMount -eq 'Mirror' -and $plan.SourceStorage -eq "wsl:~/$mirrorName" -and $check.SourceStorage -eq $plan.SourceStorage -and $default.SourceStorage -eq $plan.SourceStorage) 'The default source storage is not the ext4 mirror.'
     Assert-Harness ($planned.windowsMount.SourceStorage -eq 'windows' -and $planned.windowsMount.SourceMount -eq 'Windows' -and $planned.checkWindows.SourceStorage -eq 'windows' -and $planned.viaDockerWindows.SourceStorage -eq 'windows' -and $planned.viaDockerWindows.ResultCache -eq 'off (-NoCache)') '-SourceMount Windows / -NoCache are not honoured or forwarded.'
     Assert-Harness ($check.Command.Contains('-v "$pc_src":/src') -and $planned.checkWindows.Command.Contains('-v __ROOT__:/src')) 'Scoped check does not select its source mount.'
-    Assert-Harness ($watch.SourceStorage -eq 'windows') 'The Compose watcher must keep the live Windows mount.'
+    Assert-Harness ($watch.SourceStorage -eq "wsl:~/$mirrorName-watch" -and $planned.watchSync.SourceStorage -eq $watch.SourceStorage -and $planned.dockerBuild.SourceStorage -eq $watch.SourceStorage) 'Compose build, up and sync must use the same separate ext4 mirror.'
+    Assert-Harness ($planned.watchWindows.SourceStorage -eq 'windows') 'The watcher no longer honours the explicit Windows comparison.'
     Assert-Harness ($plan.ResultCache -eq 'on' -and $planned.noCache.ResultCache -eq 'off (-NoCache)' -and $planned.noBuildPlan.ResultCache -eq 'off (-NoBuild)') 'Result cache plan field is wrong.'
     Assert-Harness ($global:HarnessWslCalls -eq 0 -and $planWslCalls.Count -eq 0) '-Plan invoked WSL.'
     Assert-Harness ($plan.Projects.Count -eq 1 -and $plan.Projects[0] -eq 'ComponentTests') 'Scoped project selection changed.'
@@ -770,7 +774,7 @@ try {
     if ($gnuTools) {
         $toLinux = { param([string] $Path) if ($IsWindows) { '/' + $Path.Substring(0, 1).ToLowerInvariant() + '/' + ($Path.Substring(3) -replace '\\', '/') } else { $Path } }
         $guestHome = New-MirrorSandbox 'mirror-home'
-        $syncStorage = [pscustomobject]@{ SourceMirror = '.cache/premierecalendar/mirror/0123456789' }
+        $syncStorage = [pscustomobject]@{ SourceMirror = '.cache/premierecalendar/mirror/0123456789'; MirrorStateFolder = 'mirror' }
         $mirrorDirectory = Join-Path $guestHome '.cache/premierecalendar/mirror/0123456789'
         $savedHome = $env:HOME
         $env:HOME = $guestHome

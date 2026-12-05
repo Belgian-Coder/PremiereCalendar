@@ -21,6 +21,20 @@ pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 logs
 pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 down
 ```
 
+Edit in the Windows checkout with Git for Windows. The image build and
+`dotnet watch` read a worktree-specific ext4 mirror. After editing, run:
+
+```powershell
+pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 sync
+```
+
+Use `-WslDistribution PC-MARC-Dev` on PC-MARC for both commands. The sync
+sends changed files and verifies the source manifest before reporting
+success. It does not invoke Docker. Run `up` again for changes to Compose
+configuration, the Dockerfile or dependency image. Diagnostic
+`-SourceMount Windows` on `up` restores the direct Windows source mount.
+
+
 The first `up` creates the ignored development password file `.secrets/dev-postgres-password` (it is never overwritten and never printed). Image-only `build` creates no password. Other actions are `build` (rebuild the development image, which the test script needs), `check` (compile one project without PostgreSQL), `test` (forwards project/filter, distro, profile and scheduling options to `Test-WithPostgres.ps1`; it does not build the image) and `reset`.
 
 The development app is available only on `127.0.0.1:5299`; PostgreSQL is exposed only on `127.0.0.1:55432` for debugging and for running the app outside the container (`dotnet run` or the `launchSettings.json` profiles use `appsettings.Development.json`, which points at that port and reads the password from `.secrets/dev-postgres-password`). The password remains in the ignored `.secrets` directory; worktrees do not copy credentials or databases. Worktrees get a path-derived Compose project name and separate application/database volumes; the primary checkout keeps `premierecalendar-dev`. Ports are unchanged, so only one stack can own them. Never stop/reset another stack to free a port without authorization. `reset` deletes that stack's application/database volumes and requires permission for that exact deletion. External build/package caches survive reset. Existing data volumes, old bind caches and obsolete output locations are never migrated or removed by the helpers.

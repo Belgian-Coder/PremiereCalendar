@@ -74,10 +74,11 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
   grant permission to reset another stack or copy its secrets/database.
 - Speed and test-minimisation rules (enforced by `tests/HarnessPolicy.Tests.ps1`
   in the static lane): builds and tests read source from the verified
-  ext4 source mirror that the WSL helpers sync from this checkout by content hash (the WSL
-  disk itself lives on D:); never bind-mount the Windows checkout (`/mnt/<drive>`)
-  as build or test source in a script; only the Compose watcher uses the live
-  mount. Feedback runs reuse an earlier passing run of identical inputs (same UTC
+  ext4 source mirror that the WSL helpers sync from this checkout by content hash.
+  Edit and use Git for Windows in `D:\Projects\PremiereCalendar` or its Windows
+  worktree. Start the development stack with `eng/wsl-docker.ps1 up`, then run
+  `eng/wsl-docker.ps1 sync` after edits to send verified deltas to its own ext4
+  mirror. Use `-SourceMount Windows` only for a deliberate comparison. Feedback runs reuse an earlier passing run of identical inputs (same UTC
   day, verified mirror sources, no `-NoBuild`/`-FreshBuild`/`-SourceMount
   Windows`); release gates always run their own tests with `-NoCache` and
   `-Lane Wsl`. Run narrowed suites for feedback and the complete suites once per
