@@ -32,7 +32,7 @@ deleted on exit). It is feedback only, never release acceptance, refuses the Bro
 Lists (-Project, -Filter, -RunnerArguments) are comma separated, also when the script is started with `pwsh -File`:
 -Project Unit,Component.
 
-What it does: inside one WSL shell (Ubuntu-24.04) it takes this checkout's check lock, starts a disposable postgres
+What it does: inside one shell in the selected WSL distribution it takes this checkout's check lock, starts a disposable postgres
 container (the image pinned in compose.yaml, data on tmpfs, max_connections=300) on a private Docker network, builds
 the requested test projects inside premierecalendar-dev-app:latest (one MSBuild invocation through a solution filter in
 container-local /tmp when several suites are selected; on a combined failure each project is rebuilt to attribute it),
@@ -44,7 +44,7 @@ before its first suite. The default worker budgets are `auto` (see -Cpus). The n
 with an explicit subnet because the Docker default address pools can be exhausted. The test password is generated per
 run and travels only over stdin and inherited environment variables, never through arguments or WSL temp files.
 
-Nothing is started or built implicitly: the Docker daemon in Ubuntu-24.04 must already be running and the development
+Nothing is started or built implicitly: the Docker daemon in the selected WSL distribution must already be running and the development
 image must exist (build it with D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 build). A second check in the same
 worktree is refused by the lock instead of waiting.
 
@@ -132,7 +132,7 @@ to this worktree and runtime-async mode.
 Override for the generated shared Linux NuGet Docker volume.
 
 .PARAMETER WslDistribution
-Explicit WSL distribution (default Ubuntu-24.04); PC-MARC uses PC-MARC-Dev.
+Explicit WSL distribution. Defaults to PC-MARC-Dev on PC-MARC and Ubuntu-24.04 elsewhere.
 
 .PARAMETER CacheFlavor
 Linux ABI for build isolation: musl (default image) or glibc. Required with a custom prepared -DevImage.
@@ -185,7 +185,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]*$')]
     [string] $NugetVolume,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]*$')]
-    [string] $WslDistribution = 'Ubuntu-24.04',
+    [string] $WslDistribution = $(if ($env:COMPUTERNAME -eq 'PC-MARC') { 'PC-MARC-Dev' } else { 'Ubuntu-24.04' }),
     [ValidateSet('musl', 'glibc')]
     [string] $CacheFlavor,
     [ValidateRange(0, 86400)][int] $TimeoutSeconds = 0,

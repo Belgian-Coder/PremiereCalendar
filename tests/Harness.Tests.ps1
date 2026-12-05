@@ -161,6 +161,15 @@ try {
     $suiteAlias = $planned.suiteAlias; $query = $planned.query; $viaDocker = $planned.viaDocker; $bounded = $planned.bounded
     $sharedCacheA = $planned.sharedCacheA; $sharedCacheB = $planned.sharedCacheB; $portable = $planned.portable
     $watch = $planned.watch; $checkPortable = $planned.checkPortable
+    $savedComputerName = $env:COMPUTERNAME
+    try {
+        foreach ($hostCase in @(@('PC-MARC', 'PC-MARC-Dev'), @('WINDOWS11-VM', 'Ubuntu-24.04'))) {
+            $env:COMPUTERNAME = $hostCase[0]
+            $watchPlan = & (Join-Path $root 'eng/wsl-docker.ps1') sync -Plan
+            $testPlan = & (Join-Path $root 'eng/Test-WithPostgres.ps1') -Lane Wsl -Project Unit -Plan
+            Assert-Harness ($watchPlan.WslDistribution -eq $hostCase[1] -and $testPlan.WslDistribution -eq $hostCase[1]) "Local WSL plans chose the wrong default on $($hostCase[0])."
+        }
+    } finally { $env:COMPUTERNAME = $savedComputerName }
     # Source mirror and result cache: the default is the per-checkout ext4 mirror; the Windows mount is an explicit opt-out.
     $mirrorName = (Get-HarnessStorage $context).SourceMirror
     Assert-Harness ($mirrorName -match '^\.cache/premierecalendar/mirror/[0-9a-f]{10}$' -and $mirrorName.EndsWith($context.WorktreeNamespace)) 'The source mirror is not named by this checkout''s identity hash.'
@@ -225,7 +234,8 @@ try {
     $checkScript = $global:HarnessCapturedScripts[0]
     $testScript = $global:HarnessCapturedScripts[1]
     Assert-Harness ($global:HarnessCapturedArgv.Count -eq 8) 'Named-volume execution unexpectedly converts mutable host cache paths.'
-    Assert-Harness (($global:HarnessCapturedArgv[1][0..4] -join '|') -eq '-d|Ubuntu-24.04|--|wslpath|-a' -and ($global:HarnessCapturedArgv[3][0..4] -join '|') -eq '-d|Ubuntu-24.04|--exec|timeout|--signal=TERM' -and ($global:HarnessCapturedArgv[3][-2..-1] -join '|') -eq 'bash|-s') 'Default distro/deadline did not reach the WSL argv boundary.'
+    $defaultDistro = if ($env:COMPUTERNAME -eq 'PC-MARC') { 'PC-MARC-Dev' } else { 'Ubuntu-24.04' }
+    Assert-Harness (($global:HarnessCapturedArgv[1][0..4] -join '|') -eq "-d|$defaultDistro|--|wslpath|-a" -and ($global:HarnessCapturedArgv[3][0..4] -join '|') -eq "-d|$defaultDistro|--exec|timeout|--signal=TERM" -and ($global:HarnessCapturedArgv[3][-2..-1] -join '|') -eq 'bash|-s') 'Default distro/deadline did not reach the WSL argv boundary.'
     Assert-Harness (($global:HarnessCapturedArgv[5][0..4] -join '|') -eq '-d|PC-MARC-Dev|--|wslpath|-a' -and ($global:HarnessCapturedArgv[7][0..4] -join '|') -eq '-d|PC-MARC-Dev|--exec|timeout|--signal=TERM') 'Explicit distro did not reach both WSL operations.'
     Assert-Harness ($global:HarnessCapturedArgv[3][5] -eq '--kill-after=15s' -and $global:HarnessCapturedArgv[7][5] -eq '--kill-after=300s') 'Test cleanup reserve changed another caller or did not reach the guest.'
     Invoke-HarnessFixtureScript (Join-Path $root 'eng/Test-WithPostgres.ps1') @{ Project = 'Unit'; NoRuntimeAsync = $true; NoBuild = $true } 6>$null | Out-Null

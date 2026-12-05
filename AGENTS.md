@@ -42,9 +42,9 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
 - Keep worktrees under `.wt/` in this project. Preserve unrelated changes;
   use a dedicated branch/worktree when another task owns the primary checkout.
 - Read `docs/Testing.md` and `docs/DockerAndPostgres.md` before running checks.
-  The supported SDK is supplied by a prepared Linux/amd64 Docker image in WSL;
-  select `-WslDistribution PC-MARC-Dev` on PC-MARC (default `Ubuntu-24.04`).
-  do not install a host SDK or change WSL/Docker configuration as a fallback.
+  A prepared Linux/amd64 Docker image supplies the SDK. Local helpers select
+  `PC-MARC-Dev` on PC-MARC and `Ubuntu-24.04` on WINDOWS11-VM. Override with
+  `-WslDistribution` when needed. Use the existing WSL/Docker configuration.
 - Start with `eng/Invoke-Validation.ps1 -Changed -Plan`,
   `eng/wsl-docker.ps1 check -Project App -Plan` or
   `eng/Test-WithPostgres.ps1 -Project <suite> -Filter <expression> -Plan`.

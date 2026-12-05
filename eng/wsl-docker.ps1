@@ -1,11 +1,12 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Runs the development Docker Compose stack, a scoped build check and the test helper inside Ubuntu 24.04 on WSL.
+Runs the development Docker Compose stack, a scoped build check and the test helper in the local development WSL distro.
 
 .DESCRIPTION
 The Windows host has no .NET SDK or PostgreSQL; the development app (SDK image with `dotnet watch`) and its
-PostgreSQL database run with Docker Engine inside the Ubuntu-24.04 WSL distribution, using compose.dev.yaml.
+PostgreSQL database run with Docker Engine in WSL using compose.dev.yaml. The default distribution is PC-MARC-Dev on
+PC-MARC and Ubuntu-24.04 elsewhere. Use -WslDistribution to pick another existing distribution explicitly.
 It works from any folder: the repository is found from the script location (so it also works in a git worktree), and
 a worktree gets its own Compose project name and build directories.
 
@@ -42,7 +43,7 @@ param(
     [string] $Project = 'App',
     [string] $Filter,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]*$')]
-    [string] $WslDistribution = 'Ubuntu-24.04',
+    [string] $WslDistribution = $(if ($env:COMPUTERNAME -eq 'PC-MARC') { 'PC-MARC-Dev' } else { 'Ubuntu-24.04' }),
     [ValidatePattern('^(auto|[1-9]|[1-5][0-9]|6[0-4])$')][string] $Cpus = 'auto',
     [ValidatePattern('^(auto|[1-9]|[1-5][0-9]|6[0-4])$')][string] $BuildMaxCpuCount = 'auto',
     [string] $MaxThreads = 'auto',

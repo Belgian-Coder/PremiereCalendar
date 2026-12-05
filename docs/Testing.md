@@ -117,7 +117,7 @@ Component tests cover Blazor rendering:
 
 ## Run
 
-The selected WSL distribution and its local Linux/amd64 Docker Engine must already be running, and the development image must exist. Select `-WslDistribution PC-MARC-Dev` on PC-MARC; the compatibility default is `Ubuntu-24.04`. Helpers never start the distribution or daemon, install tools, pull images or build them implicitly (build the image once with the explicit `wsl-docker.ps1 build` action). All commands work from any folder; each script works on its containing checkout, so use the worktree's own script. Add `-Plan` to print the selected projects, arguments, storage profile and output paths without invoking WSL or Docker.
+The selected WSL distribution and its local Linux/amd64 Docker Engine must already be running, and the development image must exist. Local helpers select `PC-MARC-Dev` on PC-MARC and `Ubuntu-24.04` on WINDOWS11-VM. Use `-WslDistribution` to override the default. Helpers never start the distribution or daemon, install tools, pull images or build them implicitly (build the image once with the explicit `wsl-docker.ps1 build` action). All commands work from any folder; each script works on its containing checkout, so use the worktree's own script. Add `-Plan` to print the selected projects, arguments, storage profile and output paths without invoking WSL or Docker.
 
 `-TimeoutSeconds` sets the total helper budget, including WSL execution, guest
 cleanup and output drain. By default it scales with the selected suites: 600
