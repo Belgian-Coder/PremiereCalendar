@@ -1,0 +1,38 @@
+name: premierecalendar-postgres19-candidate
+
+# Standalone, isolated PostgreSQL 19 target for restoring and validating a dump.
+# Do not combine this file with compose.yaml or compose.dev.yaml: its data volume
+# and password are deliberately separate from both application stacks.
+services:
+  database:
+    image: postgres:19.0-alpine3.24@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: premierecalendar
+      POSTGRES_USER: premierecalendar
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres19_candidate_password
+      PGDATA: /var/lib/postgresql/19/docker
+    secrets: [postgres19_candidate_password]
+    volumes:
+      - postgres19-candidate-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:55439:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U premierecalendar -d premierecalendar"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [candidate]
+
+secrets:
+  postgres19_candidate_password:
+    file: ${PREMIERECALENDAR_POSTGRES19_CANDIDATE_PASSWORD_FILE:?Set a dedicated candidate password file}
+
+volumes:
+  postgres19-candidate-data:
+    name: premierecalendar-postgres19-candidate-data
+
+networks:
+  candidate:
+    internal: true

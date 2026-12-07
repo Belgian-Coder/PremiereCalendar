@@ -53,11 +53,18 @@ individual step commands below remain the reference and the manual fallback.
 
 Steps 3 to 7 never touch the NAS or production. Steps 1, 8, 9 and the optional parts of 10 and 11 do, and refuse to run without an explicit permission switch.
 
+To qualify the application and a verified production dump against PostgreSQL 19,
+create a separate bundle with `Initialize-Release.ps1 -Postgres19Candidate`.
+That bundle records the image digest and uses it for the disposable test, smoke
+and isolated restore checks. The production database and its volume are not
+changed by this mode; the standard bundle continues to use PostgreSQL 18.
+
 ## Prerequisites
 
 - PowerShell 7 (`pwsh`; 7.5 or later preferred), Python 3 and git on the host; run the scripts from the machine that holds the local Docker engine. Run them from any folder: they derive every path from their own location.
 - Docker Engine in the `Ubuntu-24.04` WSL distribution (it must already be running: the repository helpers, including `D:\Projects\PremiereCalendar\eng\wsl-docker.ps1`, never start it). Every Docker call is pinned to `unix:///var/run/docker.sock` of that distribution, never to an inherited context, because a context can point at the NAS engine.
-- The images pinned in `Dockerfile` (SDK, ASP.NET runtime) and `compose.yaml` (PostgreSQL) present locally or pullable by digest; the scripts read the pins from those files. The SDK for supported builds is the container's; a native SDK does not replace container acceptance.
+- The images pinned in `Dockerfile` (SDK, ASP.NET runtime) and `compose.yaml` (PostgreSQL) present locally or pullable by digest; PostgreSQL 19 candidate mode reads its pin from `compose.postgres19-candidate.yaml`. The SDK for supported builds is the container's; a native SDK does not replace container acceptance.
+- PostgreSQL 19 candidate qualification is opt-in. Pass `-Postgres19Candidate` to `Initialize-Release.ps1` when creating a separate candidate bundle. Its recorded image pin routes only local disposable tests, smoke and isolated backup-restore compatibility checks to PostgreSQL 19; production `compose.yaml`, its data volume and app-only activation remain unchanged. The ordinary bundle uses PostgreSQL 18.
 - Access to the NAS shares and the Portainer wrapper `\\NAS\Data\Backups\Infrastructure\NUC\windows11-vm\scripts\portainer\Invoke-PortainerApi.ps1`. The wrapper owns the credentials; the release scripts never read, store or print them.
 - A committed release commit: the release notes `docs\releases\<version>.md` are part of it, and the tracked tree is clean (`HEAD` is the release commit).
 

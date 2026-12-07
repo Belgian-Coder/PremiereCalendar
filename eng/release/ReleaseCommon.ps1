@@ -121,14 +121,16 @@ function Get-ReleaseDefaults {
 }
 
 function Get-PinnedImages {
+    param([switch] $Postgres19Candidate)
     # The release builds and tests with exactly the images the repository pins; nothing is hard-coded here.
     $dockerfile = Get-Content -LiteralPath (Join-Path $script:ReleaseRepoRoot 'Dockerfile') -Raw
-    $compose = Get-Content -LiteralPath (Join-Path $script:ReleaseRepoRoot 'compose.yaml') -Raw
+    $composeName = if ($Postgres19Candidate) { 'compose.postgres19-candidate.yaml' } else { 'compose.yaml' }
+    $compose = Get-Content -LiteralPath (Join-Path $script:ReleaseRepoRoot $composeName) -Raw
     if ($dockerfile -notmatch '(?m)^FROM\s+(mcr\.microsoft\.com/dotnet/sdk:\S+@sha256:[0-9a-f]{64})\s+AS\s+build\s*$') { throw 'Could not find the digest-pinned SDK image (stage "build") in the Dockerfile.' }
     $sdk = $Matches[1]
     if ($dockerfile -notmatch '(?m)^FROM\s+(mcr\.microsoft\.com/dotnet/aspnet:\S+@sha256:[0-9a-f]{64})\s+AS\s+runtime\s*$') { throw 'Could not find the digest-pinned ASP.NET runtime image (stage "runtime") in the Dockerfile.' }
     $runtime = $Matches[1]
-    if ($compose -notmatch '(?m)^\s*image:\s*(postgres:\S+@sha256:[0-9a-f]{64})\s*$') { throw 'Could not find the digest-pinned postgres image in compose.yaml.' }
+    if ($compose -notmatch '(?m)^\s*image:\s*(postgres:\S+@sha256:[0-9a-f]{64})\s*$') { throw "Could not find the digest-pinned postgres image in $composeName." }
     [pscustomobject]@{ Sdk = $sdk; Runtime = $runtime; Postgres = $Matches[1] }
 }
 

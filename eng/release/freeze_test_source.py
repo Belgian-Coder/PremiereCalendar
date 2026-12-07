@@ -16,7 +16,8 @@ import subprocess
 import sys
 
 SUFFIXES = {'.cs', '.razor', '.json', '.csproj', '.props', '.targets', '.sql', '.resx', '.css', '.js', '.ps1', '.py', '.sh'}
-SPECIAL_NAMES = {'Dockerfile', 'PremiereCalendar.slnx', 'compose.yaml', 'compose.dev.yaml', '.dockerignore', '.gitattributes'}
+SPECIAL_NAMES = {'Dockerfile', 'PremiereCalendar.slnx', 'compose.yaml', 'compose.dev.yaml',
+                 'compose.postgres19-candidate.yaml', '.dockerignore', '.gitattributes'}
 
 
 def git(repo, *args, check=True):

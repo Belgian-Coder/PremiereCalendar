@@ -42,6 +42,10 @@ Portainer StackFileVersion of the stack before this release; after activation it
 Optional persisted AppParameters key (for example Sources.Trakt.Enabled) that must hold -RequiredSettingValue
 before activation; verified read-only by Test-PersistedSetting.ps1 and required by Deploy-Release.ps1.
 
+.PARAMETER Postgres19Candidate
+Use the isolated PostgreSQL 19.0 image for disposable release tests, smoke and backup-restore compatibility checks.
+This never changes the production Compose database image or volume.
+
 .EXAMPLE
 pwsh -File D:\Projects\PremiereCalendar\eng\release\Initialize-Release.ps1 -Version 1.2.20 -ExpectedOldVersion 1.2.19 `
   -ExpectedOldDigest sha256:f7e7ad1d4ec21eff6e2ea33e30c77eb003b12d68d787c23ac519282b7f4b0f54 -ExpectedStackRevision 18 -WhatIf
@@ -76,6 +80,7 @@ param(
     [string] $NasReleaseRoot,
     [string] $ComposeRoot,
     [string] $PortainerApiScript,
+    [switch] $Postgres19Candidate,
     [string] $TrivyImage = 'aquasec/trivy:0.76.2',
     [string] $SyftImage = 'anchore/syft:v1.57.2'
 )
@@ -101,7 +106,7 @@ if ($SubnetOctet -eq 0) {
     $nameHash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($BundleName))
     $SubnetOctet = 20 + ([int]$nameHash[0] % 70) * 3   # 20..227; the roles use N, N+1 and N+2
 }
-$images = Get-PinnedImages
+$images = Get-PinnedImages -Postgres19Candidate:$Postgres19Candidate
 $schema = Get-DatabaseSchemaVersion
 if ($ExpectedOldSchemaVersion -lt 0) { $ExpectedOldSchemaVersion = $schema }
 if ($ExpectedOldSchemaVersion -gt $schema) { throw "The installed schema ($ExpectedOldSchemaVersion) is newer than this source's schema ($schema)." }
@@ -139,6 +144,7 @@ $config = [ordered]@{
     sdkImage = $images.Sdk
     runtimeImage = $images.Runtime
     postgresImage = $images.Postgres
+    postgres19Candidate = [bool]$Postgres19Candidate
     trivyImage = $TrivyImage
     syftImage = $SyftImage
 }
@@ -148,7 +154,7 @@ $plan = @(
     "Write $bundlePath\release-config.json (refuses to overwrite an existing one)",
     "Version $Version, image tag $ImageTag, resource prefix $ResourcePrefix, subnets $(Get-ReleaseSubnet ([pscustomobject]@{ Config = [pscustomobject]$config }) 0), .../1, .../2 (explicit /24s)",
     "Replaces v$ExpectedOldVersion ($ExpectedOldDigest) in stack $StackId revision $ExpectedStackRevision on endpoint $EndpointId; schema $ExpectedOldSchemaVersion -> $schema",
-    "Pins read from the repository: SDK $($images.Sdk); PostgreSQL $($images.Postgres)")
+    "Pins read from the repository: SDK $($images.Sdk); PostgreSQL $($images.Postgres) (candidate mode: $([bool]$Postgres19Candidate))")
 if (Show-ReleasePlan -Title 'Initialize-Release' -Step $plan) { return }
 
 if (-not $PSCmdlet.ShouldProcess($bundlePath, 'Create the release bundle and release-config.json')) { return }

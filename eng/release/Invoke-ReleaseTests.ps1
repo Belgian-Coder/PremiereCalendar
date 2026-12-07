@@ -84,8 +84,13 @@ $fingerprints = Join-Path $ctx.Bundle 'tested-source-fingerprints.json'
 $log = Join-Path $ctx.Bundle 'test-run.log'
 $receipt = Join-Path $ctx.Bundle 'test-run.json'
 $summaryPath = Join-Path $ctx.Bundle 'test-summary.json'
+$configProperties = @($ctx.Config.PSObject.Properties.Name)
+$postgres19Candidate = $false
+if ($configProperties -contains 'postgres19Candidate') { $postgres19Candidate = [bool]$ctx.Config.postgres19Candidate }
+$postgresImage = if ($configProperties -contains 'postgresImage') { [string]$ctx.Config.postgresImage } else { 'not recorded' }
 $testScript = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\Test-WithPostgres.ps1'))
 $localParameters = @{ WslDistribution = $WslDistribution; Cpus = $Cpus; MaxThreads = $MaxThreads; BuildMaxCpuCount = $BuildMaxCpuCount; TimeoutSeconds = $TimeoutSeconds; Lane = 'Wsl'; NoCache = $true }
+if ($postgres19Candidate) { $localParameters.Postgres19Candidate = $true }
 if ($BuildVolume) { $localParameters.BuildVolume = $BuildVolume }
 if ($NugetVolume) { $localParameters.NugetVolume = $NugetVolume }
 # Resolve the test profile through its pure plan; do not change ReleaseCommon's
@@ -97,7 +102,7 @@ $resultsEvidence = Join-Path $ctx.Bundle 'tests'
 $plan = @(
     "Require HEAD = $ExpectedRevision, a clean tracked tree; refuse if $fingerprints, $log, $receipt, $summaryPath or the folder $resultsEvidence exist",
     "freeze_test_source.py: fail if any *.cs file has CR characters; write $fingerprints",
-    "Run $testScript (all unit, component, integration) with WslDistribution=$WslDistribution, Cpus=$Cpus, MaxThreads=$MaxThreads, BuildMaxCpuCount=$BuildMaxCpuCount, TimeoutSeconds=$TimeoutSeconds, BuildVolume=$($localTestPlan.BuildStorage), NugetVolume=$($localTestPlan.PackageStorage) in a child pwsh with -NoCache -Lane Wsl (fail if the log shows REUSED results); keep the console output as $log",
+    "Run $testScript (all unit, component, integration) with PostgreSQL image $postgresImage (candidate mode: $postgres19Candidate), WslDistribution=$WslDistribution, Cpus=$Cpus, MaxThreads=$MaxThreads, BuildMaxCpuCount=$BuildMaxCpuCount, TimeoutSeconds=$TimeoutSeconds, BuildVolume=$($localTestPlan.BuildStorage), NugetVolume=$($localTestPlan.PackageStorage) in a child pwsh with -NoCache -Lane Wsl (fail if the log shows REUSED results); keep the console output as $log",
     'Verify the fingerprints again (the tested bytes are the committed bytes)',
     "Write $summaryPath (suites: $($requiredSuites -join ', ')) and $receipt")
 if (Show-ReleasePlan -Title "Invoke-ReleaseTests $($ctx.BundleName)" -Step $plan) { return }
@@ -111,9 +116,10 @@ function Invoke-TestRunner {
     # The one place that knows how tests are started: the default (all unit, component and integration suites) run of
     # eng\Test-WithPostgres.ps1 in a child pwsh. The console output is kept in $LogPath. Returns the exit code and the
     # results folder named by the script's "Results: <folder>" line.
-    param([string] $LogPath)
+    param([string] $LogPath, [switch] $UsePostgres19Candidate)
     $pwsh = (Get-Command pwsh).Source
     $storage = @{ WslDistribution = $WslDistribution; TimeoutSeconds = $TimeoutSeconds }
+    if ($UsePostgres19Candidate) { $storage.Postgres19Candidate = $true }
     if ($BuildVolume) { $storage.BuildVolume = $BuildVolume }
     if ($NugetVolume) { $storage.NugetVolume = $NugetVolume }
     & $pwsh -NoProfile -File $testScript -NoCache -Lane Wsl -Cpus $Cpus -MaxThreads $MaxThreads -BuildMaxCpuCount $BuildMaxCpuCount @storage 2>&1 |
@@ -148,7 +154,7 @@ function Get-SuiteSummary {
 }
 
 $started = [DateTimeOffset]::UtcNow
-$run = Invoke-TestRunner -LogPath $log
+$run = Invoke-TestRunner -LogPath $log -UsePostgres19Candidate:$postgres19Candidate
 $exit = $run.ExitCode
 $finished = [DateTimeOffset]::UtcNow
 # By construction a release run never reuses earlier results (-NoCache); a REUSED line would mean the gate tested nothing.
@@ -186,7 +192,7 @@ Write-NewJson -Path $receipt -Object ([ordered]@{
         sourceRevision = $ExpectedRevision; startedUtc = $started.ToString('O'); finishedUtc = $finished.ToString('O')
         runner = 'eng\Test-WithPostgres.ps1 (all unit/component/integration)'; exitCode = $exit; logSha256 = Get-FileSha256 $log
         resources = [ordered]@{ cpus = $Cpus; maxThreads = $MaxThreads; buildMaxCpuCount = $BuildMaxCpuCount; postgresCpus = $postgresCpus; timeoutSeconds = $TimeoutSeconds
-            resolvedBudget = $budgetLine }
+            resolvedBudget = $budgetLine; postgresImage = $postgresImage; postgres19Candidate = $postgres19Candidate }
         storage = [ordered]@{ buildVolume = $localTestPlan.BuildStorage; nugetVolume = $localTestPlan.PackageStorage; wslDistribution = $WslDistribution; cacheFlavor = $localTestPlan.CacheFlavor }
         testedSourceFingerprintsSha256 = $fingerprintHash; summarySource = $(if ($SummaryJson) { 'supplied -SummaryJson' } else { 'CTRF/log files of the runner' })
         # False by construction: the runner runs with -NoCache and a REUSED line in the log fails the step above.

@@ -148,6 +148,47 @@ Roll back by deploying a previously accepted digest-pinned container image while
 preserving the PostgreSQL volume. Recover data only from a checksum-verified
 PostgreSQL dump that first passes an isolated restore.
 
+### PostgreSQL 19 candidate
+
+The production and development Compose files stay on PostgreSQL 18.7 while the
+major-version candidate is evaluated. PostgreSQL 19 cannot use a PostgreSQL 18
+data directory. The standard app deploy reads only `compose.yaml`; it must not
+be changed to select the candidate database as part of an application release.
+
+`compose.postgres19-candidate.yaml` is a standalone, database-only target. It
+has its own fixed named volume, its own password-file setting, an internal
+network, and a loopback-only diagnostic port (`55439`). Never combine it with
+either standard Compose file, mount the production volume, or use the production
+password. To start it, create a dedicated password file with restricted
+permissions and set `PREMIERECALENDAR_POSTGRES19_CANDIDATE_PASSWORD_FILE` to its
+absolute path, then run:
+
+```powershell
+docker compose -f compose.postgres19-candidate.yaml up -d
+```
+
+For application compatibility checks, use the test harness's disposable,
+tmpfs-backed PG19 mode instead of editing a Compose file:
+
+```powershell
+pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit,Component,Integration -Postgres19Candidate
+```
+
+The helper records the selected PostgreSQL image in its result-cache key and
+rejects this option on the native lane. Browser tests can be added with
+`-Project All -DevImage <prepared-browser-image> -CacheFlavor glibc`.
+
+Restore only a checksum-verified `pg_dump` into this new instance, run
+`database verify` with an application image in an isolated validation setup,
+and exercise the release gates before proposing a production migration plan.
+For the full local release gates, pass `-Postgres19Candidate` to
+`eng/release/Initialize-Release.ps1`; that bundle records the image and routes
+disposable tests, smoke and the isolated production-backup restore check to
+PostgreSQL 19.0. The regular bundle default remains PostgreSQL 18.
+The data migration between major versions is a dump/restore candidate here;
+this configuration does not perform it. Leave PostgreSQL 18 and its volume in
+place until a separately reviewed migration and rollback plan is accepted.
+
 ## Read-only runtime logging
 
 The runtime image sets `HOME=/tmp`. .NET 11 named mutexes need writable user-shared storage under HOME; leaving it at `/home/app` on the read-only root filesystem silently prevents Serilog's shared file sink from opening. The existing `/tmp` tmpfs supplies this temporary runtime state. Persistent application data and logs remain under `/app/App_Data`. Validate both actual log-file writes and `/health/version` diagnostic counters after an update.

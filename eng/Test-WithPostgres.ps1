@@ -11,6 +11,9 @@ projects, runner arguments and output paths without invoking WSL or Docker.
   # all suites (Unit, Component, Integration), results in <checkout>\artifacts\test-results\<timestamp>\
   pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1
 
+  # run the disposable suites against the PostgreSQL 19.0 candidate image
+  pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Postgres19Candidate
+
   # one suite (-Project UnitTests and -Suite Unit are the same thing)
   pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit
 
@@ -124,6 +127,10 @@ values are printed as PC_TEST_BUDGET.
 .PARAMETER BuildMaxCpuCount
 Maximum MSBuild worker count: a number or auto (default, same rule as -Cpus). Suites run sequentially.
 
+.PARAMETER Postgres19Candidate
+Use the digest-pinned PostgreSQL 19.0 candidate image for the disposable WSL test server. Persistent Compose stacks
+are not changed. This option is unsupported by the native feedback lane, which uses installed PostgreSQL binaries.
+
 .PARAMETER BuildVolume
 Override for the generated Docker build volume. It must belong exclusively
 to this worktree and runtime-async mode.
@@ -171,6 +178,7 @@ param(
     [string] $Cpus = 'auto',
     [ValidatePattern('^(auto|[1-9][0-9]?)$')]
     [string] $BuildMaxCpuCount = 'auto',
+    [switch] $Postgres19Candidate,
     [switch] $NoRuntimeAsync,
     [switch] $NoRestore,
     [switch] $NoBuild,
@@ -237,9 +245,10 @@ foreach ($f in @($Filter)) {
     }
 }
 
-$composeText = Get-Content -LiteralPath (Join-Path $context.Root 'compose.yaml') -Raw
+$postgresCompose = if ($Postgres19Candidate) { 'compose.postgres19-candidate.yaml' } else { 'compose.yaml' }
+$composeText = Get-Content -LiteralPath (Join-Path $context.Root $postgresCompose) -Raw
 if ($composeText -notmatch '(?m)^\s*image:\s*(postgres:\S+@sha256:[0-9a-f]{64})\s*$') {
-    throw 'Could not find the digest-pinned postgres image in compose.yaml.'
+    throw "Could not find the digest-pinned postgres image in $postgresCompose."
 }
 $postgresImage = $Matches[1]
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -267,6 +276,7 @@ if ($NoRestore) { $buildArguments += '--no-restore' }
 $hostLane = Resolve-HarnessHostLane $Lane
 if ($hostLane -eq 'Native') {
     # Native feedback lane (macOS/Linux): host SDK + throwaway local PostgreSQL. Not release acceptance.
+    if ($Postgres19Candidate) { throw '-Postgres19Candidate requires the WSL/container lane; native mode uses installed PostgreSQL binaries.' }
     foreach ($containerOnly in 'SourceMount', 'WslDistribution', 'DevImage', 'BuildVolume', 'NugetVolume', 'CacheFlavor') {
         if ($PSBoundParameters.ContainsKey($containerOnly)) { throw "-$containerOnly applies to the WSL/container lane only." }
     }

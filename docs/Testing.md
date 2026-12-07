@@ -510,7 +510,7 @@ $distro = 'PC-MARC-Dev'   # Ubuntu-24.04 on WINDOWS11-VM
 $dockerfile = Join-Path (git rev-parse --show-toplevel) 'eng/browser-image/Dockerfile'
 $df = (Get-Content -Raw $dockerfile) -replace "`r", ''
 $hash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($df))) -replace '-', '').ToLowerInvariant().Substring(0, 12)
-$browserImage = "premierecalendar-ci-browser:1.64.1-resolute-$hash"
+$browserImage = "premierecalendar-ci-browser:1.65.2-resolute-$hash"
 $df | wsl.exe -d $distro --exec docker -H unix:///var/run/docker.sock build --platform linux/amd64 --pull -t $browserImage -
 ```
 
