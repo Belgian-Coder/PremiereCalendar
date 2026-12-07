@@ -44,10 +44,12 @@ COPY --from=build --chown=$APP_UID:$APP_UID /out/ ./
 # Nightly schedules use IANA zones. Reuse timezone data from the pinned SDK
 # image so the runtime supports Brussels/DST and configurable zone overrides.
 COPY --from=build /usr/share/zoneinfo/ /usr/share/zoneinfo/
-# The pinned base still ships OpenSSL 3.5.9-r0; take the fixed Alpine packages explicitly. The version floor makes the
-# build fail rather than silently ship the vulnerable libraries if the repository cannot supply them. Drop this line once
-# the pinned base image contains 3.5.9-r1 or later.
-RUN apk add --no-cache --upgrade 'libcrypto3>=3.5.9-r1' 'libssl3>=3.5.9-r1' \
+# The pinned Alpine base predates fixed OpenSSL and BusyBox packages. Keep explicit floors so the build fails rather than
+# silently shipping vulnerable packages when the Alpine repository cannot supply the fixes. Remove each floor once the
+# pinned Microsoft base image contains that fixed package version.
+RUN apk add --no-cache --upgrade \
+        'libcrypto3>=3.5.9-r1' 'libssl3>=3.5.9-r1' \
+        'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
     && mkdir -p /app/App_Data && chown -R $APP_UID:$APP_UID /app/App_Data
 USER $APP_UID
 EXPOSE 8080

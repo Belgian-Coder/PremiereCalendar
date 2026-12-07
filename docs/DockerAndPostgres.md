@@ -120,12 +120,12 @@ The project explicitly pins `Microsoft.AspNetCore.App.Internal.Assets` to the
 same exact .NET 11 version as the SDK/runtime (`11.0.0`). An
 earlier preview omitted `_framework/blazor.web.js` even though health remained
 green, so the Docker build assertion and release-image smoke must both pass
-before publication. The pinned Alpine 3.24.4 runtime base still ships `libcrypto3` and
-`libssl3` `3.5.9-r0`, for which the current Trivy database lists fixable
-findings (fixed in `3.5.9-r1`); no rebuilt `11.0.0-alpine3.24` base exists yet,
-so the runtime stage upgrades exactly those two packages with a `>=3.5.9-r1`
-floor that fails the build if the repository cannot supply them. Remove that
-line once the pinned base contains the fix. `zlib` `1.4-r0` needs no upgrade.
+before publication. The pinned Alpine 3.24.4 runtime base predates fixed
+OpenSSL and BusyBox packages. The runtime stage explicitly upgrades `libcrypto3`
+and `libssl3` to `3.5.9-r1` or later and `busybox`, `busybox-binsh`, and
+`ssl_client` to `1.37.0-r32` or later; these floors fail the build if the Alpine
+repository cannot supply the fixes. Remove each floor once the pinned base
+contains that fixed package version. `zlib` `1.4-r0` needs no upgrade.
 
 ## Database commands
 
