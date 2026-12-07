@@ -31,6 +31,25 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+function New-CandidateRequestBinding {
+    param(
+        [Parameter(Mandatory)][string] $Revision,
+        [Parameter(Mandatory)][string] $Target,
+        [Parameter(Mandatory)][string] $Version,
+        [Parameter(Mandatory)][string] $ExpectedOldVersion,
+        [Parameter(Mandatory)][string] $ExpectedOldDigest,
+        [Parameter(Mandatory)][int] $ExpectedStackRevision,
+        [Parameter(Mandatory)][string] $Jobs,
+        [Parameter(Mandatory)][string] $WslDistribution
+    )
+    [ordered]@{
+        schema = 2; sourceRevision = $Revision; target = $Target; version = $Version
+        oldVersion = $ExpectedOldVersion; oldDigest = $ExpectedOldDigest
+        stackRevision = $ExpectedStackRevision; jobs = $Jobs; wslDistribution = $WslDistribution
+    }
+}
+
 if (-not [IO.Path]::IsPathRooted($Output)) { throw '-Output must be an absolute request-directory path.' }
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 # Validate transport cache routing before creating request output/locks or
@@ -88,7 +107,7 @@ Assert-CleanSourceAtRevision -Revision $Revision
 # Each request owns its lock. Existing release evidence and warm build caches stay untouched.
 $lock = [IO.File]::Open((Join-Path $outputPath 'candidate.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::None)
 try {
-    $binding = [ordered]@{ schema = 1; sourceRevision = $Revision; target = $Target; version = $Version; oldVersion = $ExpectedOldVersion; oldDigest = $ExpectedOldDigest; stackRevision = $ExpectedStackRevision; jobs = $Jobs }
+    $binding = New-CandidateRequestBinding -Revision $Revision -Target $Target -Version $Version -ExpectedOldVersion $ExpectedOldVersion -ExpectedOldDigest $ExpectedOldDigest -ExpectedStackRevision $ExpectedStackRevision -Jobs $Jobs -WslDistribution $WslDistribution
     $bindingPath = Join-Path $outputPath 'candidate-request.json'
     if (Test-Path -LiteralPath $bindingPath) {
         $existing = Read-Json $bindingPath

@@ -167,17 +167,36 @@ from pathlib import Path
 client = runpy.run_path(sys.argv[1], run_name="contract_test")
 manifest = client["load_manifest"](Path(sys.argv[2]).read_bytes())
 target = manifest["targets"]["nas-linux-amd64"]
-assert set(target["parameters"]) == {"version", "expectedOldVersion", "expectedOldDigest", "expectedStackRevision"}
+assert set(target["parameters"]) == {"version", "expectedOldVersion", "expectedOldDigest", "expectedStackRevision", "wslDistribution"}
+assert target["parameters"]["wslDistribution"]["default"] == "Ubuntu-24.04"
+assert target["parameters"]["wslDistribution"]["hostDefaults"]["pc-marc"] == "PC-MARC-Dev"
 assert target["uploadPolicy"] == "unsupported" and target["commands"]["upload"] == []
 for phase in ("validate", "package"):
-    argv = client["interpolate"](target["commands"][phase][0], {"commit": "a" * 40, "output": "fixture-output", "target": "nas-linux-amd64", "jobs": "2"}, {"version": "0.0.2", "expectedOldVersion": "0.0.1", "expectedOldDigest": "sha256:" + "b" * 64, "expectedStackRevision": "1"})
+    argv = client["interpolate"](target["commands"][phase][0], {"commit": "a" * 40, "output": "fixture-output", "target": "nas-linux-amd64", "jobs": "2"}, {"version": "0.0.2", "expectedOldVersion": "0.0.1", "expectedOldDigest": "sha256:" + "b" * 64, "expectedStackRevision": "1", "wslDistribution": "PC-MARC-Dev"})
     assert argv[argv.index("-ExpectedOldVersion") + 1] == "0.0.1"
     assert argv[argv.index("-ExpectedStackRevision") + 1] == "1"
+    assert argv[argv.index("-WslDistribution") + 1] == "PC-MARC-Dev"
 '@
         & $python -I -B -c $contractCheck $client $manifest
         if ($LASTEXITCODE -ne 0) { throw 'Release manifest does not satisfy the shared client contract.' }
         $count++
     }
+
+    # Keep candidate output bound to the WSL engine used for its real run.
+    $candidateTokens = $null; $candidateErrors = $null
+    $candidateAst = [Management.Automation.Language.Parser]::ParseFile($candidate, [ref]$candidateTokens, [ref]$candidateErrors)
+    $bindingFunction = $candidateAst.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'New-CandidateRequestBinding' }, $true)
+    if ($null -eq $bindingFunction) { throw 'Candidate request binding function is missing.' }
+    & {
+        . ([scriptblock]::Create($bindingFunction.Extent.Text))
+        $common = @{ Revision = ('a' * 40); Target = 'linux-amd64'; Version = '1.2.24'; ExpectedOldVersion = '1.2.23'; ExpectedOldDigest = ('sha256:' + ('b' * 64)); ExpectedStackRevision = 22; Jobs = 'auto' }
+        $ubuntu = New-CandidateRequestBinding @common -WslDistribution 'Ubuntu-24.04'
+        $pcMarc = New-CandidateRequestBinding @common -WslDistribution 'PC-MARC-Dev'
+        if ($ubuntu.schema -ne 2 -or $ubuntu.wslDistribution -ne 'Ubuntu-24.04' -or $pcMarc.wslDistribution -ne 'PC-MARC-Dev' -or $ubuntu.sourceRevision -cne $pcMarc.sourceRevision) {
+            throw 'Candidate request binding does not preserve the selected WSL distribution.'
+        }
+    }
+    $count++
     }
     Write-Host "$count validation-tool checks passed ($Section section); fixtures stayed inside this worktree's artifacts."
 } finally {
