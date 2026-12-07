@@ -140,8 +140,13 @@ parameters and makes no SSH request or filesystem changes. Actual candidate
 requests require declared nonsecret parameters `version`, `expectedOldVersion`,
 `expectedOldDigest` and `expectedStackRevision`, passed as repeated
 `--parameter NAME=VALUE` arguments. These map to the existing PowerShell argument
-names above. Schedule execution with the coordinating owner; a plan is not
-permission to start a remote build or contact production.
+names above. PostgreSQL 19 qualification is an explicit opt-in through
+`--parameter postgres19Candidate=true`; the default is `false`, and the selected
+mode is included in the request binding and release config so PG18 evidence
+cannot be reused for a PG19 run. For example, append that parameter to a
+committed-source validation request to run the full service suites on the
+PG19.0 candidate image. Schedule execution with the coordinating owner; a plan
+is not permission to start a remote build or contact production.
 
 1. Finish and commit the release, including `docs\releases\<version>.md` (the notes are never generated from inferred metrics). The installed-acceptance section is added in the closure commit afterwards; do not edit notes or docs between the release commit and `Close-Release.ps1`, because the gates re-validate the working tree against the commit.
 2. Collect the facts about what is installed now: the version, the image configuration digest pinned in the live stack (`sha256:...`), the Portainer stack revision (StackFileVersion), and the source revision of the installed build. The old digest must appear exactly once in the stack file.
@@ -278,6 +283,13 @@ pwsh -File "$rel\Test-BackupCompatibility.ps1" -Bundle $bundle
 `Invoke-Smoke.ps1` runs the exact image by id with production hardening (read-only root, user 1654:999, all capabilities dropped, `no-new-privileges`) against an empty internal PostgreSQL and checks readiness, the `/health/version` identity (version, source revision, schema, healthy database, zero dropped diagnostic events, writer failures and logging failures), the root HTML and `_framework/blazor.web.js`, the Brussels time zone (including a probe built from `eng\release\timezone-probe`), the nightly planner log lines, real log-file writes, and `database verify` plus `database prepare-legacy-checkpoints`.
 
 `Test-BackupCompatibility.ps1` starts the same image against the restored production backup with background services disabled and compares sanitized states (row counts, migration history and one-way fingerprints of the settings, filter, view-sync, SIMKL and item-enrichment tables) before and after. It fails unless the installed schema's migration history is unchanged, the candidate reaches its own schema and every preserved table is identical.
+
+For a database-major-version rehearsal, `Test-BackupCompatibility.ps1` can use
+`-InstalledImageEvidenceBundle <bundle>` to test the already installed app image
+instead of a newly built candidate. The script rehashes the original image
+archive and checks its `image-load.json` configuration digest against the old
+image pin before starting it on the isolated restore. The supplied evidence
+bundle is read only.
 
 For explicitly approved premerge qualification, `-OriginalRestoreBundle` together
 with `-ContinuityProof` can bind a new candidate to an existing, continuously

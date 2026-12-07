@@ -27,7 +27,9 @@ param(
     # auto (default) = the release runner's engine-derived budget (half the engine's CPUs, at least 2); 1-16 pins it.
     [ValidatePattern('^(auto|[1-9]|1[0-6])$')][string] $Jobs = 'auto',
     # WSL distribution that hosts the local Docker engine (PC-MARC: PC-MARC-Dev).
-    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]*$')][string] $WslDistribution = 'Ubuntu-24.04'
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]*$')][string] $WslDistribution = 'Ubuntu-24.04',
+    # Explicit optional PG19 qualification route; defaults to the regular PG18 test image.
+    [ValidateSet('false', 'true')][string] $Postgres19Candidate = 'false'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -41,12 +43,14 @@ function New-CandidateRequestBinding {
         [Parameter(Mandatory)][string] $ExpectedOldDigest,
         [Parameter(Mandatory)][int] $ExpectedStackRevision,
         [Parameter(Mandatory)][string] $Jobs,
-        [Parameter(Mandatory)][string] $WslDistribution
+        [Parameter(Mandatory)][string] $WslDistribution,
+        [Parameter(Mandatory)][bool] $Postgres19Candidate
     )
     [ordered]@{
-        schema = 2; sourceRevision = $Revision; target = $Target; version = $Version
+        schema = 3; sourceRevision = $Revision; target = $Target; version = $Version
         oldVersion = $ExpectedOldVersion; oldDigest = $ExpectedOldDigest
         stackRevision = $ExpectedStackRevision; jobs = $Jobs; wslDistribution = $WslDistribution
+        postgres19Candidate = $Postgres19Candidate
     }
 }
 
@@ -66,7 +70,8 @@ if ($Mode -eq 'upload') {
     throw 'Candidate upload is unsupported: no draft destination exists. Use the separately authorized production Load-Image.ps1 runbook with all existing gates; feature/ci-test must not upload production artifacts.'
 }
 $identity = if ($IsWindows) { $outputPath.ToLowerInvariant() } else { $outputPath }
-$suffix = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity + $Revision))).Substring(0, 12).ToLowerInvariant()
+$usePostgres19Candidate = $Postgres19Candidate -ceq 'true'
+$suffix = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity + $Revision + '|pg19=' + $usePostgres19Candidate))).Substring(0, 12).ToLowerInvariant()
 $bundleVersion = if ($Version) { $Version } else { '<version>' }
 $bundleName = "$bundleVersion-candidate-$suffix"
 $bundleRoot = Join-Path $outputPath 'release'
@@ -76,12 +81,13 @@ $commands = [ordered]@{
     validate = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-ReleaseTests.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision, '-Cpus', "$Jobs", '-MaxThreads', "$Jobs", '-BuildMaxCpuCount', "$Jobs", '-WslDistribution', $WslDistribution)
     package = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Build-Image.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision)
 }
+if ($usePostgres19Candidate) { $commands.initialize += '-Postgres19Candidate' }
 if ($Mode -eq 'plan' -or $WhatIfPreference) {
     [pscustomobject]@{
         Target = $Target; Revision = $Revision; Output = $outputPath
         Builder = "Windows x64 / $WslDistribution WSL / local Docker socket"
         RequiredInput = 'Version, ExpectedOldVersion, ExpectedOldDigest and ExpectedStackRevision (real version/installed baseline)'
-        Commands = $commands; Jobs = $Jobs; UploadSupported = $false; ReleaseAccepted = $false
+        Commands = $commands; Jobs = $Jobs; Postgres19Candidate = $usePostgres19Candidate; UploadSupported = $false; ReleaseAccepted = $false
         ArtifactManifest = Join-Path $bundle 'candidate-artifacts.json'
     }
     return
@@ -107,7 +113,7 @@ Assert-CleanSourceAtRevision -Revision $Revision
 # Each request owns its lock. Existing release evidence and warm build caches stay untouched.
 $lock = [IO.File]::Open((Join-Path $outputPath 'candidate.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::None)
 try {
-    $binding = New-CandidateRequestBinding -Revision $Revision -Target $Target -Version $Version -ExpectedOldVersion $ExpectedOldVersion -ExpectedOldDigest $ExpectedOldDigest -ExpectedStackRevision $ExpectedStackRevision -Jobs $Jobs -WslDistribution $WslDistribution
+    $binding = New-CandidateRequestBinding -Revision $Revision -Target $Target -Version $Version -ExpectedOldVersion $ExpectedOldVersion -ExpectedOldDigest $ExpectedOldDigest -ExpectedStackRevision $ExpectedStackRevision -Jobs $Jobs -WslDistribution $WslDistribution -Postgres19Candidate:$usePostgres19Candidate
     $bindingPath = Join-Path $outputPath 'candidate-request.json'
     if (Test-Path -LiteralPath $bindingPath) {
         $existing = Read-Json $bindingPath
@@ -123,7 +129,7 @@ try {
     }
     $context = Get-ReleaseContext -Bundle $bundle
     $manifestPath = Join-Path $bundle 'candidate-artifacts.json'
-    if ($context.Config.version -cne $Version -or $context.Config.oldVersion -cne $ExpectedOldVersion -or $context.Config.oldImageDigest -cne $ExpectedOldDigest -or $context.Config.expectedStackRevision -ne $ExpectedStackRevision) {
+    if ($context.Config.version -cne $Version -or $context.Config.oldVersion -cne $ExpectedOldVersion -or $context.Config.oldImageDigest -cne $ExpectedOldDigest -or $context.Config.expectedStackRevision -ne $ExpectedStackRevision -or [bool]$context.Config.postgres19Candidate -ne $usePostgres19Candidate) {
         throw 'Initialized release configuration differs from the request parameters.'
     }
     if ($Mode -eq 'package') { Assert-FilesAbsent @($manifestPath) }
@@ -139,6 +145,7 @@ try {
         Write-NewJson -Path $manifestPath -Object ([ordered]@{
             schema = 1; target = $Target; sourceRevision = $Revision
             candidateOnly = $true; releaseAccepted = $false; uploaded = $false
+            postgres19Candidate = $usePostgres19Candidate
             artifacts = @([ordered]@{
                 path = [IO.Path]::GetFileName($context.ImageArchive)
                 bytes = (Get-Item -LiteralPath $context.ImageArchive).Length

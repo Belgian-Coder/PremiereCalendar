@@ -16,6 +16,11 @@ before anything touches the NAS.
 .PARAMETER Bundle
 Full path of the release bundle.
 
+.PARAMETER InstalledImageEvidenceBundle
+Optional existing release bundle whose build and image-load receipts prove the image to test is the installed image.
+The source bundle must match this bundle's version and expected old image configuration digest; its archive and
+receipt hashes are checked before the local Docker image is used. It is read only.
+
 .PARAMETER OriginalRestoreBundle
 Optional original bundle holding an already-running historical restored fixture. Requires -ContinuityProof.
 This mode writes existing-fixture-compatibility.json, never release acceptance evidence.
@@ -40,7 +45,8 @@ param(
     [Parameter(Mandatory)][string] $Bundle,
     [switch] $KeepResources,
     [string] $OriginalRestoreBundle,
-    [string] $ContinuityProof
+    [string] $ContinuityProof,
+    [string] $InstalledImageEvidenceBundle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +54,9 @@ $ErrorActionPreference = 'Stop'
 $ctx = Get-ReleaseContext -Bundle $Bundle
 $cfg = $ctx.Config
 $historical = -not [string]::IsNullOrWhiteSpace($OriginalRestoreBundle)
+$installedImageMode = -not [string]::IsNullOrWhiteSpace($InstalledImageEvidenceBundle)
 if ($historical -ne (-not [string]::IsNullOrWhiteSpace($ContinuityProof))) { throw '-OriginalRestoreBundle and -ContinuityProof must be supplied together.' }
+if ($historical -and $installedImageMode) { throw 'Installed-image evidence cannot be combined with historical-fixture qualification.' }
 $restoreCtx = if ($historical) { Get-ReleaseContext -Bundle $OriginalRestoreBundle } else { $ctx }
 if ($historical -and ($restoreCtx.Bundle -eq $ctx.Bundle -or $restoreCtx.Prefix -eq $ctx.Prefix)) { throw 'Historical compatibility requires a distinct candidate bundle and resource prefix.' }
 $network = "$($restoreCtx.Prefix)_restore_net"
@@ -61,6 +69,14 @@ $healthFile = Join-Path $ctx.Bundle 'backup-compat-health.json'
 $imageFile = Join-Path $ctx.Bundle 'backup-compat-image.json'
 $report = Join-Path $ctx.Bundle 'schema-backup-compatibility.json'
 $securityFile = Join-Path $ctx.Bundle 'backup-compat-security.txt'
+if ($installedImageMode) {
+    $before = Join-Path $ctx.Bundle 'installed-image-schema-before.txt'
+    $after = Join-Path $ctx.Bundle 'installed-image-schema-after.txt'
+    $healthFile = Join-Path $ctx.Bundle 'installed-image-compat-health.json'
+    $imageFile = Join-Path $ctx.Bundle 'installed-image-compat-image.json'
+    $report = Join-Path $ctx.Bundle 'installed-image-compatibility.json'
+    $securityFile = Join-Path $ctx.Bundle 'installed-image-compat-security.txt'
+}
 if ($historical) {
     $before = Join-Path $ctx.Bundle 'existing-fixture-schema-before.txt'
     $after = Join-Path $ctx.Bundle 'existing-fixture-schema-after.txt'
@@ -138,10 +154,15 @@ function Assert-ExistingFixture([string] $CandidateId) {
     $state
 }
 
+$imagePlan = if ([string]::IsNullOrWhiteSpace($InstalledImageEvidenceBundle)) {
+    'the release candidate from build-metadata.json'
+} else {
+    "the installed image from $(Split-Path -Leaf $InstalledImageEvidenceBundle), after rechecking its archive and image-load receipt"
+}
 $plan = @(
     "Refuse if compatibility evidence or the container $app exist; require the restored database $db on the internal network $network",
     "Record the sanitized state of the restored database (schema $($cfg.oldSchemaVersion) expected) with schema-state.sql",
-    "Start the exact candidate image from build-metadata.json against it, hardened, background services disabled",
+    "Start $imagePlan against it, hardened, background services disabled",
     "Require readiness, version/revision, schema $($cfg.databaseSchemaVersion) and a healthy database from /health/version",
     'Record the state again; compare_schema_state.py must pass every check',
     "Write $report (and the other backup-compat-* files); remove the candidate container")
@@ -222,11 +243,47 @@ if ($historical) {
     $fixtureObservation = Assert-ExistingFixture
 }
 
-$metadata = Read-Json (Join-Path $ctx.Bundle 'build-metadata.json')
+$imageEvidence = $null
+$metadataPath = Join-Path $ctx.Bundle 'build-metadata.json'
+if (-not [string]::IsNullOrWhiteSpace($InstalledImageEvidenceBundle)) {
+    $imageEvidenceContext = Get-ReleaseContext -Bundle $InstalledImageEvidenceBundle
+    $metadataPath = Join-Path $imageEvidenceContext.Bundle 'build-metadata.json'
+    $imageLoadPath = Join-Path $imageEvidenceContext.Installed 'image-load.json'
+    $metadataHash = Get-FileSha256 $metadataPath
+    $imageLoadHash = Get-FileSha256 $imageLoadPath
+    $installedImage = Read-Json $imageLoadPath
+    $sourceArchive = $imageEvidenceContext.ImageArchive
+    if (-not (Test-Path -LiteralPath $sourceArchive -PathType Leaf)) { throw 'The installed-image source archive is missing.' }
+    $sourceArchiveHash = Get-FileSha256 $sourceArchive
+    $metadata = Read-Json $metadataPath
+    if ($sourceArchiveHash -ine $installedImage.ArchiveSha256 -or
+        $installedImage.Version -cne $cfg.oldVersion -or $imageEvidenceContext.Config.version -cne $cfg.oldVersion -or
+        $installedImage.SourceRevision -cne $metadata.sourceRevision -or $metadata.version -cne $cfg.oldVersion -or
+        $installedImage.ImageConfigurationDigest -cne $cfg.oldImageDigest) {
+        throw 'The source bundle does not prove the configured installed image digest/version/source.'
+    }
+    $imageEvidence = [ordered]@{
+        bundle = $imageEvidenceContext.BundleName
+        sourceRevision = $installedImage.SourceRevision
+        imageConfigurationDigest = $installedImage.ImageConfigurationDigest
+        archiveSha256 = $sourceArchiveHash
+        buildMetadataSha256 = $metadataHash
+        imageLoadReceiptSha256 = $imageLoadHash
+    }
+}
+if (-not $installedImageMode) { $metadata = Read-Json $metadataPath }
+$imageMetadataArchive = if ($imageEvidence) { Join-Path (Split-Path -Parent $metadataPath) ([string]$metadata.archive) } else { $null }
+if ($imageEvidence -and ($metadata.version -cne $cfg.oldVersion -or
+    $metadata.sourceRevision -cne $imageEvidence.sourceRevision -or
+    $metadata.archiveSha256 -ine $imageEvidence.archiveSha256 -or
+    (Get-FileSha256 $imageMetadataArchive) -ine $imageEvidence.archiveSha256)) {
+    throw 'The build metadata does not match the verified installed-image receipts.'
+}
 $image = (Invoke-LocalDockerJson image inspect $metadata.localImageIdentity)[0]
-if ($metadata.version -ne $cfg.version -or $image.Id -ne $metadata.localImageIdentity -or $image.Os -ne 'linux' -or $image.Architecture -ne 'amd64') { throw 'The candidate image differs from the build metadata.' }
-if ($image.Config.Labels.'org.opencontainers.image.revision' -ne $metadata.sourceRevision -or $image.Config.Labels.'org.opencontainers.image.version' -ne $cfg.version) { throw 'The candidate image labels differ from the build metadata.' }
-Write-NewJson -Path $imageFile -Object ([ordered]@{ version = $cfg.version; sourceRevision = $metadata.sourceRevision; imageId = $image.Id; platform = 'linux/amd64' })
+$expectedVersion = if ($imageEvidence) { $cfg.oldVersion } else { $cfg.version }
+if ($metadata.version -ne $expectedVersion -or $image.Id -ne $metadata.localImageIdentity -or $image.Os -ne 'linux' -or $image.Architecture -ne 'amd64') { throw 'The candidate image differs from the build metadata.' }
+if ($image.Config.Labels.'org.opencontainers.image.revision' -ne $metadata.sourceRevision -or $image.Config.Labels.'org.opencontainers.image.version' -ne $expectedVersion) { throw 'The candidate image labels differ from the build metadata.' }
+Write-NewJson -Path $imageFile -Object ([ordered]@{ version = $expectedVersion; sourceRevision = $metadata.sourceRevision; imageId = $image.Id; platform = 'linux/amd64'; installedImageEvidence = $imageEvidence })
 
 function Get-SchemaState {
     param([string] $Path, [int] $MaxVersion = $cfg.oldSchemaVersion)
@@ -275,7 +332,7 @@ try {
     $healthText = (@(Invoke-LocalDocker exec $app wget -qO- http://127.0.0.1:8080/health/version) -join "`n")
     $health = $healthText | ConvertFrom-Json
     $newSchema = $cfg.databaseSchemaVersion
-    if ($health.version -ne $cfg.version -or $health.sourceRevision -ne $metadata.sourceRevision) { throw 'The running identity differs from the build metadata.' }
+    if ($health.version -ne $expectedVersion -or $health.sourceRevision -ne $metadata.sourceRevision) { throw 'The running identity differs from the build metadata.' }
     if ($health.databaseSchemaVersion -ne $newSchema -or $health.database.currentSchemaVersion -ne $newSchema -or $health.database.targetSchemaVersion -ne $newSchema -or -not $health.database.healthy) { throw 'The candidate did not reach a healthy target schema on the restored backup.' }
     if (-not $health.performanceDiagnostics.healthy -or $health.operationalLogging.failureCount -ne 0) { throw 'Diagnostics or operational logging are unhealthy.' }
     Write-NewText -Path $healthFile -Text ($healthText + "`n")

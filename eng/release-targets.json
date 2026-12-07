@@ -30,11 +30,15 @@
           "default": "Ubuntu-24.04",
           "hostDefaults": {"pc-marc": "PC-MARC-Dev"},
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        },
+        "postgres19Candidate": {
+          "default": "false",
+          "pattern": "^(true|false)$"
         }
       },
       "commands": {
-        "validate": [["pwsh", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "validate", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}"]],
-        "package": [["pwsh", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "package", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}"]],
+        "validate": [["pwsh", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "validate", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}", "-Postgres19Candidate", "{param:postgres19Candidate}"]],
+        "package": [["pwsh", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "package", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}", "-Postgres19Candidate", "{param:postgres19Candidate}"]],
         "upload": []
       },
       "artifacts": [

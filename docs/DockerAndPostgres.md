@@ -187,7 +187,8 @@ disposable tests, smoke and the isolated production-backup restore check to
 PostgreSQL 19.0. The regular bundle default remains PostgreSQL 18.
 The data migration between major versions is a dump/restore candidate here;
 this configuration does not perform it. Leave PostgreSQL 18 and its volume in
-place until a separately reviewed migration and rollback plan is accepted.
+place until the reviewed cutover and rollback procedure in
+[PostgreSQL 19 production migration](PostgreSQL19Migration.md) is executed.
 
 ## Read-only runtime logging
 
