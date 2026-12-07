@@ -143,10 +143,12 @@ requests require declared nonsecret parameters `version`, `expectedOldVersion`,
 names above. PostgreSQL 19 qualification is an explicit opt-in through
 `--parameter postgres19Candidate=true`; the default is `false`, and the selected
 mode is included in the request binding and release config so PG18 evidence
-cannot be reused for a PG19 run. For example, append that parameter to a
-committed-source validation request to run the full service suites on the
-PG19.0 candidate image. Schedule execution with the coordinating owner; a plan
-is not permission to start a remote build or contact production.
+cannot be reused for a PG19 run. The native candidate route pins the installed
+PowerShell 7 executable instead of depending on the interactive user's PATH.
+For example, append that parameter to a committed-source validation request to
+run the full service suites on the PG19.0 candidate image. Schedule execution
+with the coordinating owner; a plan is not permission to start a remote build
+or contact production.
 
 1. Finish and commit the release, including `docs\releases\<version>.md` (the notes are never generated from inferred metrics). The installed-acceptance section is added in the closure commit afterwards; do not edit notes or docs between the release commit and `Close-Release.ps1`, because the gates re-validate the working tree against the commit.
 2. Collect the facts about what is installed now: the version, the image configuration digest pinned in the live stack (`sha256:...`), the Portainer stack revision (StackFileVersion), and the source revision of the installed build. The old digest must appear exactly once in the stack file.

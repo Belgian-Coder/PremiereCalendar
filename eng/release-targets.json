@@ -37,8 +37,8 @@
         }
       },
       "commands": {
-        "validate": [["pwsh", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "validate", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}", "-Postgres19Candidate", "{param:postgres19Candidate}"]],
-        "package": [["pwsh", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "package", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}", "-Postgres19Candidate", "{param:postgres19Candidate}"]],
+        "validate": [["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "validate", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}", "-Postgres19Candidate", "{param:postgres19Candidate}"]],
+        "package": [["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "-NoProfile", "-File", "eng/release/Invoke-Candidate.ps1", "-Target", "linux-amd64", "-Mode", "package", "-Revision", "{commit}", "-Output", "{output}", "-Jobs", "{jobs}", "-Version", "{param:version}", "-ExpectedOldVersion", "{param:expectedOldVersion}", "-ExpectedOldDigest", "{param:expectedOldDigest}", "-ExpectedStackRevision", "{param:expectedStackRevision}", "-WslDistribution", "{param:wslDistribution}", "-Postgres19Candidate", "{param:postgres19Candidate}"]],
         "upload": []
       },
       "artifacts": [

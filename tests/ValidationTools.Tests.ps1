@@ -175,6 +175,7 @@ assert target["parameters"]["postgres19Candidate"]["pattern"] == "^(true|false)$
 assert target["uploadPolicy"] == "unsupported" and target["commands"]["upload"] == []
 for phase in ("validate", "package"):
     argv = client["interpolate"](target["commands"][phase][0], {"commit": "a" * 40, "output": "fixture-output", "target": "nas-linux-amd64", "jobs": "2"}, {"version": "0.0.2", "expectedOldVersion": "0.0.1", "expectedOldDigest": "sha256:" + "b" * 64, "expectedStackRevision": "1", "wslDistribution": "PC-MARC-Dev", "postgres19Candidate": "true"})
+    assert argv[0] == r"C:\Program Files\PowerShell\7\pwsh.exe"
     assert argv[argv.index("-ExpectedOldVersion") + 1] == "0.0.1"
     assert argv[argv.index("-ExpectedStackRevision") + 1] == "1"
     assert argv[argv.index("-WslDistribution") + 1] == "PC-MARC-Dev"

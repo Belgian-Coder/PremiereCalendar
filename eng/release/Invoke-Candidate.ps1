@@ -76,10 +76,11 @@ $bundleVersion = if ($Version) { $Version } else { '<version>' }
 $bundleName = "$bundleVersion-candidate-$suffix"
 $bundleRoot = Join-Path $outputPath 'release'
 $bundle = Join-Path $bundleRoot $bundleName
+$nativePwsh = Join-Path $PSHOME 'pwsh.exe'
 $commands = [ordered]@{
-    initialize = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Initialize-Release.ps1'), '-Version', $Version, '-BundleName', $bundleName, '-BundleRoot', $bundleRoot, '-ResourcePrefix', "pcc$suffix", '-ExpectedOldVersion', $ExpectedOldVersion, '-ExpectedOldDigest', $ExpectedOldDigest, '-ExpectedStackRevision', "$ExpectedStackRevision")
-    validate = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-ReleaseTests.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision, '-Cpus', "$Jobs", '-MaxThreads', "$Jobs", '-BuildMaxCpuCount', "$Jobs", '-WslDistribution', $WslDistribution)
-    package = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Build-Image.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision)
+    initialize = @($nativePwsh, '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Initialize-Release.ps1'), '-Version', $Version, '-BundleName', $bundleName, '-BundleRoot', $bundleRoot, '-ResourcePrefix', "pcc$suffix", '-ExpectedOldVersion', $ExpectedOldVersion, '-ExpectedOldDigest', $ExpectedOldDigest, '-ExpectedStackRevision', "$ExpectedStackRevision")
+    validate = @($nativePwsh, '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Invoke-ReleaseTests.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision, '-Cpus', "$Jobs", '-MaxThreads', "$Jobs", '-BuildMaxCpuCount', "$Jobs", '-WslDistribution', $WslDistribution)
+    package = @($nativePwsh, '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Build-Image.ps1'), '-Bundle', $bundle, '-ExpectedRevision', $Revision)
 }
 if ($usePostgres19Candidate) { $commands.initialize += '-Postgres19Candidate' }
 if ($Mode -eq 'plan' -or $WhatIfPreference) {
