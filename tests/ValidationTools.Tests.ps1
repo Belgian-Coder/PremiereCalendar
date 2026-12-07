@@ -167,15 +167,19 @@ from pathlib import Path
 client = runpy.run_path(sys.argv[1], run_name="contract_test")
 manifest = client["load_manifest"](Path(sys.argv[2]).read_bytes())
 target = manifest["targets"]["nas-linux-amd64"]
-assert set(target["parameters"]) == {"version", "expectedOldVersion", "expectedOldDigest", "expectedStackRevision", "wslDistribution"}
+assert set(target["parameters"]) == {"version", "expectedOldVersion", "expectedOldDigest", "expectedStackRevision", "wslDistribution", "postgres19Candidate"}
 assert target["parameters"]["wslDistribution"]["default"] == "Ubuntu-24.04"
 assert target["parameters"]["wslDistribution"]["hostDefaults"]["pc-marc"] == "PC-MARC-Dev"
+assert target["parameters"]["postgres19Candidate"]["default"] == "false"
+assert target["parameters"]["postgres19Candidate"]["pattern"] == "^(true|false)$"
 assert target["uploadPolicy"] == "unsupported" and target["commands"]["upload"] == []
 for phase in ("validate", "package"):
-    argv = client["interpolate"](target["commands"][phase][0], {"commit": "a" * 40, "output": "fixture-output", "target": "nas-linux-amd64", "jobs": "2"}, {"version": "0.0.2", "expectedOldVersion": "0.0.1", "expectedOldDigest": "sha256:" + "b" * 64, "expectedStackRevision": "1", "wslDistribution": "PC-MARC-Dev"})
+    argv = client["interpolate"](target["commands"][phase][0], {"commit": "a" * 40, "output": "fixture-output", "target": "nas-linux-amd64", "jobs": "2"}, {"version": "0.0.2", "expectedOldVersion": "0.0.1", "expectedOldDigest": "sha256:" + "b" * 64, "expectedStackRevision": "1", "wslDistribution": "PC-MARC-Dev", "postgres19Candidate": "true"})
+    assert argv[0] == r"C:\Program Files\PowerShell\7\pwsh.exe"
     assert argv[argv.index("-ExpectedOldVersion") + 1] == "0.0.1"
     assert argv[argv.index("-ExpectedStackRevision") + 1] == "1"
     assert argv[argv.index("-WslDistribution") + 1] == "PC-MARC-Dev"
+    assert argv[argv.index("-Postgres19Candidate") + 1] == "true"
 '@
         & $python -I -B -c $contractCheck $client $manifest
         if ($LASTEXITCODE -ne 0) { throw 'Release manifest does not satisfy the shared client contract.' }
@@ -189,10 +193,11 @@ for phase in ("validate", "package"):
     if ($null -eq $bindingFunction) { throw 'Candidate request binding function is missing.' }
     & {
         . ([scriptblock]::Create($bindingFunction.Extent.Text))
-        $common = @{ Revision = ('a' * 40); Target = 'linux-amd64'; Version = '1.2.24'; ExpectedOldVersion = '1.2.23'; ExpectedOldDigest = ('sha256:' + ('b' * 64)); ExpectedStackRevision = 22; Jobs = 'auto' }
+        $common = @{ Revision = ('a' * 40); Target = 'linux-amd64'; Version = '1.2.24'; ExpectedOldVersion = '1.2.23'; ExpectedOldDigest = ('sha256:' + ('b' * 64)); ExpectedStackRevision = 22; Jobs = 'auto'; Postgres19Candidate = $false }
         $ubuntu = New-CandidateRequestBinding @common -WslDistribution 'Ubuntu-24.04'
         $pcMarc = New-CandidateRequestBinding @common -WslDistribution 'PC-MARC-Dev'
-        if ($ubuntu.schema -ne 2 -or $ubuntu.wslDistribution -ne 'Ubuntu-24.04' -or $pcMarc.wslDistribution -ne 'PC-MARC-Dev' -or $ubuntu.sourceRevision -cne $pcMarc.sourceRevision) {
+        $pg19 = New-CandidateRequestBinding @common -WslDistribution 'PC-MARC-Dev' -Postgres19Candidate:$true
+        if ($ubuntu.schema -ne 3 -or $ubuntu.wslDistribution -ne 'Ubuntu-24.04' -or $pcMarc.wslDistribution -ne 'PC-MARC-Dev' -or $ubuntu.sourceRevision -cne $pcMarc.sourceRevision -or $ubuntu.postgres19Candidate -ne $false -or $pg19.postgres19Candidate -ne $true) {
             throw 'Candidate request binding does not preserve the selected WSL distribution.'
         }
     }
