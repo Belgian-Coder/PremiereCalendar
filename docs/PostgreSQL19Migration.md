@@ -1,16 +1,17 @@
 # PostgreSQL 19 production migration
 
-PostgreSQL 19.0 passed an isolated restore and application compatibility check
-against the current production backup. A same-dump PostgreSQL 18.7 restore is
-used as the data comparison baseline. Production remains on PostgreSQL 18 until
-the coordinating owner executes the migration; the regular app-only release
-must continue to leave the database image and data path untouched.
+The production cutover to PostgreSQL 19.0 is complete. See the [sanitized
+PostgreSQL 19 qualification and production verification](PostgreSQL19Qualification.md)
+for the pre-cutover restore, installed-image and roundtrip evidence, plus the
+verified live status. The standard app-only release remains separate and must
+not switch the database image or data path.
 
-There is no calendar maintenance-window requirement. Execute when the data,
-application, backup and rollback checks below are ready and the coordinating
-owner has confirmed the stack is clear. The cutover holds writes during the
-final backup, restore and validation. Starting the app on PostgreSQL 19 is the
-write-enable point; after that, PostgreSQL 19 remains authoritative.
+For a repeat migration, there is no calendar maintenance-window requirement.
+Proceed when the data, application, backup and rollback checks below are ready
+and the coordinating owner has confirmed the stack is clear. The cutover holds
+writes during the final backup, restore and validation. Starting the app on
+PostgreSQL 19 is the write-enable point; after that, PostgreSQL 19 remains
+authoritative.
 
 ## Persistent data paths
 
@@ -47,7 +48,7 @@ the backup client can dump a PG19 server. Keep their existing roles, paths,
 credentials, ownership and hardening. Keep the application image at the already
 accepted v1.2.24 digest.
 
-## Qualification and cutover sequence
+## Qualification and cutover sequence for a repeat migration
 
 1. Keep the live application and PostgreSQL 18 running during rehearsal. Take a
    fresh, checksum-verified backup through the existing backup service. Restore

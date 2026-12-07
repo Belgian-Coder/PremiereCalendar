@@ -150,10 +150,12 @@ PostgreSQL dump that first passes an isolated restore.
 
 ### PostgreSQL 19 candidate
 
-The production and development Compose files stay on PostgreSQL 18.7 while the
-major-version candidate is evaluated. PostgreSQL 19 cannot use a PostgreSQL 18
-data directory. The standard app deploy reads only `compose.yaml`; it must not
-be changed to select the candidate database as part of an application release.
+The repository's regular development Compose file remains pinned to PostgreSQL
+18.7. Production now runs PostgreSQL 19.0 on its separately provisioned data
+bind; see [the verified production migration](PostgreSQL19Migration.md).
+PostgreSQL 19 cannot use a PostgreSQL 18 data directory. The standard app deploy
+reads only `compose.yaml`; it must not be changed to select the production
+database as part of an application release.
 
 `compose.postgres19-candidate.yaml` is a standalone, database-only target. It
 has its own fixed named volume, its own password-file setting, an internal
@@ -185,10 +187,11 @@ For the full local release gates, pass `-Postgres19Candidate` to
 `eng/release/Initialize-Release.ps1`; that bundle records the image and routes
 disposable tests, smoke and the isolated production-backup restore check to
 PostgreSQL 19.0. The regular bundle default remains PostgreSQL 18.
-The data migration between major versions is a dump/restore candidate here;
-this configuration does not perform it. Leave PostgreSQL 18 and its volume in
-place until the reviewed cutover and rollback procedure in
-[PostgreSQL 19 production migration](PostgreSQL19Migration.md) is executed.
+The data migration between major versions is a dump/restore operation; this
+candidate configuration does not perform it. The original PostgreSQL 18 data
+bind is retained for pre-write rollback and historical recovery. After the app
+has accepted writes on PostgreSQL 19, keep PostgreSQL 19 authoritative and
+follow the rollback limits in [PostgreSQL 19 production migration](PostgreSQL19Migration.md).
 
 ## Read-only runtime logging
 
