@@ -28,7 +28,7 @@ services:
     cpus: ${PREMIERECALENDAR_CPUS:-2}
     image: premierecalendar-dev-app:latest
     build:
-      context: .
+      context: "${PREMIERECALENDAR_SOURCE_DIR:?Use eng/wsl-docker.ps1}"
       target: development
     command: ["sh", "/src/eng/run-with-sdk-cache.sh", "dotnet", "watch", "--project", "PremiereCalendar/PremiereCalendar.csproj", "run", "--no-launch-profile"]
     environment:
@@ -54,7 +54,7 @@ services:
     secrets:
       - postgres_password
     volumes:
-      - ./:/src
+      - "${PREMIERECALENDAR_SOURCE_DIR:?Use eng/wsl-docker.ps1}:/src:ro"
       - nuget-cache:/root/.nuget/packages
       - watch-build:/build
       - app-data:/src/PremiereCalendar/App_Data

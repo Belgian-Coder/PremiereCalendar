@@ -4,9 +4,10 @@ PremiereCalendar is PostgreSQL-only and ships only as a Docker container. SQLite
 
 ## Local development
 
-Use an explicitly selected Ubuntu 24.04 WSL distribution with Docker Engine and the Compose plugin.
-The local helpers and canonical release test wrapper accept `-WslDistribution`
-(default `Ubuntu-24.04`); PC-MARC uses `-WslDistribution PC-MARC-Dev`.
+Use an Ubuntu 24.04 WSL distribution with Docker Engine and the Compose plugin.
+Local development helpers select `PC-MARC-Dev` on PC-MARC and `Ubuntu-24.04`
+on WINDOWS11-VM. `-WslDistribution` overrides the local default. The release
+test wrapper also accepts an explicit distribution.
 The distribution and daemon must already be running; helpers first query the
 running distribution list and refuse a stopped selection. This observes a running
 precondition; the listing and subsequent transport are not an atomic WSL lock.
@@ -20,6 +21,20 @@ pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 test -Project Unit -P
 pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 logs
 pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 down
 ```
+
+Edit in the Windows checkout with Git for Windows. The image build and
+`dotnet watch` read a worktree-specific ext4 mirror. After editing, run:
+
+```powershell
+pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 sync
+```
+
+The same commands work on both Windows hosts. The sync sends changed
+files and verifies the source manifest before reporting
+success. It does not invoke Docker. Run `up` again for changes to Compose
+configuration, the Dockerfile or dependency image. Diagnostic
+`-SourceMount Windows` on `up` restores the direct Windows source mount.
+
 
 The first `up` creates the ignored development password file `.secrets/dev-postgres-password` (it is never overwritten and never printed). Image-only `build` creates no password. Other actions are `build` (rebuild the development image, which the test script needs), `check` (compile one project without PostgreSQL), `test` (forwards project/filter, distro, profile and scheduling options to `Test-WithPostgres.ps1`; it does not build the image) and `reset`.
 

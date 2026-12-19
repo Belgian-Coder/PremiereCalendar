@@ -16,8 +16,8 @@ function Assert-Policy([bool] $Condition, [string] $Message) {
 function Read-Repo([string] $Relative) { [IO.File]::ReadAllText((Join-Path $root $Relative)) }
 
 # 1. No script may bind-mount the Windows checkout (/mnt/<drive> or the converted checkout path) as build/test source.
-#    Allowed /src sources: the mirror variable ($pc_src / __SRC__) and WSL-native staging folders. The Compose watcher is
-#    the documented exception (dotnet watch needs live edits).
+#    Allowed /src sources: the mirror variable ($pc_src / __SRC__) and WSL-native staging folders.
+#    Compose receives its source path from the same helper.
 $sourceMount = [regex] '-v\s+(?<source>[^\s]+?):/src(?=[\s:"''`]|$)'
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'eng') -Recurse -File -Include '*.ps1', '*.sh') {
     $relative = [IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
@@ -28,7 +28,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'eng') -Recurse -F
     }
     Assert-Policy (-not ([IO.File]::ReadAllText($file.FullName) -match '/mnt/[a-z]/[^\s"'']*:/src')) "$relative bind-mounts a /mnt/<drive> path as /src."
 }
-Assert-Policy ((Read-Repo 'compose.dev.yaml') -match '\./:/src') 'The Compose watcher exception moved; review this policy.'
+Assert-Policy ((Read-Repo 'compose.dev.yaml') -match '\$\{PREMIERECALENDAR_SOURCE_DIR:[^}]+\}:/src:ro') 'Compose must mount its helper-selected source read-only.'
 # The mirror copies regular files only, so a tracked symlink would silently be missing from builds.
 $trackedLinks = @(& git -C $root ls-files -s | Where-Object { $_ -match '^120000 ' })
 Assert-Policy ($trackedLinks.Count -eq 0) "Tracked symlinks are not supported by the source mirror: $($trackedLinks -join ', ')"

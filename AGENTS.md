@@ -42,9 +42,9 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
 - Keep worktrees under `.wt/` in this project. Preserve unrelated changes;
   use a dedicated branch/worktree when another task owns the primary checkout.
 - Read `docs/Testing.md` and `docs/DockerAndPostgres.md` before running checks.
-  The supported SDK is supplied by a prepared Linux/amd64 Docker image in WSL;
-  select `-WslDistribution PC-MARC-Dev` on PC-MARC (default `Ubuntu-24.04`).
-  do not install a host SDK or change WSL/Docker configuration as a fallback.
+  A prepared Linux/amd64 Docker image supplies the SDK. Local helpers select
+  `PC-MARC-Dev` on PC-MARC and `Ubuntu-24.04` on WINDOWS11-VM. Override with
+  `-WslDistribution` when needed. Use the existing WSL/Docker configuration.
 - Start with `eng/Invoke-Validation.ps1 -Changed -Plan`,
   `eng/wsl-docker.ps1 check -Project App -Plan` or
   `eng/Test-WithPostgres.ps1 -Project <suite> -Filter <expression> -Plan`.
@@ -74,10 +74,11 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
   grant permission to reset another stack or copy its secrets/database.
 - Speed and test-minimisation rules (enforced by `tests/HarnessPolicy.Tests.ps1`
   in the static lane): builds and tests read source from the verified
-  ext4 source mirror that the WSL helpers sync from this checkout by content hash (the WSL
-  disk itself lives on D:); never bind-mount the Windows checkout (`/mnt/<drive>`)
-  as build or test source in a script; only the Compose watcher uses the live
-  mount. Feedback runs reuse an earlier passing run of identical inputs (same UTC
+  ext4 source mirror that the WSL helpers sync from this checkout by content hash.
+  Edit and use Git for Windows in `D:\Projects\PremiereCalendar` or its Windows
+  worktree. Start the development stack with `eng/wsl-docker.ps1 up`, then run
+  `eng/wsl-docker.ps1 sync` after edits to send verified deltas to its own ext4
+  mirror. Use `-SourceMount Windows` only for a deliberate comparison. Feedback runs reuse an earlier passing run of identical inputs (same UTC
   day, verified mirror sources, no `-NoBuild`/`-FreshBuild`/`-SourceMount
   Windows`); release gates always run their own tests with `-NoCache` and
   `-Lane Wsl`. Run narrowed suites for feedback and the complete suites once per

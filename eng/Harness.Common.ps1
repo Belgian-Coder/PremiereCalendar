@@ -154,7 +154,8 @@ function Get-HarnessStorage($Context, [ValidateSet('musl', 'glibc')][string] $Ca
         NugetPluginsCache = '/build/.sdk-cache/nuget-plugins'
         NugetVolume = if ($NugetVolume) { $NugetVolume } else { "$($Context.ProjectNamespace)-linux-amd64-nuget" }
         # Per-checkout ext4 source mirror inside the WSL distribution (relative to the guest $HOME); never shared between checkouts.
-        SourceMirror = ".cache/premierecalendar/mirror/$($Context.WorktreeNamespace)"
+        SourceMirror = ".cache/premierecalendar/mirror/$($Context.WorktreeNamespace)$(if ($Watcher) { '-watch' })"
+        MirrorStateFolder = if ($Watcher) { 'watch-mirror' } else { 'mirror' }
     }
 }
 
@@ -290,7 +291,7 @@ function New-HarnessSourceTar([string] $Root, [string] $TarPath, [string[]] $Pat
     } finally { $stream.Dispose() }
 }
 
-function Get-HarnessMirrorStateDirectory([string] $Root) { Join-Path $Root 'artifacts/mirror' }
+function Get-HarnessMirrorStateDirectory([string] $Root, [string] $Folder = 'mirror') { Join-Path $Root "artifacts/$Folder" }
 
 function Read-HarnessMirrorBase([string] $StateDirectory) {
     $file = Join-Path $StateDirectory 'manifest.txt'
@@ -300,8 +301,8 @@ function Read-HarnessMirrorBase([string] $StateDirectory) {
 
 # Computes the manifest and (with -Pack) writes this run's delta tar plus the expected path/blob lists under
 # artifacts/mirror/run-<id>. Everything lives in the checkout's ignored artifacts folder, one folder per run.
-function New-HarnessMirrorPlan([string] $Root, [string] $RunId, [switch] $Pack, [switch] $Full) {
-    $stateDirectory = Get-HarnessMirrorStateDirectory $Root
+function New-HarnessMirrorPlan([string] $Root, [string] $RunId, [switch] $Pack, [switch] $Full, [string] $StateFolder = 'mirror') {
+    $stateDirectory = Get-HarnessMirrorStateDirectory $Root $StateFolder
     $runDirectory = Join-Path $stateDirectory "run-$RunId"
     [void] (New-Item -ItemType Directory -Path $runDirectory -Force)
     $manifest = Get-HarnessSourceManifest $Root
@@ -328,8 +329,8 @@ function New-HarnessMirrorPlan([string] $Root, [string] $RunId, [switch] $Pack, 
 # manifest may remain), VERIFY every path's blob id against the Windows manifest and fail closed (51 = a delta did not verify: retry in full; 52 = a full copy did not verify).
 # Leaves $pc_src (the directory to mount as /src) and writes <run>/verified only after the verification passed.
 function Get-HarnessMirrorSyncScript($Plan, $Storage, [string] $WslRoot, [string] $RunId) {
-    if ($Storage.SourceMirror -notmatch '^\.cache/premierecalendar/mirror/[0-9a-f]{10}$') { throw 'Unexpected source mirror location.' }
-    $run = "$WslRoot/artifacts/mirror/run-$RunId"
+    if ($Storage.SourceMirror -notmatch '^\.cache/premierecalendar/mirror/[0-9a-f]{10}(-watch)?$') { throw 'Unexpected source mirror location.' }
+    $run = "$WslRoot/artifacts/$($Storage.MirrorStateFolder)/run-$RunId"
     $q = { param($value) ConvertTo-BashLiteral $value }
     # artifacts and .local-data are mount points for container output (results, runtime logs written as root); they are
     # never part of the source manifest, so neither the full-copy clear nor the stray check touches them.
@@ -344,6 +345,7 @@ pc_sync_t0=`$(date +%s%N)
 # removed) is a verification failure: 51 retries in full, 52 is final and discards the recorded Windows-side manifest.
 pc_fail() { echo "PC_SOURCE_MIRROR state=verification-failed mode=$mode path=`$pc_src" >&2; exit $failure; }
 mkdir -p "`$pc_src" || pc_fail
+[ "`$(realpath -- "`$pc_src")" = "`$pc_src" ] || pc_fail
 $clear
 $tarStep
 mkdir -p "`$pc_src/artifacts" || pc_fail
@@ -374,7 +376,7 @@ function Invoke-HarnessMirroredWsl([scriptblock] $BuildScript, $Context, $Storag
     $mirror = $SourceMount -eq 'Mirror'
     $forceFull = $false
     for ($attempt = 0; $attempt -lt 2; $attempt++) {
-        $plan = New-HarnessMirrorPlan $Context.Root $RunId -Pack:$mirror -Full:$forceFull
+        $plan = New-HarnessMirrorPlan $Context.Root $RunId -Pack:$mirror -Full:$forceFull -StateFolder $Storage.MirrorStateFolder
         $verifiedMarker = Join-Path $plan.RunDirectory 'verified'
         try {
             $sync = [pscustomobject]@{
