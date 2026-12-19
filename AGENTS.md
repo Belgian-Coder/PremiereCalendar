@@ -127,39 +127,6 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
   keep OS/architecture caches separate. Do not copy another host's `artifacts`,
   `.secrets`, `.local-data` or ignored prototype worktrees.
 
-## Development workflow
-
-Use `.wt/<task>` on a `feature/` branch for concurrent writers. Name each
-writer's owned paths and choose one integrator; read-only agents may share a
-checkout. Preserve unrelated index entries, working changes and local commits.
-Stage explicit owned paths; never use broad add, reset, stash or clean.
-
-Choose focused, valuable checks at meaningful checkpoints. Reuse successful
-results while relevant inputs, dependencies, configuration and environment match.
-Only the integrator runs combined validation once after integration; broaden
-checks for unresolved risk or release requirements. Add regression tests for
-valuable behavior, not trivial changes or tests that mirror implementation.
-Build incrementally once; do not retry with clean builds or repeat restore,
-packaging or full CI without a concrete reason. Documentation-only changes need
-text/reference review and `git diff --check`, not app launches, screenshots,
-builds or routine independent reviews.
-
-Do not install automatic development validation, formatting, startup, polling,
-cost-reporting or Stop hooks. Format only explicitly requested owned files while
-no other writer can race the formatter. There are no fixed story quotas, model
-lanes, review counts, time/cost reports or mandatory cleanup JSON receipts.
-Full CI is not an automatic per-commit or per-push local requirement.
-Operational approval, data compatibility, signing, safety and release gates
-remain required. On PC-MARC, machine-managed elevation automatically runs shell
-commands as Administrator in both Codex and Claude Code, independent of project
-location. Do not add project elevation hooks or change sandbox/permission settings
-as a workaround. Automatic elevation does not sandbox Administrator commands.
-
-Preserve warm dependencies and OS/cache isolation. Remove only proven task-owned
-disposable files and clean, pushed worktrees after reviewing ignored contents
-and checking resolved paths stay in the project; retain unknown data, caches,
-evidence and recovery branches. Never force worktree removal or sweep/prune.
-
 ## Builds on other machines and releases
 
 Owner decision 2026-12-03, updated 2026-12-04. It replaces every older rule in
