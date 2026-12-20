@@ -348,7 +348,7 @@ mkdir -p "`$pc_src" || pc_fail
 [ "`$(realpath -- "`$pc_src")" = "`$pc_src" ] || pc_fail
 $clear
 $tarStep
-mkdir -p "`$pc_src/artifacts" || pc_fail
+mkdir -p "`$pc_src/artifacts" "`$pc_src/PremiereCalendar/App_Data" || pc_fail
 pc_mirror_listing() { find . \( -path ./artifacts -o -path ./.local-data \) -prune -o ! -type d -printf '%P\n' | LC_ALL=C sort; }
 pc_mirror_sync() {
   cd "`$pc_src" || return 1

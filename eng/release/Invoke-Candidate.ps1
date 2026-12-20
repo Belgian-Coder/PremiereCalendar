@@ -70,7 +70,7 @@ if ($Mode -eq 'upload') {
     throw 'Candidate upload is unsupported: no draft destination exists. Use the separately authorized production Load-Image.ps1 runbook with all existing gates; feature/ci-test must not upload production artifacts.'
 }
 $identity = if ($IsWindows) { $outputPath.ToLowerInvariant() } else { $outputPath }
-$usePostgres19Candidate = $Postgres19Candidate -ceq 'true'
+$usePostgres19Candidate = $Postgres19Candidate -ieq 'true'
 $suffix = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity + $Revision + '|pg19=' + $usePostgres19Candidate))).Substring(0, 12).ToLowerInvariant()
 $bundleVersion = if ($Version) { $Version } else { '<version>' }
 $bundleName = "$bundleVersion-candidate-$suffix"
