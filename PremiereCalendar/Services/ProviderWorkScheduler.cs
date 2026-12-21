@@ -1076,7 +1076,7 @@ public sealed class ProviderWorkScheduler : IProviderWorkScheduler
         _ => string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message
     };
 
-    internal static DateTimeOffset? RetryDeadline(Exception error, DateTimeOffset now)
+    private static DateTimeOffset? RetryDeadline(Exception error, DateTimeOffset now)
     {
         DateTimeOffset? direct = error switch
         {

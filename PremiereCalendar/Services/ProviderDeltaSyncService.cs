@@ -118,23 +118,12 @@ public sealed class ProviderDeltaSyncService : BackgroundService
     internal async Task RunOnceAsync(CancellationToken cancellationToken)
     {
         var result = await RunOnceCoreAsync(cancellationToken);
-        var continuation = result.Failures.Min(failure => failure.ContinueAtUtc);
         var failed = result.Failures.Where(failure => failure.ContinueAtUtc is null).ToArray();
         if (failed.Length > 0)
-        {
-            var now = _timeProvider.GetUtcNow();
-            var message = "One or more provider change feeds could not be synchronized: "
-                + string.Join("; ", failed.Select(failure => failure.Reason));
-            var causes = new AggregateException(failed.Select(failure => failure.Cause).OfType<Exception>());
-            if (ProviderWorkScheduler.RetryDeadline(causes, now) is not { } retryAt) throw new ExternalApiException(message, causes);
-            // Wait for the time the provider asked for, but let one provider not hold up the feeds that share this job:
-            // resume saved progress when it is due, and never wait longer than the normal cadence.
-            var nextCycle = now.AddMinutes(Math.Max(15, _options.CurrentValue.WakeIntervalMinutes));
-            var resumeAt = new[] { retryAt, nextCycle, continuation ?? nextCycle }.Where(time => time > now).Min();
-            throw new ExternalApiException(message, new ProviderRetryAfterException("change feed", resumeAt));
-        }
-
-        if (continuation is { } continueAt)
+            throw new ExternalApiException("One or more provider change feeds could not be synchronized: "
+                + string.Join("; ", failed.Select(failure => failure.Reason)));
+        if (result.Failures.Where(failure => failure.ContinueAtUtc is not null).MinBy(failure => failure.ContinueAtUtc)
+            ?.ContinueAtUtc is { } continueAt)
             throw new ProviderWorkContinuationException(continueAt);
     }
 
@@ -254,12 +243,12 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "TMDb {MediaType} change tracking exceeded its cycle budget or timed out.", mediaType);
-                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking timed out or was canceled by an external dependency.", Cause: ex));
+                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking timed out or was canceled by an external dependency."));
             }
             catch (Exception ex) when (IsExpectedBackgroundFailure(ex))
             {
                 _logger.LogWarning(ex, "TMDb {MediaType} change tracking sync failed.", mediaType);
-                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking failed: {SafeFailureMessage(ex)}", Cause: ex));
+                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking failed: {SafeFailureMessage(ex)}"));
             }
         }
         return failures;
@@ -513,12 +502,12 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "TVmaze update tracking sync timed out or was canceled by an external dependency.");
-            return new ProviderDeltaFailure("TVmaze", "TVmaze update tracking timed out or was canceled by an external dependency.", Cause: ex);
+            return new ProviderDeltaFailure("TVmaze", "TVmaze update tracking timed out or was canceled by an external dependency.");
         }
         catch (Exception ex) when (IsExpectedBackgroundFailure(ex))
         {
             _logger.LogWarning(ex, "TVmaze update tracking sync failed.");
-            return new ProviderDeltaFailure("TVmaze", $"TVmaze update tracking failed: {SafeFailureMessage(ex)}", Cause: ex);
+            return new ProviderDeltaFailure("TVmaze", $"TVmaze update tracking failed: {SafeFailureMessage(ex)}");
         }
     }
 
@@ -531,5 +520,5 @@ public sealed class ProviderDeltaSyncService : BackgroundService
 
     private sealed record ProviderDeltaSyncResult(IReadOnlyList<ProviderDeltaFailure> Failures);
 
-    private sealed record ProviderDeltaFailure(string Provider, string Reason, DateTimeOffset? ContinueAtUtc = null, Exception? Cause = null);
+    private sealed record ProviderDeltaFailure(string Provider, string Reason, DateTimeOffset? ContinueAtUtc = null);
 }
