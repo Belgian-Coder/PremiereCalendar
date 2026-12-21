@@ -345,20 +345,20 @@ public sealed partial class PremiereServiceTests
         Assert.Single(items, item => item.Title == "Show B");
     }
 
-    [Fact]
-    public async Task UnverifiedSeriesPremiereStaysVisibleWhenItsFirstEpisodeIsAlsoListed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnverifiedSeriesPremiereStaysVisibleWhenItsFirstEpisodeIsAlsoListed(bool episodeFirst)
     {
         var date = new DateOnly(2026, 11, 3);
+        var premiere = new ExternalPremiereCandidate(
+            PremiereMediaType.Series, date, "New Show", null, null, null, "Fixture feed");
+        var episode = new ExternalPremiereCandidate(
+            PremiereMediaType.Series, date, "New Show!", null, null, null, "Fixture feed",
+            IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1);
         var feed = new FakeDiscoveryProvider
         {
-            Candidates =
-            [
-                new ExternalPremiereCandidate(
-                    PremiereMediaType.Series, date, "New Show", null, null, null, "Fixture feed"),
-                new ExternalPremiereCandidate(
-                    PremiereMediaType.Series, date, "New Show", null, null, null, "Fixture feed",
-                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1)
-            ]
+            Candidates = episodeFirst ? [episode, premiere] : [premiere, episode]
         };
         var service = CreateService(new FakeTmdbClient(), discoveryProviders: [feed]);
 

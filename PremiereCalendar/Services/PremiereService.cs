@@ -1802,11 +1802,11 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         var result = new List<PremiereItem>(verifiedItems);
         var retainedUnverifiedItems = new List<PremiereItem>();
 
-        // Generic air-date rows last, so one joins an exact episode instead of absorbing them all. Series premieres
-        // keep their place: joining an episode would hide them from the new-series view.
+        // Series premieres first: joining an episode would hide them from the new-series view.
+        // Generic air-date rows last, so one joins an exact episode instead of absorbing them all.
         foreach (var unverified in items
             .Where(item => item.VerificationState == PremiereVerificationState.Unverified)
-            .OrderBy(IsGenericSeriesAirDate))
+            .OrderBy(item => item.Type == PremiereItemType.SeriesPremiere ? 0 : IsGenericSeriesAirDate(item) ? 2 : 1))
         {
             var match = verifiedItems.FirstOrDefault(verified => UnverifiedMatchesVerified(unverified, verified));
             if (match is null)
