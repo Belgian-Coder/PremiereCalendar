@@ -96,6 +96,7 @@ if ($NugetVolume) { $localParameters.NugetVolume = $NugetVolume }
 # Resolve the test profile through its pure plan; do not change ReleaseCommon's
 # compatibility transport or any NAS activation path.
 $localTestPlan = & $testScript @localParameters -Plan
+if ($configProperties -contains 'postgresImage' -and $localTestPlan.PostgreSqlImage -cne $postgresImage) { throw "The test runner would use PostgreSQL image $($localTestPlan.PostgreSqlImage), but the bundle requires $postgresImage." }
 $requiredSuites = @('unit', 'component', 'integration')
 $resultsEvidence = Join-Path $ctx.Bundle 'tests'
 

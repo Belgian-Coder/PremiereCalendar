@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using PremiereCalendar.Models;
 
 namespace PremiereCalendar.Services;
@@ -49,9 +48,7 @@ public static class CalendarExportService
     private static string Description(PremiereItem item) => string.Join("\n", new[] { item.Overview, item.TmdbUrl ?? item.ExternalUrl }.Where(static x => !string.IsNullOrWhiteSpace(x)));
     private static string Csv(string value)
     {
-        // Spreadsheets with regional settings also split on semicolons and tabs, even inside a quoted field
-        // that does not start their cell, so every such part is neutralized too.
-        var safeValue = RegionalFormula.Replace(StartsWithSpreadsheetFormula(value) ? $"'{value}" : value, "$1'");
+        var safeValue = NeutralizeFormulas(value);
         return safeValue.AsSpan().ContainsAny(",;\t")
             || safeValue.Contains('"')
             || safeValue.Contains('\r')
@@ -60,21 +57,33 @@ public static class CalendarExportService
                 : safeValue;
     }
 
-    private static readonly Regex RegionalFormula = new(@"([;\t])(?=[\s\p{Cc}""]*[=+\-@])", RegexOptions.CultureInvariant);
-
-    private static bool StartsWithSpreadsheetFormula(string value)
+    // Spreadsheets with regional settings also split on semicolons, tabs and line breaks, even inside a quoted
+    // field that does not start their cell, so a formula after any of them is neutralized like one at the start.
+    private static string NeutralizeFormulas(string value)
     {
+        var result = new StringBuilder(value.Length + 1);
+        var atCellStart = true;
         foreach (var ch in value)
         {
-            if (char.IsWhiteSpace(ch) || char.IsControl(ch))
+            if (ch is ';' or '\t' or '\r' or '\n')
             {
-                continue;
+                atCellStart = true;
+            }
+            else if (atCellStart && ch != '"' && !char.IsWhiteSpace(ch) && !char.IsControl(ch))
+            {
+                if (ch is '=' or '+' or '-' or '@')
+                {
+                    result.Append('\'');
+                }
+
+                atCellStart = false;
             }
 
-            return ch is '=' or '+' or '-' or '@';
+            result.Append(ch);
         }
 
-        return false;
+        return result.ToString();
     }
+
     private static string IcsEscape(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(";", "\\;", StringComparison.Ordinal).Replace(",", "\\,", StringComparison.Ordinal).Replace("\r\n", "\\n", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal).Replace("\r", "\\n", StringComparison.Ordinal);
 }

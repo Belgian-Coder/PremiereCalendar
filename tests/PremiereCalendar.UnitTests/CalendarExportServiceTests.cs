@@ -28,10 +28,12 @@ public sealed class CalendarExportServiceTests
 
     [Theory]
     [InlineData("Example;=1+1;End", "Example;'=1+1;End")]
-    [InlineData("Example; =1+1", "Example;' =1+1")]
+    [InlineData("Example; =1+1", "Example; '=1+1")]
+    [InlineData("Example\r\n=1+1;End", "Example\r\n'=1+1;End")]
+    [InlineData("\r\n-1+2", "\r\n'-1+2")]
     [InlineData("Example\t@formula", "Example\t'@formula")]
-    [InlineData("\t=cmd", "'\t'=cmd")]
-    [InlineData("\t +SUM(A1:A2)", "'\t' +SUM(A1:A2)")]
+    [InlineData("\t=cmd", "\t'=cmd")]
+    [InlineData("\t +SUM(A1:A2)", "\t '+SUM(A1:A2)")]
     [InlineData("Movie; Part 2", "Movie; Part 2")]
     public void CsvNeutralizesFormulasAfterRegionalDelimiters(string title, string expected)
     {
@@ -49,13 +51,18 @@ public sealed class CalendarExportServiceTests
     [InlineData("+SUM(A1:A2)")]
     [InlineData("-1+2")]
     [InlineData("@formula")]
-    [InlineData(" =cmd")]
-    [InlineData("\r\n-1+2")]
-    [InlineData("\u0000@formula")]
     public void CsvNeutralizesSpreadsheetFormulas(string title)
     {
         var csv = CalendarExportService.ToCsv([Item(title)]);
         Assert.Contains($"'{title}", csv);
+    }
+
+    [Theory]
+    [InlineData(" =cmd", " '=cmd")]
+    [InlineData("\u0000@formula", "\u0000'@formula")]
+    public void CsvNeutralizesFormulasAfterLeadingBlanks(string title, string expected)
+    {
+        Assert.Contains($",{expected},", CalendarExportService.ToCsv([Item(title)]));
     }
 
     [Fact]

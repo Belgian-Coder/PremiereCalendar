@@ -346,6 +346,28 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task UnverifiedSeriesPremiereStaysVisibleWhenItsFirstEpisodeIsAlsoListed()
+    {
+        var date = new DateOnly(2026, 11, 3);
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates =
+            [
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "New Show", null, null, null, "Fixture feed"),
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "New Show", null, null, null, "Fixture feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1)
+            ]
+        };
+        var service = CreateService(new FakeTmdbClient(), discoveryProviders: [feed]);
+
+        var items = await service.GetPremieresAsync(date, date, CancellationToken.None, filters: new CalendarFilters { ShowMovies = false });
+
+        Assert.Equal(PremiereItemType.SeriesPremiere, Assert.Single(items).Type);
+    }
+
+    [Fact]
     public async Task UnverifiedMovieWithSameImdbIdStillCollapsesAcrossDates()
     {
         var date = new DateOnly(2026, 11, 3);
