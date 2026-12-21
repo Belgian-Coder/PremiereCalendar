@@ -219,7 +219,7 @@ pwsh -File D:\Projects\PremiereCalendar\eng\Workspace-Maintenance.ps1 -Mode Chec
 pwsh -File D:\Projects\PremiereCalendar\eng\Workspace-Maintenance.ps1 -Mode Clean -WhatIf
 ```
 
-Follow the [development workflow](AGENTS.md#development-workflow) when reviewing
+Follow the [development workflow](AGENTS.md#local-agent-workflow) when reviewing
 cleanup. Preserve warm caches and evidence; the separate `Clean` reset above
 requires explicit permission for the exact deletions.
 
