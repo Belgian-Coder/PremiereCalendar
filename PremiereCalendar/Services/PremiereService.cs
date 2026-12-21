@@ -1802,7 +1802,10 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         var result = new List<PremiereItem>(verifiedItems);
         var retainedUnverifiedItems = new List<PremiereItem>();
 
-        foreach (var unverified in items.Where(item => item.VerificationState == PremiereVerificationState.Unverified))
+        // Exact episodes first, so a generic row joins one of them instead of absorbing them all.
+        foreach (var unverified in items
+            .Where(item => item.VerificationState == PremiereVerificationState.Unverified)
+            .OrderByDescending(IsExactSeriesEpisode))
         {
             var match = verifiedItems.FirstOrDefault(verified => UnverifiedMatchesVerified(unverified, verified));
             if (match is null)

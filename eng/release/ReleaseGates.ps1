@@ -19,6 +19,9 @@ function Assert-ReleaseSourceEvidence {
     }
     Invoke-ReleasePython (Join-Path $PSScriptRoot 'freeze_test_source.py') --repo $Context.Repo --revision $ExpectedRevision --verify $fingerprints
 
+    $receipt = Read-Json (Join-Path $bundle 'test-run.json')
+    if ($receipt.sourceRevision -cne $ExpectedRevision -or $receipt.resources.postgresImage -cne $Context.Config.postgresImage) { throw 'The tests ran on another commit or PostgreSQL image than this bundle requires.' }
+
     $review = Read-Json (Join-Path $bundle 'source-review.json')
     if ($review.sourceRevision -cne $ExpectedRevision -or $review.openP0P2 -ne 0) { throw 'The source review identifies another commit or has open (or unknown) P0-P2 findings.' }
     $reviews = @($review.reviews)

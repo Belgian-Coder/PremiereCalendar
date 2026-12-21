@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using PremiereCalendar.Models;
 
 namespace PremiereCalendar.Services;
@@ -48,8 +49,9 @@ public static class CalendarExportService
     private static string Description(PremiereItem item) => string.Join("\n", new[] { item.Overview, item.TmdbUrl ?? item.ExternalUrl }.Where(static x => !string.IsNullOrWhiteSpace(x)));
     private static string Csv(string value)
     {
-        var safeValue = StartsWithSpreadsheetFormula(value) ? $"'{value}" : value;
-        // Spreadsheets with regional settings also split on semicolons and tabs.
+        // Spreadsheets with regional settings also split on semicolons and tabs, even inside a quoted field
+        // that does not start their cell, so every such part is neutralized too.
+        var safeValue = RegionalFormula.Replace(StartsWithSpreadsheetFormula(value) ? $"'{value}" : value, "$1'");
         return safeValue.AsSpan().ContainsAny(",;\t")
             || safeValue.Contains('"')
             || safeValue.Contains('\r')
@@ -57,6 +59,8 @@ public static class CalendarExportService
                 ? $"\"{safeValue.Replace("\"", "\"\"", StringComparison.Ordinal)}\""
                 : safeValue;
     }
+
+    private static readonly Regex RegionalFormula = new(@"([;\t])(?=[\s\p{Cc}""]*[=+\-@])", RegexOptions.CultureInvariant);
 
     private static bool StartsWithSpreadsheetFormula(string value)
     {

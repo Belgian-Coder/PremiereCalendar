@@ -321,6 +321,8 @@ public sealed partial class PremiereServiceTests
             Candidates =
             [
                 new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "Show A", null, null, null, "Fixture feed"),
+                new ExternalPremiereCandidate(
                     PremiereMediaType.Series, date, "Show A", null, null, null, "Fixture feed",
                     IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 2),
                 new ExternalPremiereCandidate(

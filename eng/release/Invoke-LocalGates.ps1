@@ -181,6 +181,7 @@ function Get-GateSteps {
             if ($rows.Count -lt 1 -or @($rows | Where-Object { $_.failed -ne 0 -or $_.passed -lt 1 }).Count -gt 0) { 'test-summary.json records failures or no passed cases' }
             elseif (@('unit', 'component', 'integration' | Where-Object { $_ -notin @($rows | ForEach-Object { $_.suite }) }).Count -gt 0) { 'test-summary.json lacks one of the unit, component and integration suites' }
             elseif (-not $receipt -or $receipt.sourceRevision -cne $ExpectedRevision -or @($rows | Where-Object { $_.sourceRevision -cne $ExpectedRevision }).Count -gt 0) { 'the test evidence belongs to another source revision' }
+            elseif ($config.PSObject.Properties['postgresImage'] -and $receipt.resources.postgresImage -cne $config.postgresImage) { 'the tests ran on another PostgreSQL image than this bundle requires' }
         }
         New-Step 'restore-init' 'Initialize-RestoreCheck (isolated PostgreSQL)' 'Initialize-RestoreCheck.ps1' $b @() 'io'
         New-Step 'restore' 'Restore-Backup (fresh dump into the isolated database)' 'Restore-Backup.ps1' $restoreArgs @('restore-init') 'io' @(

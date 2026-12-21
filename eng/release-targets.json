@@ -49,7 +49,7 @@
       "uploadPolicy": "unsupported",
       "notes": [
         "Artifact is linux/amd64; execution host is Windows x64 with Ubuntu-24.04 WSL and its already-running local Docker engine.",
-        "The exact .NET 11.0.100 SDK comes from the pinned container; no host SDK fallback or Mac/ARM64 release qualification exists.",
+        "The exact .NET 11.0.101 SDK comes from the pinned container; no host SDK fallback or Mac/ARM64 release qualification exists.",
         "Validation runs the canonical unit/component/integration suites once. Separate browser and every production review, backup, scan/SBOM and exact-image runtime gate remain mandatory.",
         "Required version and installed-baseline parameters initialize a fresh SHA-bound bundle; never fabricate them. Candidate output never means release acceptance.",
         "Only declared public candidate archives and identity evidence are collected; private bundle data, credentials and caches are excluded.",

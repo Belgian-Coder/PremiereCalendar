@@ -205,6 +205,17 @@ try {
         Assert-That ($r.Exit -eq 2 -and $global:Calls.Count -eq 0 -and $r.Text -match [regex]::Escape($case.Text)) "resume refuses $($case.Name) without launching a step`n$($r.Text)"
     }
 
+    # 5d. resume refuses service tests that ran on another PostgreSQL image than the bundle pins
+    foreach ($case in @(@{ Tested = 'postgres:18'; Exit = 2 }, @{ Tested = 'postgres:19'; Exit = 0 })) {
+        $global:Scenario = & $happy
+        $bundle = New-Bundle
+        Write-BoundEvidence $bundle $revision
+        [IO.File]::WriteAllText((Join-Path $bundle 'release-config.json'), '{"schema":1,"version":"1.2.20","bundleName":"stub","resourcePrefix":"stub","postgresImage":"postgres:19"}')
+        [IO.File]::WriteAllText((Join-Path $bundle 'test-run.json'), (@{ sourceRevision = $revision; resources = @{ postgresImage = $case.Tested } } | ConvertTo-Json))
+        $r = Invoke-Gates $bundle
+        Assert-That ($r.Exit -eq $case.Exit -and ($case.Exit -eq 0 -or ($global:Calls.Count -eq 0 -and $r.Text -match 'another PostgreSQL image'))) "tests on $($case.Tested) for a postgres:19 bundle`n$($r.Text)"
+    }
+
     # 6. partial evidence: refuse before launching anything
     $bundle = New-Bundle
     [IO.File]::WriteAllText((Join-Path $bundle 'build-metadata.json'), 'x')
