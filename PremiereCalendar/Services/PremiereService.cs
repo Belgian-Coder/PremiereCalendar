@@ -2297,7 +2297,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
     {
         var mergedByCanonicalId = mergedItems.ToArray();
         var daysWithExactEpisodes = mergedByCanonicalId
-            .Where(IsExactSeriesEpisode)
+            .Where(item => item.TmdbId > 0 && IsExactSeriesEpisode(item)) // Unverified items share TMDb ID 0.
             .Select(item => new SeriesDayKey(item.TmdbId, item.PremiereDate))
             .ToHashSet();
 

@@ -262,6 +262,12 @@ if (-not [string]::IsNullOrWhiteSpace($InstalledImageEvidenceBundle)) {
         $installedImage.ImageConfigurationDigest -cne $cfg.oldImageDigest) {
         throw 'The source bundle does not prove the configured installed image digest/version/source.'
     }
+    # The committed closure record, not the bundle itself, says which archive was installed.
+    $closure = Read-Json (Join-Path $ctx.Repo "docs/releases/$($cfg.oldVersion).json")
+    if ($closure.version -cne $cfg.oldVersion -or $closure.archiveSha256 -ine $sourceArchiveHash -or
+        $closure.imageConfigurationDigest -cne $cfg.oldImageDigest -or $closure.ociIndexDigest -cne $metadata.localImageIdentity) {
+        throw 'The source bundle differs from the committed release record of the installed version.'
+    }
     $imageEvidence = [ordered]@{
         bundle = $imageEvidenceContext.BundleName
         sourceRevision = $installedImage.SourceRevision

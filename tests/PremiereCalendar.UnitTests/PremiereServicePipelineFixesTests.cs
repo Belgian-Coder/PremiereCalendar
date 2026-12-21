@@ -313,6 +313,37 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task UnverifiedSeriesWithoutExternalIdsKeepEachEpisodeAndUnrelatedShows()
+    {
+        var date = new DateOnly(2026, 11, 3);
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates =
+            [
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "Show A", null, null, null, "Fixture feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 2),
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "Show A", null, null, null, "Fixture feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 3),
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "Show B", null, null, null, "Fixture feed")
+            ]
+        };
+        var service = CreateService(new FakeTmdbClient(), discoveryProviders: [feed]);
+        var filters = new CalendarFilters
+        {
+            ShowMovies = false,
+            SeriesFilters = { SeriesDateMode = SeriesDateMode.AllEpisodes }
+        };
+
+        var items = await service.GetPremieresAsync(date, date, CancellationToken.None, filters: filters);
+
+        Assert.Equal([2, 3], items.Where(item => item.Title == "Show A").Select(item => item.EpisodeNumber ?? 0).Order());
+        Assert.Single(items, item => item.Title == "Show B");
+    }
+
+    [Fact]
     public async Task UnverifiedMovieWithSameImdbIdStillCollapsesAcrossDates()
     {
         var date = new DateOnly(2026, 11, 3);

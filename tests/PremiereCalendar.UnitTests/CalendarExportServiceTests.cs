@@ -26,6 +26,14 @@ public sealed class CalendarExportServiceTests
         Assert.Contains("movie:1", csv);
     }
 
+    [Theory]
+    [InlineData("Example;=1+1;End")]
+    [InlineData("Example\t=1+1")]
+    public void CsvQuotesRegionalDelimiters(string title)
+    {
+        Assert.Contains($",\"{title}\",", CalendarExportService.ToCsv([Item(title)]));
+    }
+
     [Fact]
     public void JsonContainsCanonicalIdentity()
     {

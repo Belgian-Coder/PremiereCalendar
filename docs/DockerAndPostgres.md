@@ -169,8 +169,9 @@ The repository's regular development Compose file remains pinned to PostgreSQL
 18.7. Production now runs PostgreSQL 19.0 on its separately provisioned data
 bind; see [the verified production migration](PostgreSQL19Migration.md).
 PostgreSQL 19 cannot use a PostgreSQL 18 data directory. The standard app deploy
-reads only `compose.yaml`; it must not be changed to select the production
-database as part of an application release.
+reads the live Portainer stack and replaces only its app image digest. The
+repository's `compose.yaml` does not describe the production database, and an
+application release must not switch that database.
 
 `compose.postgres19-candidate.yaml` is a standalone, database-only target. It
 has its own fixed named volume, its own password-file setting, an internal

@@ -1213,7 +1213,8 @@ public sealed partial class PremiereService
         }
 
         var year = CandidateYear(candidate);
-        return $"{candidate.MediaType}:title:{candidate.PremiereDate:yyyyMMdd}:{year}:{NormalizeTitleForIdentity(candidate.Title)}";
+        var titleKey = $"{candidate.MediaType}:title:{candidate.PremiereDate:yyyyMMdd}:{year}:{NormalizeTitleForIdentity(candidate.Title)}";
+        return candidate.IsSeriesEpisode ? $"{titleKey}:{candidate.SeasonNumber}:{candidate.EpisodeNumber}" : titleKey;
     }
 
     private static string UnverifiedCanonicalId(ExternalPremiereCandidate candidate, string candidateKey)

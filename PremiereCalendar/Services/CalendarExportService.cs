@@ -49,7 +49,8 @@ public static class CalendarExportService
     private static string Csv(string value)
     {
         var safeValue = StartsWithSpreadsheetFormula(value) ? $"'{value}" : value;
-        return safeValue.Contains(',', StringComparison.Ordinal)
+        // Spreadsheets with regional settings also split on semicolons and tabs.
+        return safeValue.AsSpan().ContainsAny(",;\t")
             || safeValue.Contains('"')
             || safeValue.Contains('\r')
             || safeValue.Contains('\n')
