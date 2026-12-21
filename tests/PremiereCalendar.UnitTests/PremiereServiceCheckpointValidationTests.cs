@@ -6,9 +6,10 @@ namespace PremiereCalendar.UnitTests;
 public sealed partial class PremiereServiceTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ResumedSourceCheckpointIsReusedOnlyWhileItemGenerationRemainsValid(bool invalidate)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ResumedSourceCheckpointIsReusedOnlyWhileItemGenerationAndDiscoveryVersionRemainValid(bool invalidate, bool olderDiscovery)
     {
         using var files = new DegradedCoverageFiles();
         var date = new DateOnly(2026, 11, 2);
@@ -24,7 +25,9 @@ public sealed partial class PremiereServiceTests
             var key = update.CheckpointKey;
             if (update.Phase != "complete" || update.IsFinal || update.HasSourceErrors || key is null
                 || !update.SourceName.StartsWith("TMDb movies", StringComparison.Ordinal)) continue;
-            checkpoints[key] = update.SourceItems;
+            var version = $"v{PremiereService.DiscoveryCheckpointVersion}:";
+            Assert.StartsWith(version, key, StringComparison.Ordinal);
+            checkpoints[olderDiscovery ? key[version.Length..] : key] = update.SourceItems;
             break; // Preemption after the source checkpoint, before final week publication.
         }
         Assert.Single(checkpoints);
@@ -55,6 +58,10 @@ public sealed partial class PremiereServiceTests
             Assert.NotEmpty(fresh.MovieCalls);
             Assert.All(fresh.MovieCalls, call => Assert.True(call.ForceRefresh));
             Assert.True(Assert.Single(fresh.MovieDetailCalls).ForceRefresh);
+        }
+        else if (olderDiscovery)
+        {
+            Assert.NotEmpty(fresh.MovieCalls); // Discovery runs again; unchanged item details stay cached.
         }
         else
         {

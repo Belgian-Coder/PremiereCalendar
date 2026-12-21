@@ -31,6 +31,7 @@ public sealed partial class ProviderDeltaSyncServiceTests
         var exception = await Record.ExceptionAsync(() => service.RunOnceAsync(CancellationToken.None));
 
         Assert.IsType<ExternalApiException>(exception);
+        Assert.Contains("TMDb change tracking timed out", exception.Message);
         Assert.Equal(1, tmdb.ChangedMovieCalls);
     }
 

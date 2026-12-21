@@ -496,30 +496,73 @@ public sealed class TmdbClient : ITmdbClient
         return GetOrCreateRequiredAsync(
             $"tmdb:changes:{mediaKey}:{start:yyyyMMdd}:{end:yyyyMMdd}",
             TimeSpan.FromHours(1),
-            token => GetPagedAsync<TmdbChangedItem>(
-                page => TmdbQueryBuilder.BuildChangesPath(mediaType, start, end, page),
-                token, requireComplete: true, forceRefresh: forceRefresh),
+            token => FetchChangePagesAsync(mediaType, start, end, token, forceRefresh),
             cancellationToken,
             forceRefresh);
+    }
+
+    private async Task<IReadOnlyList<TmdbChangedItem>> FetchChangePagesAsync(
+        PremiereMediaType mediaType, DateOnly start, DateOnly end, CancellationToken cancellationToken, bool forceRefresh)
+    {
+        var flightScope = forceRefresh ? Guid.NewGuid().ToString("N") : null;
+        var maximumPages = Math.Clamp(_options.MaxPagesPerQuery, 1, TmdbMaximumPage);
+        var results = new List<TmdbChangedItem>();
+        using var gate = new SemaphoreSlim(Math.Max(1, _options.PageFetchConcurrency));
+
+        async Task<TmdbPagedResponse<TmdbChangedItem>> FetchAsync(int page)
+        {
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                var response = await FetchDiscoverPageAsync<TmdbChangedItem>(
+                    number => TmdbQueryBuilder.BuildChangesPath(mediaType, start, end, number), page, cancellationToken, flightScope);
+                if (response is null || response.Page != page || response.TotalPages < 0 || !response.HasResults
+                    || response.Results is null || (response.TotalPages == 0 && response.Results.Count != 0))
+                    throw new ExternalApiException($"TMDb changes returned an invalid page {page} (reported page {response?.Page}, "
+                        + $"total pages {response?.TotalPages}, results present: {response is { HasResults: true, Results: not null }}).");
+                return response;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        // The list for today grows while it is read, and TMDb can serve pages from snapshots of different ages. A
+        // different total is therefore normal: read up to the highest total any page reports. The next cycles read
+        // the same day again, so an item that moved between pages is still picked up.
+        var totalPages = 1;
+        var fetchedPages = 0;
+        while (fetchedPages < Math.Min(totalPages, maximumPages))
+        {
+            var target = Math.Min(totalPages, maximumPages);
+            var pages = await Task.WhenAll(Enumerable.Range(fetchedPages + 1, target - fetchedPages).Select(FetchAsync));
+            fetchedPages = target;
+            foreach (var page in pages)
+            {
+                results.AddRange(page.Results);
+                totalPages = Math.Max(totalPages, page.TotalPages);
+            }
+
+            if (totalPages > maximumPages && start < end) throw new TmdbChangeFeedOverflowException(totalPages, maximumPages);
+        }
+
+        if (totalPages > maximumPages) throw new TmdbChangeFeedOverflowException(totalPages, maximumPages, results);
+        return results;
     }
 
     private async Task<IReadOnlyList<T>> GetPagedAsync<T>(
         Func<int, string> pathFactory,
         CancellationToken cancellationToken,
-        bool requireComplete = false,
         bool forceRefresh = false)
     {
         var flightScope = forceRefresh ? Guid.NewGuid().ToString("N") : null;
         var firstPage = await FetchDiscoverPageAsync<T>(pathFactory, 1, cancellationToken, flightScope);
         if (firstPage is null)
         {
-            if (requireComplete) throw new ExternalApiException("TMDb changes returned no first page.");
             return [];
         }
 
-        if (requireComplete && (firstPage.Page != 1 || firstPage.TotalPages < 0 || !firstPage.HasResults || firstPage.Results is null
-            || (firstPage.TotalPages == 0 && firstPage.Results.Count != 0)))
-            throw new ExternalApiException("TMDb changes returned an invalid first page.");
         var totalPages = Math.Clamp(Math.Max(1, firstPage.TotalPages), 1, TmdbMaximumPage);
         var configuredMaxPages = IsBroadDiscoverQuery(firstPage, pathFactory)
             ? _options.MaxUnfilteredPagesPerQuery
@@ -528,7 +571,6 @@ public sealed class TmdbClient : ITmdbClient
         var pagesToFetch = Math.Min(totalPages, maxPages);
         if (firstPage.TotalPages > maxPages)
         {
-            if (requireComplete) throw new ExternalApiException("TMDb changes exceeded the complete-page safety limit.");
             _logger.LogWarning(
                 "TMDb discover query returned {TotalPages} pages; fetching configured cap of {MaxPagesPerQuery} pages. Increase Tmdb:MaxPagesPerQuery to avoid truncation.",
                 firstPage.TotalPages,
@@ -559,9 +601,6 @@ public sealed class TmdbClient : ITmdbClient
             });
 
         var fetchedPages = await Task.WhenAll(remainingPageTasks);
-        if (requireComplete && fetchedPages.Any(page => page.Response is null || page.Response.Page != page.Page
-            || page.Response.TotalPages != firstPage.TotalPages || !page.Response.HasResults || page.Response.Results is null))
-            throw new ExternalApiException("TMDb changes contained an incomplete page.");
         foreach (var fetchedPage in fetchedPages.OrderBy(page => page.Page))
         {
             if (fetchedPage.Response is not null)

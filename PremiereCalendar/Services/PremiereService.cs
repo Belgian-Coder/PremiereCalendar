@@ -2579,6 +2579,10 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         return $"{sourceName} {day.ToString("ddd dd MMM", CultureInfo.InvariantCulture)}";
     }
 
+    // Raise this when discovery filtering changes: checkpoints saved under another version are then ignored, so a
+    // job resumed after an upgrade fetches its sources again instead of publishing results of the old filtering.
+    internal const int DiscoveryCheckpointVersion = 2;
+
     private static string SourceKey(
         string sourceName,
         DateOnly sourceStart,
@@ -2587,7 +2591,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
     {
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{sourceName}:{sourceStart:yyyyMMdd}:{sourceEnd:yyyyMMdd}:{keySuffix ?? ""}");
+            $"v{DiscoveryCheckpointVersion}:{sourceName}:{sourceStart:yyyyMMdd}:{sourceEnd:yyyyMMdd}:{keySuffix ?? ""}");
     }
 
     private static string LanguageKey(string? language)

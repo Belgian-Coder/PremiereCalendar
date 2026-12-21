@@ -118,8 +118,10 @@ public sealed class ProviderDeltaSyncService : BackgroundService
     internal async Task RunOnceAsync(CancellationToken cancellationToken)
     {
         var result = await RunOnceCoreAsync(cancellationToken);
-        if (result.Failures.Any(failure => failure.ContinueAtUtc is null))
-            throw new ExternalApiException("One or more provider change feeds could not be synchronized.");
+        var failed = result.Failures.Where(failure => failure.ContinueAtUtc is null).ToArray();
+        if (failed.Length > 0)
+            throw new ExternalApiException("One or more provider change feeds could not be synchronized: "
+                + string.Join("; ", failed.Select(failure => failure.Reason)));
         if (result.Failures.Where(failure => failure.ContinueAtUtc is not null).MinBy(failure => failure.ContinueAtUtc)
             ?.ContinueAtUtc is { } continueAt)
             throw new ProviderWorkContinuationException(continueAt);
@@ -246,7 +248,7 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             catch (Exception ex) when (IsExpectedBackgroundFailure(ex))
             {
                 _logger.LogWarning(ex, "TMDb {MediaType} change tracking sync failed.", mediaType);
-                failures.Add(new("TMDb", $"TMDb change tracking failed: {SafeFailureMessage(ex)}"));
+                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking failed: {SafeFailureMessage(ex)}"));
             }
         }
         return failures;
@@ -281,11 +283,14 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         var sessionKey = $"{keyPrefix}-history-session";
         var savedSession = await _stateStore.GetAsync("tmdb", ProviderCacheScope.Global, sessionKey, cancellationToken);
         var session = ReadHistorySession(savedSession?.MetadataJson, minimum, end, nowUtc);
-        if (session is null || prior is not null && session.StartedUtc <= prior.LastCheckedUtc)
+        // A finished session is covered by the watermark; one that caught up a single day has an earlier watermark
+        // than its start time, but that watermark is past the day it covered.
+        if (session is null || prior is not null && (session.StartedUtc <= prior.LastCheckedUtc
+            || session.End < DateOnly.FromDateTime(prior.LastCheckedUtc.UtcDateTime)))
         {
-            var changes = mediaType == PremiereMediaType.Movie
-                ? await _tmdbClient.GetChangedMovieIdsAsync(start, end, cancellationToken)
-                : await _tmdbClient.GetChangedTvIdsAsync(start, end, cancellationToken);
+            var (changes, coveredEnd, partial) = await ReadTmdbChangesAsync(mediaType, start, end, cancellationToken);
+            end = coveredEnd;
+            gap |= partial;
             var candidates = changes.Where(change => change.Id > 0).Select(change => change.Id).Distinct().ToArray();
             var knownIds = _itemEnrichmentStore is null ? new HashSet<int>()
                 : await _itemEnrichmentStore.FindKnownTmdbIdsAsync(mediaType, candidates, cancellationToken);
@@ -365,11 +370,13 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             await SaveHistorySessionAsync(sessionKey, session with { Histories = new(histories), ContinueAtUtc = continueAt }, cancellationToken);
             throw new ProviderWorkContinuationException(continueAt);
         }
+        var caughtUpUtc = new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var moreDays = caughtUpUtc <= session.StartedUtc;
         await _stateStore.SaveAsync(new ProviderCacheState("tmdb", ProviderCacheScope.Global, globalKey,
-            session.StartedUtc, null, watermark, session.ChangedCount,
+            moreDays ? caughtUpUtc : session.StartedUtc, null, watermark, session.ChangedCount,
             JsonSerializer.Serialize(new { start, end, coverageGap = gap, known = session.KnownIds.Length, invalidated })), cancellationToken);
         if (gap)
-            _logger.LogWarning("TMDb {MediaType} change recovery exceeded {MaximumDays} days; bounded metadata refresh remains required.", mediaType, maximumDays);
+            _logger.LogWarning("TMDb {MediaType} change coverage from {Start} to {End} is incomplete; bounded metadata refresh remains required.", mediaType, start, end);
         _logger.LogInformation("TMDb {MediaType} delta checked {ChangedIds} IDs, inspected {KnownIds} cached histories and invalidated {InvalidatedItems} records in {DurationMilliseconds} ms.",
             mediaType, session.ChangedCount, session.KnownIds.Length, invalidated, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         _telemetry?.RecordDiagnostic("itemcache.delta.completed", details: new()
@@ -377,6 +384,30 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             Provider = "tmdb", Outcome = "success", Reason = gap ? "coverage_gap" : "targeted_changes",
             Count = invalidated, Total = session.ChangedCount, DurationMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds
         });
+        if (moreDays) throw new ProviderWorkContinuationException(ContinuationDeadline());
+    }
+
+    private async Task<(IReadOnlyList<TmdbChangedItem> Changes, DateOnly CoveredEnd, bool Partial)> ReadTmdbChangesAsync(
+        PremiereMediaType mediaType, DateOnly start, DateOnly end, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var changes = mediaType == PremiereMediaType.Movie
+                ? await _tmdbClient.GetChangedMovieIdsAsync(start, end, cancellationToken)
+                : await _tmdbClient.GetChangedTvIdsAsync(start, end, cancellationToken);
+            return (changes, end, false);
+        }
+        catch (TmdbChangeFeedOverflowException) when (start < end)
+        {
+            // Catch up one day per cycle instead of retrying a window that only grows.
+            return await ReadTmdbChangesAsync(mediaType, start, start, cancellationToken);
+        }
+        catch (TmdbChangeFeedOverflowException overflow) when (overflow.PartialItems is { } readable)
+        {
+            _logger.LogWarning("TMDb {MediaType} changes for {Day} do not fit in the readable pages; using the first {Count} changes. {Reason}",
+                mediaType, start, readable.Count, overflow.Message);
+            return (readable, end, true);
+        }
     }
 
     private Task SaveHistorySessionAsync(string key, TmdbHistorySession session, CancellationToken cancellationToken)

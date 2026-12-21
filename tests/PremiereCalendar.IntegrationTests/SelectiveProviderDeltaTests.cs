@@ -71,10 +71,71 @@ public sealed class SelectiveProviderDeltaTests
     public async Task OverCapChangeFeedFailsInsteadOfAcceptingPartialCoverage()
     {
         var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json("""{"page":1,"total_pages":2,"results":[{"id":42}]}"""));
-        await Assert.ThrowsAsync<ExternalApiException>(() => Tmdb(handler, maxPages: 1)
+        var overflow = await Assert.ThrowsAsync<TmdbChangeFeedOverflowException>(() => Tmdb(handler, maxPages: 1)
             .GetChangedMovieIdsAsync(new(2026, 5, 15), new(2026, 5, 16), TestContext.Current.CancellationToken));
+        Assert.Null(overflow.PartialItems);
         Assert.Single(handler.Requests);
     }
+
+    [Theory]
+    [InlineData(2, 3, new[] { 1, 2, 3 })] // A later page reports more pages: read those too.
+    [InlineData(3, 2, new[] { 1, 2, 3 })] // Later pages come from an older, shorter snapshot.
+    public async Task PagesWithDifferentTotalsAreReadToTheHighestTotal(int firstTotal, int laterTotal, int[] expected)
+    {
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            var page = Page(request);
+            return StubHttpMessageHandler.Json($$"""{"page":{{page}},"total_pages":{{(page == 1 ? firstTotal : laterTotal)}},"results":[{"id":{{page}}}]}""");
+        });
+        var changes = await Tmdb(handler).GetChangedMovieIdsAsync(new(2026, 5, 16), new(2026, 5, 16), TestContext.Current.CancellationToken);
+        Assert.Equal(expected, changes.Select(change => change.Id));
+        Assert.Equal(expected.Length, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task InvalidLaterChangePageStillFailsAndNamesThePage()
+    {
+        var handler = new StubHttpMessageHandler(request => StubHttpMessageHandler.Json(Page(request) == 1
+            ? """{"page":1,"total_pages":2,"results":[{"id":1}]}""" : """{"page":2,"total_pages":2}"""));
+        var exception = await Assert.ThrowsAsync<ExternalApiException>(() => Tmdb(handler)
+            .GetChangedMovieIdsAsync(new(2026, 5, 16), new(2026, 5, 16), TestContext.Current.CancellationToken));
+        Assert.Contains("invalid page 2", exception.Message);
+    }
+
+    [Fact]
+    public async Task OversizedWindowCatchesUpDayByDayAndRecordsTheIncompleteDay()
+    {
+        // 15 May alone has more pages than can be read, so the two-day window has too; 16 May fits.
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/3/tv/changes") return StubHttpMessageHandler.Json("""{"page":1,"total_pages":1,"results":[]}""");
+            if (request.RequestUri.AbsolutePath != "/3/movie/changes") return StubHttpMessageHandler.Json("""{"changes":[]}""");
+            var page = Page(request);
+            var total = request.RequestUri.Query.Contains("start_date=2026-05-15") ? 3 : 1;
+            return StubHttpMessageHandler.Json($$"""{"page":{{page}},"total_pages":{{total}},"results":[{"id":{{page}}}]}""");
+        });
+        var state = new StateStore();
+        await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddDays(-1), null, "old", 0, null), TestContext.Current.CancellationToken);
+        var clock = new Clock();
+        var service = Service(Tmdb(handler, maxPages: 2), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state,
+            new ItemStore { Known = [1, 2] }, clock: clock);
+
+        var continuation = await Assert.ThrowsAsync<ProviderWorkContinuationException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+        var partial = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-changes", TestContext.Current.CancellationToken))!;
+        Assert.Equal(DateTimeOffset.Parse("2026-05-16T00:00:00Z"), partial.LastCheckedUtc);
+        Assert.Contains("\"coverageGap\":true", partial.MetadataJson);
+        Assert.Equal(2, partial.ItemCount);
+
+        clock.UtcNow = continuation.RetryAtUtc;
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+        var complete = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-changes", TestContext.Current.CancellationToken))!;
+        Assert.Equal(continuation.RetryAtUtc, complete.LastCheckedUtc);
+        Assert.Contains("\"coverageGap\":false", complete.MetadataJson);
+        Assert.Contains("\"start\":\"2026-05-16\"", complete.MetadataJson);
+    }
+
+    private static int Page(HttpRequestMessage request)
+        => int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"]!, System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
     public async Task IrrelevantCastHistoryDoesNotInvalidateCachedMetadata()
