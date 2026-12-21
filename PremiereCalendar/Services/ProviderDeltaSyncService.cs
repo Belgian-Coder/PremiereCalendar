@@ -118,14 +118,23 @@ public sealed class ProviderDeltaSyncService : BackgroundService
     internal async Task RunOnceAsync(CancellationToken cancellationToken)
     {
         var result = await RunOnceCoreAsync(cancellationToken);
+        var continuation = result.Failures.Min(failure => failure.ContinueAtUtc);
         var failed = result.Failures.Where(failure => failure.ContinueAtUtc is null).ToArray();
         if (failed.Length > 0)
-            throw new ExternalApiException("One or more provider change feeds could not be synchronized: "
-                + string.Join("; ", failed.Select(failure => failure.Reason)),
-                // Keep the causes: the scheduler waits for a retry time that a provider asked for.
-                new AggregateException(failed.Select(failure => failure.Cause).OfType<Exception>()));
-        if (result.Failures.Where(failure => failure.ContinueAtUtc is not null).MinBy(failure => failure.ContinueAtUtc)
-            ?.ContinueAtUtc is { } continueAt)
+        {
+            var now = _timeProvider.GetUtcNow();
+            var message = "One or more provider change feeds could not be synchronized: "
+                + string.Join("; ", failed.Select(failure => failure.Reason));
+            var causes = new AggregateException(failed.Select(failure => failure.Cause).OfType<Exception>());
+            if (ProviderWorkScheduler.RetryDeadline(causes, now) is not { } retryAt) throw new ExternalApiException(message, causes);
+            // Wait for the time the provider asked for, but let one provider not hold up the feeds that share this job:
+            // resume saved progress when it is due, and never wait longer than the normal cadence.
+            var nextCycle = now.AddMinutes(Math.Max(15, _options.CurrentValue.WakeIntervalMinutes));
+            var resumeAt = new[] { retryAt, nextCycle, continuation ?? nextCycle }.Where(time => time > now).Min();
+            throw new ExternalApiException(message, new ProviderRetryAfterException("change feed", resumeAt));
+        }
+
+        if (continuation is { } continueAt)
             throw new ProviderWorkContinuationException(continueAt);
     }
 

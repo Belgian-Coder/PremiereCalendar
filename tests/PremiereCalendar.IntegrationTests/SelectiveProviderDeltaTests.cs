@@ -125,20 +125,20 @@ public sealed class SelectiveProviderDeltaTests
         Assert.Single(handler.Requests, request => request.Uri.AbsolutePath == "/3/movie/2/changes");
     }
 
-    [Fact]
-    public async Task ProviderRetryTimeStaysAvailableToTheScheduler()
+    [Theory]
+    [InlineData(2, false, 2)] // The provider's own time.
+    [InlineData(120, false, 60)] // Other feeds are due again within the hour.
+    [InlineData(120, true, 1)] // TMDb has saved catch-up progress that continues in a minute.
+    public async Task ProviderRetryTimeReachesTheSchedulerWithoutHoldingUpOtherFeeds(int retryMinutes, bool catchUp, int expectedMinutes)
     {
-        var handler = new StubHttpMessageHandler(_ =>
-        {
-            var response = StubHttpMessageHandler.Json("{}", HttpStatusCode.TooManyRequests);
-            response.Headers.RetryAfter = new(TimeSpan.FromMinutes(2));
-            return response;
-        });
-        var exception = await Assert.ThrowsAsync<ExternalApiException>(() => Service(Tmdb(handler),
-            Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), new StateStore(), new()).RunOnceAsync(TestContext.Current.CancellationToken));
-        var causes = Assert.IsType<AggregateException>(exception.InnerException).InnerExceptions;
-        Assert.Contains(causes, cause => cause.InnerException is ProviderRetryAfterException { RetryAtUtc: var retryAt }
-            && retryAt > DateTimeOffset.UtcNow.AddMinutes(1));
+        var movies = new StubHttpMessageHandler(request => StubHttpMessageHandler.Json(
+            catchUp && request.RequestUri!.AbsolutePath == "/3/movie/changes" && request.RequestUri.Query.Contains("end_date=2026-05-16")
+                ? """{"page":1,"total_pages":9,"results":[]}""" : """{"page":1,"total_pages":1,"results":[]}"""));
+        var tvmaze = new StubHttpMessageHandler(_ => throw new ProviderRetryAfterException("tvmaze", Now.AddMinutes(retryMinutes)));
+        var exception = await Assert.ThrowsAsync<ExternalApiException>(() => Service(Tmdb(movies, maxPages: 2), Tvmaze(tvmaze, true),
+            new StateStore(), new(), useTvmaze: true).RunOnceAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(Now.AddMinutes(expectedMinutes), ProviderWorkScheduler.RetryDeadline(exception, Now));
+        Assert.Contains("TVmaze", exception.Message);
     }
 
     [Fact]
