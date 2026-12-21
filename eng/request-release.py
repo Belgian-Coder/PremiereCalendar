@@ -31,8 +31,10 @@ HOSTS = {
 # Owner priority for --host auto (2026-12-03): fastest first, VM last.
 AUTO_ORDER = ("pc-marc", "macbook-pro", "windows11-vm")
 MODES = ("validate", "package", "upload")
-# Runs kept per lane; older non-upload runs are pruned automatically.
+# Active runs per lane. Before a new run the oldest are pruned: upload evidence is
+# archived in place (renamed, never deleted), other runs are deleted.
 RETAIN_RUNS = 20
+ARCHIVE_PREFIX = "archived-"
 QUEUE_POLL_SECONDS = 60
 # --host auto moves a host behind the others when its CPU load is at or above
 # this percentage or its available memory is below this many GiB.
@@ -828,18 +830,32 @@ def find_reusable_package(lane, worktree, request, target):
 
 
 def prune_runs(lane, root):
-    """Keep at most RETAIN_RUNS-1 older runs so a new run fits; upload runs are release evidence and kept."""
+    """Keep at most RETAIN_RUNS-1 older runs so a new run fits, oldest first.
+
+    Upload runs are release evidence: they are renamed to archived-run-*, never deleted,
+    and their clone-local output stays where result.json says it is. A run without a
+    readable result may have published before it died, so it is archived too unless its
+    request record says it was not an upload."""
     runs = run_results(lane)
-    removable = [(d, r) for d, r in runs if not (isinstance(r, dict) and r.get("mode") == "upload")]
-    excess = len(runs) - (RETAIN_RUNS - 1)
-    for run_dir, result in removable[:max(0, excess)]:
-        if isinstance(result, dict) and isinstance(result.get("output"), str):
-            clone_run = Path(result["output"]).parent
+    for run_dir, record in runs[:max(0, len(runs) - (RETAIN_RUNS - 1))]:
+        within(lane, run_dir)
+        if not isinstance(record, dict):
+            try:
+                record = json.loads((run_dir / "request.json").read_bytes())
+            except (OSError, ValueError):
+                record = None
+        mode = record.get("mode") if isinstance(record, dict) else None
+        if mode not in ("validate", "package"):
+            archived = within(lane, lane / (ARCHIVE_PREFIX + run_dir.name))
+            require(not archived.exists(), f"Archived evidence already exists; preserved: {archived}")
+            run_dir.rename(archived)
+            continue
+        if isinstance(record.get("output"), str):
+            clone_run = Path(record["output"]).parent
             with contextlib.suppress(RequestError, OSError):
                 # Only the clone-local run folder of the same name inside this project root.
                 if clone_run.name == run_dir.name and within(root, clone_run).is_dir():
                     shutil.rmtree(clone_run)
-        within(lane, run_dir)
         shutil.rmtree(run_dir)
 
 
@@ -937,11 +953,14 @@ def remote_main():
     lane = within(root, state / (request["target"] + "-" + native_os + "-" + native_arch))
     lane.mkdir(exist_ok=True)
     with lock(lane / "request.lock"):
-        # Owner decision 2026-12-03: prune oldest non-upload runs automatically.
+        # Owner decision 2026-12-03: prune automatically; upload evidence is only archived.
         prune_runs(lane, root)
-        require(len(list(lane.glob("run-*"))) < RETAIN_RUNS, f"Request metadata limit reached by upload evidence: {lane}; archive reviewed evidence explicitly")
+        require(len(list(lane.glob("run-*"))) < RETAIN_RUNS, f"Request metadata limit reached: {lane}; old runs could not be pruned or archived")
         run_dir = lane / ("run-" + uuid.uuid4().hex)
         run_dir.mkdir()
+        # Survives a killed request, so pruning can still tell uploads from builds.
+        record = {k: request[k] for k in ("commit", "mode", "target")}
+        (run_dir / "request.json").write_bytes(json_bytes(record) + b"\n")
         bundle = run_dir / "source.bundle"
         try:
             with bundle.open("xb") as stream:
@@ -973,6 +992,7 @@ def remote_main():
             clone_run.mkdir()
             output = clone_run / "output"
             output.mkdir()
+            (run_dir / "request.json").write_bytes(json_bytes(dict(record, output=str(output))) + b"\n")
             started = time.monotonic()
             phases = list(request["phases"])
             reused = None
@@ -1038,6 +1058,21 @@ def is_local_host(host):
     else:
         actual = os.environ.get("COMPUTERNAME") or platform.node()
     return actual.lower() == expected.lower()
+
+
+def is_elevated():
+    """True when this Windows process holds an elevated administrator token."""
+    import ctypes
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+def require_local_bridge_access(plan):
+    """The Windows bridge folder is readable by administrators only. Without elevation PowerShell
+    cannot open the bridge and prints its usage text, which would look like a corrupt result frame."""
+    if (plan["executionContext"] == "console" and HOSTS[plan["host"]][1] == "windows" and
+            is_local_host(plan["host"]) and not is_elevated()):
+        raise HostUnavailable(f"{HOSTS[plan['host']][0]}: the local build bridge needs an elevated (Run as administrator) "
+                              "terminal or agent session; nothing was started")
 
 
 def transport_argv(ssh, host, command):
@@ -1143,6 +1178,7 @@ def start_deadline(proc, seconds):
 
 
 def dispatch(root, args, plan):
+    require_local_bridge_access(plan)
     clean_source(root)
     require(git(root, "rev-parse", "HEAD").stdout.decode().strip() == plan["commit"],
             "Non-plan requests require selected checkout HEAD to equal --commit; select a clean checkout at that commit")
@@ -1189,7 +1225,12 @@ def dispatch(root, args, plan):
                     result = read_json_line(proc.stdout, MAX_RESULT)
                 except RequestError as exc:
                     # No result frame: SSH failed or the host bridge stopped before starting.
-                    raise HostUnavailable(f"{HOSTS[plan['host']][0]}: no result frame ({exc})") from exc
+                    # Name the exit code; stderr may hold access material and is never echoed.
+                    try:
+                        status = f"exit code {proc.wait(timeout=5)}"
+                    except subprocess.TimeoutExpired:
+                        status = "still running"
+                    raise HostUnavailable(f"{HOSTS[plan['host']][0]}: no result frame ({exc}; transport {status})") from exc
                 if isinstance(result, dict) and "error" in result:
                     # Refused before any command ran (busy lock, bridge refusal, prerequisite).
                     message = "Remote refusal: " + str(result["error"])
