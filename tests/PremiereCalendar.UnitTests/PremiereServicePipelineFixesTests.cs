@@ -290,6 +290,9 @@ public sealed partial class PremiereServiceTests
                     PremiereMediaType.Series, date, "Shared Show", null, "tt0000901", 5001, "Fixture feed",
                     IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 2),
                 new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "Shared Show", null, "tt0000901", 5001, "Fixture feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 3),
+                new ExternalPremiereCandidate(
                     PremiereMediaType.Series, date.AddDays(1), "Shared Show", null, "tt0000901", 5001, "Fixture feed",
                     IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1)
             ]
@@ -305,6 +308,7 @@ public sealed partial class PremiereServiceTests
 
         Assert.Contains(items, item => item.VerificationState == PremiereVerificationState.Verified && item.TmdbId == 901);
         Assert.Contains(items, item => item.VerificationState == PremiereVerificationState.Unverified && item.EpisodeNumber == 2 && item.PremiereDate == date);
+        Assert.Contains(items, item => item.VerificationState == PremiereVerificationState.Unverified && item.EpisodeNumber == 3 && item.PremiereDate == date);
         Assert.Contains(items, item => item.VerificationState == PremiereVerificationState.Unverified && item.EpisodeNumber == 1 && item.PremiereDate == date.AddDays(1));
     }
 

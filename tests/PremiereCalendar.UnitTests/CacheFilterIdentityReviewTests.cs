@@ -68,6 +68,20 @@ public sealed class CacheFilterIdentityReviewTests
         Assert.Equal("7.51", PremiereDiscoveryCriteria.FormatScore(7.51));
     }
 
+    [Fact]
+    public void ScoreAndImdbVoteFiltersDoNotReuseWeeksCachedBeforeTheirFix()
+    {
+        var votes = CalendarFilters.CreateDefault();
+        votes.ScoreSource = ScoreSource.Imdb;
+        votes.MinVoteCount = 50;
+        var score = CalendarFilters.CreateDefault();
+        score.MinScore = 7.5;
+
+        // Keys that v1.2.24 calculated for the same filters.
+        Assert.NotEqual("59f8f983c612a5132262", PremiereDiscoveryCriteria.FromFilters(votes).CacheKey());
+        Assert.NotEqual("7037f0664c11101796cc", PremiereDiscoveryCriteria.FromFilters(score).CacheKey());
+    }
+
     [Theory]
     [InlineData("global-search")]
     [InlineData("global-keyword")]

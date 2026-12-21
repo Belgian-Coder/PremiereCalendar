@@ -279,6 +279,13 @@ if ($imageEvidence -and ($metadata.version -cne $cfg.oldVersion -or
     (Get-FileSha256 $imageMetadataArchive) -ine $imageEvidence.archiveSha256)) {
     throw 'The build metadata does not match the verified installed-image receipts.'
 }
+if ($imageEvidence) {
+    # The archive hash is bound to the load receipt; its OCI index names the only image that may run here.
+    $archiveIndex = (@(& tar -xOf $imageMetadataArchive index.json) -join "`n") | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or @($archiveIndex.manifests).Count -ne 1 -or $archiveIndex.manifests[0].digest -cne $metadata.localImageIdentity) {
+        throw 'The local image identity is not the image in the verified installed-image archive.'
+    }
+}
 $image = (Invoke-LocalDockerJson image inspect $metadata.localImageIdentity)[0]
 $expectedVersion = if ($imageEvidence) { $cfg.oldVersion } else { $cfg.version }
 if ($metadata.version -ne $expectedVersion -or $image.Id -ne $metadata.localImageIdentity -or $image.Os -ne 'linux' -or $image.Architecture -ne 'amd64') { throw 'The candidate image differs from the build metadata.' }

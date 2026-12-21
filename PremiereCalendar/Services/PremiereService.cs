@@ -1988,6 +1988,21 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             return false;
         }
 
+        if (left.MediaType == PremiereMediaType.Series)
+        {
+            if (left.SeasonNumber is > 0 && right.SeasonNumber is > 0
+                && left.SeasonNumber != right.SeasonNumber)
+            {
+                return false;
+            }
+
+            if (left.EpisodeNumber is > 0 && right.EpisodeNumber is > 0
+                && left.EpisodeNumber != right.EpisodeNumber)
+            {
+                return false;
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(left.ImdbId) && !string.IsNullOrWhiteSpace(right.ImdbId))
         {
             return string.Equals(left.ImdbId, right.ImdbId, StringComparison.OrdinalIgnoreCase);

@@ -44,6 +44,12 @@ public sealed record PremiereDiscoveryCriteria
             return "premieres-v1";
         }
 
+        if (MinScore > 0 || MaxScore < 10 || (ScoreSource == ScoreSource.Imdb && MinVoteCount > 0))
+        {
+            // Weeks cached before v1.2.25 rounded score limits and applied IMDb vote limits to TMDb votes.
+            normalized += ";score-v2";
+        }
+
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
         return Convert.ToHexStringLower(hash.AsSpan(0, 10));
     }
