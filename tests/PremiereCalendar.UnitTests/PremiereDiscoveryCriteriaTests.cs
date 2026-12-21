@@ -123,4 +123,52 @@ public sealed class PremiereDiscoveryCriteriaTests
             CultureInfo.CurrentCulture = originalCulture;
         }
     }
+
+    [Fact]
+    public void ToTmdbFilters_OmitsMinVoteCountForImdbScoreSourceAndRetainsLocalFilter()
+    {
+        var imdbFilters = new CalendarFilters
+        {
+            ScoreSource = ScoreSource.Imdb,
+            MinVoteCount = 50
+        };
+        var tmdbFilters = new CalendarFilters
+        {
+            ScoreSource = ScoreSource.Tmdb,
+            MinVoteCount = 50
+        };
+
+        var imdbCriteria = PremiereDiscoveryCriteria.FromFilters(imdbFilters);
+        var tmdbCriteria = PremiereDiscoveryCriteria.FromFilters(tmdbFilters);
+
+        Assert.Null(imdbCriteria.ToTmdbFilters(PremiereMediaType.Series, []).MinVoteCount);
+        Assert.Null(imdbCriteria.ToTmdbFilters(PremiereMediaType.Movie, []).MinVoteCount);
+        Assert.Equal(50, tmdbCriteria.ToTmdbFilters(PremiereMediaType.Series, []).MinVoteCount);
+
+        var lowTmdbHighImdb = new PremiereItem
+        {
+            CanonicalId = "tv:1",
+            MediaType = PremiereMediaType.Series,
+            TmdbId = 1,
+            Title = "IMDb Qualifying Show",
+            PremiereDate = new DateOnly(2026, 5, 25),
+            TmdbVoteCount = 5,
+            ImdbVoteCount = 120
+        };
+        var highTmdbLowImdb = new PremiereItem
+        {
+            CanonicalId = "tv:2",
+            MediaType = PremiereMediaType.Series,
+            TmdbId = 2,
+            Title = "TMDb Only Votes Show",
+            PremiereDate = new DateOnly(2026, 5, 25),
+            TmdbVoteCount = 120,
+            ImdbVoteCount = 5
+        };
+
+        var filtered = PremiereFilter.Apply([lowTmdbHighImdb, highTmdbLowImdb], imdbFilters);
+
+        Assert.Single(filtered);
+        Assert.Equal("tv:1", filtered[0].CanonicalId);
+    }
 }

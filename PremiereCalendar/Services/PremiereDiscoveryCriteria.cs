@@ -94,7 +94,7 @@ public sealed record PremiereDiscoveryCriteria
             WatchMonetizationTypes = mediaFilters.MonetizationTypes,
             MinVoteAverage = ScoreSource == ScoreSource.Tmdb && minScore > 0 ? minScore : null,
             MaxVoteAverage = ScoreSource == ScoreSource.Tmdb && maxScore < 10 ? maxScore : null,
-            MinVoteCount = MinVoteCount > 0 ? MinVoteCount : null,
+            MinVoteCount = ScoreSource != ScoreSource.Imdb && MinVoteCount > 0 ? MinVoteCount : null,
             RuntimeMinMinutes = mediaFilters.RuntimeMinMinutes > 0 ? mediaFilters.RuntimeMinMinutes : null,
             RuntimeMaxMinutes = mediaFilters.RuntimeMaxMinutes < 360 ? mediaFilters.RuntimeMaxMinutes : null,
             KeywordIds = keywordIds,

@@ -508,49 +508,8 @@
 
     private static void AppendItemSignature(ref HashCode hash, PremiereItem item)
     {
-        hash.Add(item.CanonicalId);
-        hash.Add(item.Type);
-        hash.Add(item.MediaType);
-        hash.Add(item.TmdbId);
-        hash.Add(item.VerificationState);
-        hash.Add(item.VerificationNote);
-        hash.Add(item.ExternalUrl);
-        hash.Add(item.Title);
-        hash.Add(item.PremiereDate);
-        hash.Add(item.SeasonNumber);
-        hash.Add(item.EpisodeNumber);
-        hash.Add(item.EpisodeTitle);
-        hash.Add(item.PosterUrl);
-        hash.Add(item.ImageSource);
-        hash.Add(item.Overview);
-        hash.Add(item.OriginalLanguage);
-        hash.Add(item.RuntimeMinutes);
-        hash.Add(item.TmdbScore);
-        hash.Add(item.TmdbVoteCount);
-        hash.Add(item.ImdbScore);
-        hash.Add(item.ImdbVoteCount);
-        hash.Add(item.RottenTomatoesScore);
-        hash.Add(item.RottenTomatoesAudienceScore);
-        hash.Add(item.MetacriticScore);
-        hash.Add(item.TvmazeRating);
-        hash.Add(item.TrailerUrl);
-        hash.Add(item.TmdbUrl);
-        hash.Add(item.ImdbUrl);
-        hash.Add(item.TvmazeUrl);
-        hash.Add(item.OfficialSiteUrl);
-        hash.Add(item.EpisodeSource);
+        PremiereCardFingerprint.AppendItem(ref hash, item);
         hash.Add(item.LastUpdatedUtc);
-        AddValues(ref hash, item.OriginCountries);
-        AddValues(ref hash, item.SourceNames);
-        AddValues(ref hash, item.Genres);
-    }
-
-    private static void AddValues(ref HashCode hash, IEnumerable<string> values)
-    {
-        foreach (var value in values)
-        {
-            hash.Add(value, StringComparer.Ordinal);
-        }
     }
 
     private sealed record WindowSlice(int ItemCount, double HeightPx);

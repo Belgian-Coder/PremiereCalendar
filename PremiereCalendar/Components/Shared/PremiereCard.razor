@@ -541,21 +541,8 @@
         };
     }
 
-    private static string MergeContributionTitle(PremiereMergeContribution contribution)
-    {
-        var ids = new[]
-            {
-                contribution.TmdbId is > 0 ? $"TMDb {contribution.TmdbId}" : null,
-                !string.IsNullOrWhiteSpace(contribution.ImdbId) ? $"IMDb {contribution.ImdbId}" : null,
-                contribution.TvdbId is > 0 ? $"TVDB {contribution.TvdbId}" : null,
-                !string.IsNullOrWhiteSpace(contribution.ExternalProviderId) ? $"Provider {contribution.ExternalProviderId}" : null
-            }
-            .Where(value => !string.IsNullOrWhiteSpace(value));
-        var idText = string.Join(", ", ids);
-        return string.IsNullOrWhiteSpace(idText)
-            ? contribution.Reason
-            : $"{contribution.Reason} ({idText})";
-    }
+    private static string MergeContributionTitle(PremiereMergeContribution contribution) =>
+        PremiereCardFingerprint.MergeContributionTitle(contribution);
 
     private static string Initials(string title)
     {
@@ -614,62 +601,13 @@
         Append(builder, IntegrationSettings.Radarr.Enabled);
         Append(builder, IsArrActionBusy);
         Append(builder, DetailsPending);
-        Append(builder, Item.CanonicalId);
-        Append(builder, Item.Type);
-        Append(builder, Item.MediaType);
-        Append(builder, Item.TmdbId);
-        Append(builder, Item.VerificationState);
-        Append(builder, Item.VerificationNote);
-        Append(builder, Item.ExternalUrl);
-        Append(builder, Item.Title);
-        Append(builder, Item.PremiereDate);
-        Append(builder, Item.SeasonNumber);
-        Append(builder, Item.EpisodeNumber);
-        Append(builder, Item.EpisodeTitle);
-        Append(builder, Item.PosterUrl);
-        Append(builder, Item.ImageSource);
-        Append(builder, Item.Overview);
-        Append(builder, Item.OriginalLanguage);
-        Append(builder, Item.RuntimeMinutes);
-        Append(builder, Item.TmdbScore);
-        Append(builder, Item.TmdbVoteCount);
-        Append(builder, Item.ImdbScore);
-        Append(builder, Item.ImdbVoteCount);
-        Append(builder, Item.RottenTomatoesScore);
-        Append(builder, Item.RottenTomatoesAudienceScore);
-        Append(builder, Item.MetacriticScore);
-        Append(builder, Item.TvmazeRating);
-        Append(builder, Item.TrailerUrl);
-        Append(builder, Item.TmdbUrl);
-        Append(builder, Item.ImdbUrl);
-        Append(builder, Item.TvmazeUrl);
-        Append(builder, Item.OfficialSiteUrl);
-        Append(builder, Item.EpisodeSource);
-        Append(builder, Item.OriginCountries);
-        Append(builder, Item.SourceNames);
-        Append(builder, Item.Genres);
-        Append(builder, Item.DateSemantics?.SourceKind);
-        Append(builder, Item.DateSemantics?.Confidence);
-        Append(builder, Item.DateSemantics?.Reason);
-        Append(builder, Item.MergeContributions.Select(MergeContributionTitle));
-        Append(builder, Item.MissingDataIssues.Select(issue => issue.Message));
+        PremiereCardFingerprint.AppendItem(builder, Item);
         return builder.ToString();
     }
 
     private static void Append(StringBuilder builder, object? value)
     {
         builder.Append(value?.ToString());
-        builder.Append('\u001f');
-    }
-
-    private static void Append(StringBuilder builder, IEnumerable<string> values)
-    {
-        foreach (var value in values)
-        {
-            builder.Append(value);
-            builder.Append('\u001e');
-        }
-
         builder.Append('\u001f');
     }
 }

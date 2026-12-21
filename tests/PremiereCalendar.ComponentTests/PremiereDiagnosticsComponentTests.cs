@@ -98,4 +98,80 @@ public sealed class PremiereDiagnosticsComponentTests : BunitContext
         Assert.DoesNotContain("New only", review.TextContent);
         Assert.Contains("EN, NL", review.TextContent);
     }
+
+    [Fact]
+    public void CalendarDay_UpdatesRenderedProvenanceWhenOnlyMissingTvdbWarningChanges()
+    {
+        Services.AddLogging();
+        var day = new DateOnly(2026, 5, 25);
+        var timestamp = new DateTimeOffset(2026, 5, 25, 10, 0, 0, TimeSpan.Zero);
+        var initial = PremiereDiagnosticsFactory.ApplyMissingDataIssues(new PremiereItem
+        {
+            CanonicalId = "tv:99",
+            Type = PremiereItemType.SeriesPremiere,
+            MediaType = PremiereMediaType.Series,
+            TmdbId = 99,
+            TvdbId = null,
+            Title = "Repairable Show",
+            PremiereDate = day,
+            LastUpdatedUtc = timestamp,
+            DateSemantics = new PremiereDateSemantics(
+                day,
+                PremiereDateSourceKind.TmdbFirstAirDate,
+                PremiereDataConfidence.Medium,
+                "Initial TMDb first air date."),
+            MergeContributions =
+            [
+                new PremiereMergeContribution
+                {
+                    Source = "TMDb",
+                    MatchMethod = "TMDb ID",
+                    Reason = "Canonical calendar row.",
+                    TmdbId = 99
+                }
+            ]
+        });
+
+        var component = Render<CalendarDay>(parameters => parameters
+            .Add(x => x.Day, day)
+            .Add(x => x.Items, [initial]));
+
+        component.Find("details.card-details > summary").Click();
+        component.Find("details.source-details > summary").Click();
+
+        var provenance = component.Find("details.source-details");
+        Assert.Contains("TVDB ID is missing", provenance.TextContent);
+        Assert.Contains("Initial TMDb first air date.", provenance.TextContent);
+
+        var repaired = PremiereDiagnosticsFactory.ApplyMissingDataIssues(initial with
+        {
+            TvdbId = 54321,
+            LastUpdatedUtc = timestamp,
+            DateSemantics = new PremiereDateSemantics(
+                day,
+                PremiereDateSourceKind.TmdbSeasonOneEpisodeOne,
+                PremiereDataConfidence.High,
+                "Verified season 1 episode 1 date."),
+            MergeContributions =
+            [
+                new PremiereMergeContribution
+                {
+                    Source = "TheTVDB",
+                    MatchMethod = "TVDB ID",
+                    Reason = "Repaired TVDB link.",
+                    TvdbId = 54321
+                }
+            ]
+        });
+
+        component.Render(parameters => parameters
+            .Add(x => x.Day, day)
+            .Add(x => x.Items, [repaired]));
+
+        provenance = component.Find("details.source-details");
+        Assert.DoesNotContain("TVDB ID is missing", provenance.TextContent);
+        Assert.Contains("Verified season 1 episode 1 date.", provenance.TextContent);
+        Assert.Contains("TheTVDB", provenance.TextContent);
+        Assert.Contains("TVDB ID", provenance.TextContent);
+    }
 }
