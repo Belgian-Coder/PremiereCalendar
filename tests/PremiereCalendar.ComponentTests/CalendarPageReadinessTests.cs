@@ -205,4 +205,56 @@ public sealed partial class CalendarPageTests
             }
         }
     }
+
+    [Fact]
+    public void CalendarPage_NonFiniteScoreQueryFallsBackAndPreservesCards()
+    {
+        var service = new GatedReadyPremiereService { PreserveBothCardsInDetails = true };
+        Services.AddSingleton<IPremiereService>(service);
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/movies?week=2026-05-04&score=imdb&min=NaN&max=Infinity");
+
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        try
+        {
+            service.ReleaseDetails.TrySetResult();
+            component.WaitForAssertion(() =>
+            {
+                Assert.Equal(2, component.FindAll("[data-testid='premiere-card']").Count);
+                Assert.Single(service.Calls);
+                Assert.DoesNotContain("min=NaN", navigation.Uri, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("max=Infinity", navigation.Uri, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+        finally
+        {
+            service.ReleaseDetails.TrySetResult();
+            service.ReleaseFinal.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public void CalendarPage_CanonicalUrlPreservesScorePrecisionBeyondOneDecimal()
+    {
+        var service = new GatedReadyPremiereService { PreserveBothCardsInDetails = true };
+        Services.AddSingleton<IPremiereService>(service);
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/movies?week=2026-05-04&score=imdb&min=7.51&max=9.25");
+
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        try
+        {
+            service.ReleaseDetails.TrySetResult();
+            component.WaitForAssertion(() =>
+            {
+                Assert.Contains("min=7.51", navigation.Uri, StringComparison.Ordinal);
+                Assert.Contains("max=9.25", navigation.Uri, StringComparison.Ordinal);
+            });
+        }
+        finally
+        {
+            service.ReleaseDetails.TrySetResult();
+            service.ReleaseFinal.TrySetResult();
+        }
+    }
 }

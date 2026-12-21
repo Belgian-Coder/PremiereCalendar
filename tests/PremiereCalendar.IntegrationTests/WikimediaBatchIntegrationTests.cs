@@ -616,6 +616,100 @@ public sealed class WikimediaBatchIntegrationTests(ITestOutputHelper output)
         internal void Release() => _release.TrySetResult();
     }
 
+    [Fact]
+    public async Task PrunedCancelledWorkIsRemovedFromLookupSoSameGenerationCallerCompletes()
+    {
+        var warmupStarted = Signal();
+        var releaseWarmup = Signal();
+        var probeFetched = Signal();
+        var calls = 0;
+        var batcher = new WikimediaClaimBatcher(async (ids, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            if (ids.Contains("Q_WARM"))
+            {
+                warmupStarted.TrySetResult();
+                await releaseWarmup.Task.WaitAsync(token);
+            }
+            if (ids.Contains("Q_PROBE"))
+            {
+                probeFetched.TrySetResult();
+            }
+            await Task.Yield();
+            return ids.ToDictionary(id => id, id => new WikimediaEntityClaims(new(null, true), new($"m/{id}", true)));
+        }, null);
+
+        // Keep DrainAsync running on the default context so it does not inherit the deferred context below.
+        var warmup = batcher.GetAsync("Q_WARM", 0, CancellationToken.None);
+        await warmupStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        var deferred = new DeferredSynchronizationContext();
+        var previous = SynchronizationContext.Current;
+        using var cancelled = new CancellationTokenSource();
+        Task<WikimediaEntityClaims> first;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(deferred);
+            first = batcher.GetAsync("Q1", 0, cancelled.Token);
+            // Hold first's finally continuation so DrainAsync observes !HasLiveWaiters before cleanup runs.
+            cancelled.Cancel();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        // Wait until DrainAsync executes a cycle that selects Q_PROBE, guaranteeing it pruned Q1 first.
+        var probe = batcher.GetAsync("Q_PROBE", 0, CancellationToken.None);
+        await probeFetched.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal("m/Q_PROBE", (await probe.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Identifier.Value);
+
+        var second = await batcher.GetAsync("Q1", 0, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal("m/Q1", second.Identifier.Value);
+
+        releaseWarmup.TrySetResult();
+        Assert.Equal("m/Q_WARM", (await warmup.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Identifier.Value);
+        deferred.Release();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.True(calls >= 3);
+    }
+
+    private sealed class DeferredSynchronizationContext : SynchronizationContext
+    {
+        private readonly Lock _gate = new();
+        private readonly List<(SendOrPostCallback Callback, object? State)> _queued = [];
+        private bool _released;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (_gate)
+            {
+                if (!_released)
+                {
+                    _queued.Add((d, state));
+                    return;
+                }
+            }
+            ThreadPool.QueueUserWorkItem(_ => d(state));
+        }
+
+        internal void Release()
+        {
+            (SendOrPostCallback Callback, object? State)[] pending;
+            lock (_gate)
+            {
+                _released = true;
+                pending = [.. _queued];
+                _queued.Clear();
+            }
+            foreach (var (callback, state) in pending)
+            {
+                ThreadPool.QueueUserWorkItem(_ => callback(state));
+            }
+        }
+    }
+
     private sealed class AsyncHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
     {
         internal ConcurrentQueue<Uri> Requests { get; } = new();

@@ -26,8 +26,8 @@ public sealed record PremiereDiscoveryCriteria
 
     public string CacheKey()
     {
-        var minScore = MinScore.ToString("0.0", CultureInfo.InvariantCulture);
-        var maxScore = MaxScore.ToString("0.0", CultureInfo.InvariantCulture);
+        var minScore = FormatScore(MinScore);
+        var maxScore = FormatScore(MaxScore);
         var normalized = string.Join(
             ';',
             IncludeSeries ? "series" : "no-series",
@@ -46,6 +46,17 @@ public sealed record PremiereDiscoveryCriteria
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
         return Convert.ToHexStringLower(hash.AsSpan(0, 10));
+    }
+
+    internal static string FormatScore(double value)
+    {
+        if (value == 0)
+        {
+            return "0.0";
+        }
+
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        return text.Contains('.') || text.Contains('E') || text.Contains('e') ? text : text + ".0";
     }
 
     public static PremiereDiscoveryCriteria FromFilters(CalendarFilters? filters)

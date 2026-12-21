@@ -48,13 +48,28 @@ public static class CalendarExportService
     private static string Description(PremiereItem item) => string.Join("\n", new[] { item.Overview, item.TmdbUrl ?? item.ExternalUrl }.Where(static x => !string.IsNullOrWhiteSpace(x)));
     private static string Csv(string value)
     {
-        var safeValue = value.Length > 0 && value[0] is '=' or '+' or '-' or '@' ? $"'{value}" : value;
+        var safeValue = StartsWithSpreadsheetFormula(value) ? $"'{value}" : value;
         return safeValue.Contains(',', StringComparison.Ordinal)
             || safeValue.Contains('"')
             || safeValue.Contains('\r')
             || safeValue.Contains('\n')
                 ? $"\"{safeValue.Replace("\"", "\"\"", StringComparison.Ordinal)}\""
                 : safeValue;
+    }
+
+    private static bool StartsWithSpreadsheetFormula(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (char.IsWhiteSpace(ch) || char.IsControl(ch))
+            {
+                continue;
+            }
+
+            return ch is '=' or '+' or '-' or '@';
+        }
+
+        return false;
     }
     private static string IcsEscape(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(";", "\\;", StringComparison.Ordinal).Replace(",", "\\,", StringComparison.Ordinal).Replace("\r\n", "\\n", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal).Replace("\r", "\\n", StringComparison.Ordinal);
 }

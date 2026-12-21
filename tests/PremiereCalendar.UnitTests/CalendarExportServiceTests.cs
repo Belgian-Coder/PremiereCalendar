@@ -37,9 +37,22 @@ public sealed class CalendarExportServiceTests
     [InlineData("+SUM(A1:A2)")]
     [InlineData("-1+2")]
     [InlineData("@formula")]
+    [InlineData(" =cmd")]
+    [InlineData("\t=cmd")]
+    [InlineData("\t +SUM(A1:A2)")]
+    [InlineData("\r\n-1+2")]
+    [InlineData("\u0000@formula")]
     public void CsvNeutralizesSpreadsheetFormulas(string title)
     {
         var csv = CalendarExportService.ToCsv([Item(title)]);
         Assert.Contains($"'{title}", csv);
+    }
+
+    [Fact]
+    public void CsvLeavesWhitespaceOnlyAndSafeTitlesUnprefixed()
+    {
+        var csv = CalendarExportService.ToCsv([Item("  Normal - Title")]);
+        Assert.Contains(",  Normal - Title,", csv);
+        Assert.DoesNotContain("'  Normal - Title", csv);
     }
 }

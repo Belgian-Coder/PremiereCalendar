@@ -1934,6 +1934,26 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             return false;
         }
 
+        if (unverified.MediaType == PremiereMediaType.Series)
+        {
+            if (unverified.PremiereDate != verified.PremiereDate)
+            {
+                return false;
+            }
+
+            if (unverified.SeasonNumber is > 0 && verified.SeasonNumber is > 0
+                && unverified.SeasonNumber != verified.SeasonNumber)
+            {
+                return false;
+            }
+
+            if (unverified.EpisodeNumber is > 0 && verified.EpisodeNumber is > 0
+                && unverified.EpisodeNumber != verified.EpisodeNumber)
+            {
+                return false;
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(unverified.ImdbId) && !string.IsNullOrWhiteSpace(verified.ImdbId))
         {
             return string.Equals(unverified.ImdbId, verified.ImdbId, StringComparison.OrdinalIgnoreCase);

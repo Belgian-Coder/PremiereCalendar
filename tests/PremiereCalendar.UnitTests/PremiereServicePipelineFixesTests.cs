@@ -251,4 +251,103 @@ public sealed partial class PremiereServiceTests
         Assert.True(validated.Validated);
         Assert.Empty(validated.DirtyMedia);
     }
+
+    [Fact]
+    public async Task UnverifiedSeriesEpisodesDoNotCollapseIntoDifferentVerifiedEpisodeWithSameExternalId()
+    {
+        var date = new DateOnly(2026, 11, 3);
+        var tmdb = new FakeTmdbClient
+        {
+            TvItems =
+            [
+                new TmdbTvDiscoverItem
+                {
+                    Id = 901,
+                    Name = "Shared Show",
+                    FirstAirDate = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    OriginalLanguage = "en"
+                }
+            ]
+        };
+        tmdb.TvDetailsById[901] = new TmdbDetailsWithExtras
+        {
+            Id = 901,
+            Name = "Shared Show",
+            OriginalLanguage = "en",
+            FirstAirDate = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            EpisodeRunTime = [45],
+            ExternalIds = new TmdbExternalIds { ImdbId = "tt0000901", TvdbId = 5001 }
+        };
+        tmdb.SeasonOneEpisodeOneDatesById[901] = date;
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates =
+            [
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "Shared Show", 901, "tt0000901", 5001, "Verified feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1),
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date, "Shared Show", null, "tt0000901", 5001, "Fixture feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 2),
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date.AddDays(1), "Shared Show", null, "tt0000901", 5001, "Fixture feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1)
+            ]
+        };
+        var service = CreateService(tmdb, discoveryProviders: [feed]);
+        var filters = new CalendarFilters
+        {
+            ShowMovies = false,
+            SeriesFilters = { SeriesDateMode = SeriesDateMode.AllEpisodes }
+        };
+
+        var items = await service.GetPremieresAsync(date, date.AddDays(2), CancellationToken.None, filters: filters);
+
+        Assert.Contains(items, item => item.VerificationState == PremiereVerificationState.Verified && item.TmdbId == 901);
+        Assert.Contains(items, item => item.VerificationState == PremiereVerificationState.Unverified && item.EpisodeNumber == 2 && item.PremiereDate == date);
+        Assert.Contains(items, item => item.VerificationState == PremiereVerificationState.Unverified && item.EpisodeNumber == 1 && item.PremiereDate == date.AddDays(1));
+    }
+
+    [Fact]
+    public async Task UnverifiedMovieWithSameImdbIdStillCollapsesAcrossDates()
+    {
+        var date = new DateOnly(2026, 11, 3);
+        var tmdb = new FakeTmdbClient
+        {
+            MovieItems =
+            [
+                new TmdbMovieDiscoverItem
+                {
+                    Id = 902,
+                    Title = "Same Movie",
+                    ReleaseDate = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    OriginalLanguage = "en"
+                }
+            ]
+        };
+        tmdb.MovieDetailsById[902] = new TmdbDetailsWithExtras
+        {
+            Id = 902,
+            Title = "Same Movie",
+            OriginalLanguage = "en",
+            ReleaseDate = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            Runtime = 100,
+            ExternalIds = new TmdbExternalIds { ImdbId = "tt0000902" }
+        };
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates =
+            [
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Movie, date.AddDays(1), "Same Movie", null, "tt0000902", null, "Fixture feed")
+            ]
+        };
+        var service = CreateService(tmdb, discoveryProviders: [feed]);
+
+        var items = await service.GetPremieresAsync(date, date.AddDays(2), CancellationToken.None, filters: new CalendarFilters { ShowSeries = false });
+
+        var item = Assert.Single(items);
+        Assert.Equal(PremiereVerificationState.Verified, item.VerificationState);
+        Assert.Contains("Fixture feed", item.SourceNames);
+    }
 }

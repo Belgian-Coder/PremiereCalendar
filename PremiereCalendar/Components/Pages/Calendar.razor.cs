@@ -3354,12 +3354,12 @@ public partial class Calendar
 
         if (filters.MinScore > 0)
         {
-            parameters["min"] = filters.MinScore.ToString("0.0", CultureInfo.InvariantCulture);
+            parameters["min"] = PremiereDiscoveryCriteria.FormatScore(filters.MinScore);
         }
 
         if (filters.MaxScore < 10)
         {
-            parameters["max"] = filters.MaxScore.ToString("0.0", CultureInfo.InvariantCulture);
+            parameters["max"] = PremiereDiscoveryCriteria.FormatScore(filters.MaxScore);
         }
 
         if (filters.ScoreSource != ScoreSource.Tmdb)
@@ -3617,6 +3617,7 @@ public partial class Calendar
     {
         return TryGet(query, key, out var value)
             && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && double.IsFinite(parsed)
             ? parsed
             : fallback;
     }

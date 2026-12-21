@@ -45,6 +45,29 @@ public sealed class CacheFilterIdentityReviewTests
         Assert.Equal("4da65c5f968e894b2adf", PremiereDiscoveryCriteria.FromFilters(series).CacheKey());
     }
 
+    [Fact]
+    public void ScoreCacheKeyDistinguishesThresholdsThatRoundToSameTenth()
+    {
+        var lower = CalendarFilters.CreateDefault();
+        lower.MinScore = 7.50;
+        var higher = CalendarFilters.CreateDefault();
+        higher.MinScore = 7.51;
+        var upper = CalendarFilters.CreateDefault();
+        upper.MaxScore = 7.50;
+        var upperHigher = CalendarFilters.CreateDefault();
+        upperHigher.MaxScore = 7.51;
+
+        Assert.NotEqual(
+            PremiereDiscoveryCriteria.FromFilters(lower).CacheKey(),
+            PremiereDiscoveryCriteria.FromFilters(higher).CacheKey());
+        Assert.NotEqual(
+            PremiereDiscoveryCriteria.FromFilters(upper).CacheKey(),
+            PremiereDiscoveryCriteria.FromFilters(upperHigher).CacheKey());
+        Assert.Equal("0.0", PremiereDiscoveryCriteria.FormatScore(-0.0));
+        Assert.Equal("7.5", PremiereDiscoveryCriteria.FormatScore(7.50));
+        Assert.Equal("7.51", PremiereDiscoveryCriteria.FormatScore(7.51));
+    }
+
     [Theory]
     [InlineData("global-search")]
     [InlineData("global-keyword")]

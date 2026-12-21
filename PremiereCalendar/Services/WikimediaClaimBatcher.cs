@@ -115,7 +115,14 @@ internal sealed class WikimediaClaimBatcher(
             {
                 changed = _changed.Task;
                 running.RemoveAll(task => task.IsCompleted);
-                _pending.RemoveAll(work => !HasLiveWaiters(work));
+                for (var index = _pending.Count - 1; index >= 0; index--)
+                {
+                    if (!HasLiveWaiters(_pending[index]))
+                    {
+                        RemoveWork(_pending[index]);
+                        _pending.RemoveAt(index);
+                    }
+                }
                 if (running.Count < MaximumConcurrentBatches && _pending.Count > 0)
                 {
                     var remaining = TimeSpan.FromMilliseconds(10) - Stopwatch.GetElapsedTime(_pending[0].QueuedAt);
