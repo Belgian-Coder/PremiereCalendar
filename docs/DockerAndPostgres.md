@@ -132,7 +132,7 @@ Deploy by digest. The runtime:
 - exposes `/health`, `/health/ready`, and `/health/version`.
 
 The project explicitly pins `Microsoft.AspNetCore.App.Internal.Assets` to the
-same exact .NET 11 version as the SDK/runtime (`11.0.0`). An
+same exact .NET 11 version as the SDK/runtime (`11.0.1`). An
 earlier preview omitted `_framework/blazor.web.js` even though health remained
 green, so the Docker build assertion and release-image smoke must both pass
 before publication. The pinned Alpine 3.24.4 runtime base predates fixed

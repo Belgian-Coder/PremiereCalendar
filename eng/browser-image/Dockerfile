@@ -5,7 +5,7 @@
 # that global.json pins is copied in from the official SDK image of the same Ubuntu release. Keep the Playwright tag
 # equal to the pinned package version: a package bump needs a new image with matching browser builds.
 # Build and run commands: docs/Testing.md ("Prepared browser image").
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599 AS sdk
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS sdk
 
 FROM mcr.microsoft.com/playwright/dotnet:v1.65.2-resolute@sha256:c0ba684c703cd8fe1f7fdb24a549e0d2795d3a666ab324bdcbd0d3400d2b7381
 COPY --from=sdk /usr/share/dotnet/ /usr/share/dotnet/

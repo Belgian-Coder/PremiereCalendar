@@ -183,7 +183,7 @@ More help: [Troubleshooting](docs/Troubleshooting.md).
 
 ## Test It
 
-The Windows host has no .NET SDK that matches `global.json` (11.0.100), so build and test
+The Windows host has no .NET SDK that matches `global.json` (11.0.101), so build and test
 always run inside Linux containers in WSL. Every test runs against PostgreSQL; none are
 skipped when it is missing. The script starts a throwaway PostgreSQL container, runs the
 unit, component and integration tests in the development image, and removes everything
