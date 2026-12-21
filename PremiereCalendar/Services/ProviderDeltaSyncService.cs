@@ -294,7 +294,9 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             var candidates = changes.Where(change => change.Id > 0).Select(change => change.Id).Distinct().ToArray();
             var knownIds = _itemEnrichmentStore is null ? new HashSet<int>()
                 : await _itemEnrichmentStore.FindKnownTmdbIdsAsync(mediaType, candidates, cancellationToken);
-            session = new(start, end, nowUtc, gap, candidates.Length, knownIds.Order().ToArray(), []);
+            // The start time becomes the watermark. A session that catches up a past day may only move it to the end of
+            // that day; storing it here keeps that true for an older app version that resumes the session.
+            session = new(start, end, end < DateOnly.FromDateTime(nowUtc.UtcDateTime) ? DayAfter(end) : nowUtc, gap, candidates.Length, knownIds.Order().ToArray(), []);
             await SaveHistorySessionAsync(sessionKey, session, cancellationToken);
         }
         if (session.ContinueAtUtc > nowUtc) throw new ProviderWorkContinuationException(session.ContinueAtUtc.Value);
@@ -370,12 +372,8 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             await SaveHistorySessionAsync(sessionKey, session with { Histories = new(histories), ContinueAtUtc = continueAt }, cancellationToken);
             throw new ProviderWorkContinuationException(continueAt);
         }
-        var caughtUpUtc = new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var moreDays = caughtUpUtc <= session.StartedUtc;
-        // Date the finished session like the watermark, so that it is never reused, also not by an older app version.
-        if (moreDays) await SaveHistorySessionAsync(sessionKey, session with { StartedUtc = caughtUpUtc, Histories = new(histories) }, cancellationToken);
         await _stateStore.SaveAsync(new ProviderCacheState("tmdb", ProviderCacheScope.Global, globalKey,
-            moreDays ? caughtUpUtc : session.StartedUtc, null, watermark, session.ChangedCount,
+            session.StartedUtc, null, watermark, session.ChangedCount,
             JsonSerializer.Serialize(new { start, end, coverageGap = gap, known = session.KnownIds.Length, invalidated })), cancellationToken);
         if (gap)
             _logger.LogWarning("TMDb {MediaType} change coverage from {Start} to {End} is incomplete; bounded metadata refresh remains required.", mediaType, start, end);
@@ -386,7 +384,7 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             Provider = "tmdb", Outcome = "success", Reason = gap ? "coverage_gap" : "targeted_changes",
             Count = invalidated, Total = session.ChangedCount, DurationMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds
         });
-        if (moreDays) throw new ProviderWorkContinuationException(ContinuationDeadline());
+        if (session.StartedUtc == DayAfter(end)) throw new ProviderWorkContinuationException(ContinuationDeadline());
     }
 
     private async Task<(IReadOnlyList<TmdbChangedItem> Changes, DateOnly CoveredEnd)> ReadTmdbChangesAsync(
@@ -410,6 +408,8 @@ public sealed class ProviderDeltaSyncService : BackgroundService
     private Task SaveHistorySessionAsync(string key, TmdbHistorySession session, CancellationToken cancellationToken)
         => _stateStore.SaveAsync(new ProviderCacheState("tmdb", ProviderCacheScope.Global, key,
             session.StartedUtc, null, null, session.Histories.Count, JsonSerializer.Serialize(session)), cancellationToken);
+
+    private static DateTimeOffset DayAfter(DateOnly day) => new(day.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     private DateTimeOffset ContinuationDeadline() => _timeProvider.GetUtcNow().AddSeconds(
         Math.Clamp(_options.CurrentValue.ContinuationDelaySeconds, 15, 3_600));

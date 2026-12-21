@@ -116,7 +116,9 @@ public sealed class SelectiveProviderDeltaTests
             ? $$"""{"page":1,"total_pages":1,"results":[{"id":{{++id}}}]}"""
             : request.RequestUri.AbsolutePath == "/3/tv/changes" ? """{"page":1,"total_pages":1,"results":[]}""" : """{"changes":[]}"""));
         var clock = new Clock();
-        var service = Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), new StateStore(), new ItemStore { Known = [1, 2] }, clock: clock);
+        var state = new StateStore(); // Read today before, so both cycles request the same window and cache key.
+        await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddHours(-2), null, "old", 0, null), TestContext.Current.CancellationToken);
+        var service = Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state, new ItemStore { Known = [1, 2] }, clock: clock);
         await service.RunOnceAsync(TestContext.Current.CancellationToken);
         clock.UtcNow = Now.AddHours(1);
         await service.RunOnceAsync(TestContext.Current.CancellationToken);
@@ -174,7 +176,7 @@ public sealed class SelectiveProviderDeltaTests
         Assert.Equal(DateTimeOffset.Parse("2026-05-16T00:00:00Z"), partial.LastCheckedUtc);
         Assert.Contains("\"coverageGap\":true", partial.MetadataJson);
         Assert.Equal(2, partial.ItemCount);
-        // The finished session is not newer than the watermark, so v1.2.25 does not reuse it after a rollback either.
+        // The session never carries a later start than the day it covers, so v1.2.25 cannot skip days after a rollback.
         var session = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-history-session", TestContext.Current.CancellationToken))!;
         Assert.Contains("\"StartedUtc\":\"2026-05-16T00:00:00", session.MetadataJson);
 
@@ -184,6 +186,30 @@ public sealed class SelectiveProviderDeltaTests
         Assert.Equal(continuation.RetryAtUtc, complete.LastCheckedUtc);
         Assert.Contains("\"coverageGap\":false", complete.MetadataJson);
         Assert.Contains("\"start\":\"2026-05-16\"", complete.MetadataJson);
+    }
+
+    [Fact]
+    public async Task UnfinishedCatchUpSessionAlreadyCarriesTheWatermarkOfItsDay()
+    {
+        var fail = true;
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/3/tv/changes" => StubHttpMessageHandler.Json("""{"page":1,"total_pages":1,"results":[]}"""),
+            "/3/movie/changes" => StubHttpMessageHandler.Json($$"""{"page":{{Page(request)}},"total_pages":{{(request.RequestUri.Query.Contains("end_date=2026-05-16") ? 3 : 1)}},"results":[{"id":42}]}"""),
+            _ => fail ? StubHttpMessageHandler.Json("{}", HttpStatusCode.ServiceUnavailable) : StubHttpMessageHandler.Json("""{"changes":[]}""")
+        });
+        var state = new StateStore();
+        await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddDays(-2), null, "old", 0, null), TestContext.Current.CancellationToken);
+        var service = Service(Tmdb(handler, maxPages: 2), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state, new ItemStore { Known = [42] });
+        await Assert.ThrowsAsync<ExternalApiException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+        var session = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-history-session", TestContext.Current.CancellationToken))!;
+        Assert.Contains("\"StartedUtc\":\"2026-05-15T00:00:00", session.MetadataJson);
+
+        fail = false; // The saved session is resumed and 15 May, the next unread day, is not skipped.
+        await Assert.ThrowsAsync<ProviderWorkContinuationException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(DateTimeOffset.Parse("2026-05-15T00:00:00Z"),
+            (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-changes", TestContext.Current.CancellationToken))!.LastCheckedUtc);
+        Assert.Single(handler.Requests, request => request.Uri.Query.Contains("end_date=2026-05-14") && request.Uri.AbsolutePath == "/3/movie/changes");
     }
 
     private static int Page(HttpRequestMessage request)
