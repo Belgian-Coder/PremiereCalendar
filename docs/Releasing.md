@@ -355,6 +355,7 @@ pwsh -File "$rel\nas-docs\Apply-NasDocs.ps1" -ManifestPath "$stage\candidate\man
 The renderer only reads the five canonical documents and writes a managed block (`premierecalendar-<version>-managed`) into staged copies, preserving older blocks, the BOM and the line endings; the apply script verifies every staged and preimage hash, holds the files exclusively, writes in place (keeping ACLs), saves the preimages and never deletes anything.
 
 3. Remove the local validation resources when you no longer need them: `docker ps -a`, `docker network ls` and `docker volume ls` in the Ubuntu-24.04 distribution list everything named `<prefix>_*` (the restore database and its network are the usual leftovers).
+4. After the release is verified, keep only two PremiereCalendar images on the NAS engine: the installed one and the previous one (needed for rollback). Delete older versions without asking: check that no container uses them, then remove each by exact image id through the Portainer wrapper with `force=false`.
 
 ## Roll back
 
