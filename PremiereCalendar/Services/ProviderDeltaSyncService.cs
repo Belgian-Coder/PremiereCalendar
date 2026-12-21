@@ -301,6 +301,9 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         start = session.Start;
         end = session.End;
         gap = session.CoverageGap;
+        // TMDb leaves the end day itself out of an item's change history. Normally the first window of the next day covers
+        // it, but a caught-up day is not read again, so ask for its history up to the day after.
+        var historyEnd = session.StartedUtc == DayAfter(end) ? end.AddDays(1) : end;
         var watermark = end.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var histories = new System.Collections.Concurrent.ConcurrentDictionary<int, DateTimeOffset?>(session.Histories);
         var pending = session.KnownIds.Where(id => !histories.ContainsKey(id)).ToArray();
@@ -323,7 +326,7 @@ public sealed class ProviderDeltaSyncService : BackgroundService
                         MaxDegreeOfParallelism = Math.Clamp(_options.CurrentValue.ChangeHistoryConcurrency, 1, 8)
                     }, async (id, token) =>
                     {
-                        histories[id] = await _tmdbClient.GetLastMetadataChangeUtcAsync(mediaType, id, start, end, token);
+                        histories[id] = await _tmdbClient.GetLastMetadataChangeUtcAsync(mediaType, id, start, historyEnd, token);
                     });
                 }
                 finally

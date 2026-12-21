@@ -145,7 +145,10 @@ public sealed class SelectiveProviderDeltaTests
         var handler = new StubHttpMessageHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/3/tv/changes") return StubHttpMessageHandler.Json("""{"page":1,"total_pages":1,"results":[]}""");
-            if (request.RequestUri.AbsolutePath != "/3/movie/changes") return StubHttpMessageHandler.Json("""{"changes":[]}""");
+            // Like TMDb, the history leaves out the end day: the edit of 15 May needs an end date of 16 May.
+            if (request.RequestUri.AbsolutePath != "/3/movie/changes") return StubHttpMessageHandler.Json(
+                request.RequestUri.Query.Contains("start_date=2026-05-15&end_date=2026-05-16")
+                    ? """{"changes":[{"key":"overview","items":[{"time":"2026-05-15 09:00:00 UTC"}]}]}""" : """{"changes":[]}""");
             var page = Page(request);
             var total = request.RequestUri.Query.Contains("start_date=2026-05-15") ? 3 : 1;
             return StubHttpMessageHandler.Json($$"""{"page":{{page}},"total_pages":{{total}},"results":[{"id":{{page}}}]}""");
@@ -161,6 +164,9 @@ public sealed class SelectiveProviderDeltaTests
         Assert.Equal(DateTimeOffset.Parse("2026-05-16T00:00:00Z"), partial.LastCheckedUtc);
         Assert.Contains("\"coverageGap\":true", partial.MetadataJson);
         Assert.Equal(2, partial.ItemCount);
+        foreach (var id in new[] { 1, 2 })
+            Assert.Equal(DateTimeOffset.Parse("2026-05-15T09:00:00Z"),
+                (await state.GetAsync("tmdb", ProviderCacheScope.Item, $"movie:{id}", TestContext.Current.CancellationToken))!.LastChangedUtc);
         // The session never carries a later start than the day it covers, so v1.2.25 cannot skip days after a rollback.
         var session = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-history-session", TestContext.Current.CancellationToken))!;
         Assert.Contains("\"StartedUtc\":\"2026-05-16T00:00:00", session.MetadataJson);
