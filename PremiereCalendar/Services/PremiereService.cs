@@ -1938,7 +1938,8 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             return false;
         }
 
-        if (unverified.MediaType == PremiereMediaType.Series)
+        // Two show-level premieres with the same ID are one show, also when a streaming source lists a later date.
+        if (unverified.Type == PremiereItemType.SeriesEpisode || verified.Type == PremiereItemType.SeriesEpisode)
         {
             if (unverified.PremiereDate != verified.PremiereDate)
             {

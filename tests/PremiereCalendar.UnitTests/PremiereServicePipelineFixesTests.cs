@@ -368,6 +368,41 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task UnverifiedSeriesPremiereWithSameImdbIdStillCollapsesAcrossDates()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var tmdb = new FakeTmdbClient
+        {
+            TvItems = [new TmdbTvDiscoverItem { Id = 903, Name = "Same Show", FirstAirDate = "2026-11-02", OriginalLanguage = "en" }]
+        };
+        tmdb.TvDetailsById[903] = new TmdbDetailsWithExtras
+        {
+            Id = 903,
+            Name = "Same Show",
+            OriginalLanguage = "en",
+            FirstAirDate = "2026-11-02",
+            EpisodeRunTime = [45],
+            ExternalIds = new TmdbExternalIds { ImdbId = "tt0000903" }
+        };
+        tmdb.SeasonOneEpisodeOneDatesById[903] = date;
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates =
+            [
+                new ExternalPremiereCandidate(
+                    PremiereMediaType.Series, date.AddDays(2), "Same Show", null, "tt0000903", null, "Fixture feed")
+            ]
+        };
+        var service = CreateService(tmdb, discoveryProviders: [feed]);
+
+        var items = await service.GetPremieresAsync(date, date.AddDays(6), CancellationToken.None, filters: new CalendarFilters { ShowMovies = false });
+
+        var item = Assert.Single(items);
+        Assert.Equal(PremiereVerificationState.Verified, item.VerificationState);
+        Assert.Contains("Fixture feed", item.SourceNames);
+    }
+
+    [Fact]
     public async Task UnverifiedMovieWithSameImdbIdStillCollapsesAcrossDates()
     {
         var date = new DateOnly(2026, 11, 3);
