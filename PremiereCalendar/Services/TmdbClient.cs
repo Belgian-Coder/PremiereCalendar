@@ -529,10 +529,11 @@ public sealed class TmdbClient : ITmdbClient
         }
 
         // The list for today grows while it is read, and TMDb can serve pages from snapshots of different ages. A
-        // different total is therefore normal: read up to the highest total any page reports. The next cycles read
-        // the same day again, so an item that moved between pages is still picked up.
+        // different total is therefore normal: read up to the highest total any page reports. An item can move between
+        // pages of two snapshots and be missed, so the caller is told that the list may be incomplete.
         var totalPages = 1;
         var fetchedPages = 0;
+        var totals = new HashSet<int>();
         while (fetchedPages < Math.Min(totalPages, maximumPages))
         {
             var target = Math.Min(totalPages, maximumPages);
@@ -541,14 +542,14 @@ public sealed class TmdbClient : ITmdbClient
             foreach (var page in pages)
             {
                 results.AddRange(page.Results);
+                totals.Add(page.TotalPages);
                 totalPages = Math.Max(totalPages, page.TotalPages);
             }
 
             if (totalPages > maximumPages && start < end) throw new TmdbChangeFeedOverflowException(totalPages, maximumPages);
         }
 
-        if (totalPages > maximumPages) throw new TmdbChangeFeedOverflowException(totalPages, maximumPages, results);
-        return results;
+        return totals.Count > 1 || totalPages > maximumPages ? new TmdbIncompleteChangeList(results) : results;
     }
 
     private async Task<IReadOnlyList<T>> GetPagedAsync<T>(

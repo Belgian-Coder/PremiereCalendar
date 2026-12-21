@@ -71,9 +71,8 @@ public sealed class SelectiveProviderDeltaTests
     public async Task OverCapChangeFeedFailsInsteadOfAcceptingPartialCoverage()
     {
         var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json("""{"page":1,"total_pages":2,"results":[{"id":42}]}"""));
-        var overflow = await Assert.ThrowsAsync<TmdbChangeFeedOverflowException>(() => Tmdb(handler, maxPages: 1)
+        await Assert.ThrowsAsync<TmdbChangeFeedOverflowException>(() => Tmdb(handler, maxPages: 1)
             .GetChangedMovieIdsAsync(new(2026, 5, 15), new(2026, 5, 16), TestContext.Current.CancellationToken));
-        Assert.Null(overflow.PartialItems);
         Assert.Single(handler.Requests);
     }
 
@@ -90,6 +89,54 @@ public sealed class SelectiveProviderDeltaTests
         var changes = await Tmdb(handler).GetChangedMovieIdsAsync(new(2026, 5, 16), new(2026, 5, 16), TestContext.Current.CancellationToken);
         Assert.Equal(expected, changes.Select(change => change.Id));
         Assert.Equal(expected.Length, handler.Requests.Count);
+        Assert.IsType<TmdbIncompleteChangeList>(changes);
+    }
+
+    [Theory]
+    [InlineData(-1, true)] // Yesterday is read for the last time, so a possibly missed title is recorded.
+    [InlineData(0, false)] // Today is read again by the next cycle.
+    public async Task UnevenTotalsRecordAGapOnlyForDaysThatAreNotReadAgain(int priorDays, bool gap)
+    {
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath == "/3/movie/changes"
+            ? StubHttpMessageHandler.Json($$"""{"page":{{Page(request)}},"total_pages":{{(Page(request) == 1 ? 3 : 2)}},"results":[]}""")
+            : StubHttpMessageHandler.Json("""{"page":1,"total_pages":1,"results":[]}"""));
+        var state = new StateStore();
+        await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddDays(priorDays).AddHours(-2), null, "old", 0, null), TestContext.Current.CancellationToken);
+        await Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state, new()).RunOnceAsync(TestContext.Current.CancellationToken);
+        var saved = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-changes", TestContext.Current.CancellationToken))!;
+        Assert.Equal(Now, saved.LastCheckedUtc);
+        Assert.Contains($"\"coverageGap\":{(gap ? "true" : "false")}", saved.MetadataJson);
+    }
+
+    [Fact]
+    public async Task EveryCycleReadsAFreshChangeList()
+    {
+        var id = 0;
+        var handler = new StubHttpMessageHandler(request => StubHttpMessageHandler.Json(request.RequestUri!.AbsolutePath == "/3/movie/changes"
+            ? $$"""{"page":1,"total_pages":1,"results":[{"id":{{++id}}}]}"""
+            : request.RequestUri.AbsolutePath == "/3/tv/changes" ? """{"page":1,"total_pages":1,"results":[]}""" : """{"changes":[]}"""));
+        var clock = new Clock();
+        var service = Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), new StateStore(), new ItemStore { Known = [1, 2] }, clock: clock);
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+        clock.UtcNow = Now.AddHours(1);
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Single(handler.Requests, request => request.Uri.AbsolutePath == "/3/movie/2/changes");
+    }
+
+    [Fact]
+    public async Task ProviderRetryTimeStaysAvailableToTheScheduler()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = StubHttpMessageHandler.Json("{}", HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = new(TimeSpan.FromMinutes(2));
+            return response;
+        });
+        var exception = await Assert.ThrowsAsync<ExternalApiException>(() => Service(Tmdb(handler),
+            Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), new StateStore(), new()).RunOnceAsync(TestContext.Current.CancellationToken));
+        var causes = Assert.IsType<AggregateException>(exception.InnerException).InnerExceptions;
+        Assert.Contains(causes, cause => cause.InnerException is ProviderRetryAfterException { RetryAtUtc: var retryAt }
+            && retryAt > DateTimeOffset.UtcNow.AddMinutes(1));
     }
 
     [Fact]
@@ -102,8 +149,10 @@ public sealed class SelectiveProviderDeltaTests
         Assert.Contains("invalid page 2", exception.Message);
     }
 
-    [Fact]
-    public async Task OversizedWindowCatchesUpDayByDayAndRecordsTheIncompleteDay()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(0)] // Ten minutes past midnight: the continuation must read today, not wait for the hourly interval.
+    public async Task OversizedWindowCatchesUpDayByDayAndRecordsTheIncompleteDay(int hour)
     {
         // 15 May alone has more pages than can be read, so the two-day window has too; 16 May fits.
         var handler = new StubHttpMessageHandler(request =>
@@ -116,7 +165,7 @@ public sealed class SelectiveProviderDeltaTests
         });
         var state = new StateStore();
         await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddDays(-1), null, "old", 0, null), TestContext.Current.CancellationToken);
-        var clock = new Clock();
+        var clock = new Clock { UtcNow = new DateTimeOffset(2026, 5, 16, hour, 10, 0, TimeSpan.Zero) };
         var service = Service(Tmdb(handler, maxPages: 2), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state,
             new ItemStore { Known = [1, 2] }, clock: clock);
 
@@ -125,6 +174,9 @@ public sealed class SelectiveProviderDeltaTests
         Assert.Equal(DateTimeOffset.Parse("2026-05-16T00:00:00Z"), partial.LastCheckedUtc);
         Assert.Contains("\"coverageGap\":true", partial.MetadataJson);
         Assert.Equal(2, partial.ItemCount);
+        // The finished session is not newer than the watermark, so v1.2.25 does not reuse it after a rollback either.
+        var session = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-history-session", TestContext.Current.CancellationToken))!;
+        Assert.Contains("\"StartedUtc\":\"2026-05-16T00:00:00", session.MetadataJson);
 
         clock.UtcNow = continuation.RetryAtUtc;
         await service.RunOnceAsync(TestContext.Current.CancellationToken);

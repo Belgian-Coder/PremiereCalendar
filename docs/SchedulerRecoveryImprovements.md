@@ -68,8 +68,9 @@ and invalidations finish. No database migration is required.
 TMDb change lists are read up to the highest page total that any page reports,
 because pages can come from snapshots of different ages. A window with more pages
 than can be read (500) is caught up one day per cycle. If a single day is too large,
-its readable pages are used, the feed state records `coverageGap: true`, and the
-missed titles are refreshed when their cached metadata expires.
+its readable pages are used. If the last read of a past day was too large or had
+uneven totals, the feed state records `coverageGap: true`; titles missed that way
+are refreshed when their cached metadata expires.
 
 | `ProviderDeltaSync` option | Default |
 | --- | --- |

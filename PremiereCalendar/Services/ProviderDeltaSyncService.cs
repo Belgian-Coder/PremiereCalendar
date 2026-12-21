@@ -121,7 +121,9 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         var failed = result.Failures.Where(failure => failure.ContinueAtUtc is null).ToArray();
         if (failed.Length > 0)
             throw new ExternalApiException("One or more provider change feeds could not be synchronized: "
-                + string.Join("; ", failed.Select(failure => failure.Reason)));
+                + string.Join("; ", failed.Select(failure => failure.Reason)),
+                // Keep the causes: the scheduler waits for a retry time that a provider asked for.
+                new AggregateException(failed.Select(failure => failure.Cause).OfType<Exception>()));
         if (result.Failures.Where(failure => failure.ContinueAtUtc is not null).MinBy(failure => failure.ContinueAtUtc)
             ?.ContinueAtUtc is { } continueAt)
             throw new ProviderWorkContinuationException(continueAt);
@@ -243,12 +245,12 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "TMDb {MediaType} change tracking exceeded its cycle budget or timed out.", mediaType);
-                failures.Add(new("TMDb", "TMDb change tracking timed out or was canceled by an external dependency."));
+                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking timed out or was canceled by an external dependency.", Cause: ex));
             }
             catch (Exception ex) when (IsExpectedBackgroundFailure(ex))
             {
                 _logger.LogWarning(ex, "TMDb {MediaType} change tracking sync failed.", mediaType);
-                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking failed: {SafeFailureMessage(ex)}"));
+                failures.Add(new("TMDb", $"TMDb {mediaType} change tracking failed: {SafeFailureMessage(ex)}", Cause: ex));
             }
         }
         return failures;
@@ -270,7 +272,8 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         var keyPrefix = mediaType == PremiereMediaType.Movie ? "movie" : "tv";
         var globalKey = $"{keyPrefix}-changes";
         var prior = await _stateStore.GetAsync("tmdb", ProviderCacheScope.Global, globalKey, cancellationToken);
-        if (prior is not null && nowUtc >= prior.LastCheckedUtc
+        // The interval applies only once today was read: after catching up an earlier day the next cycle continues at once.
+        if (prior is not null && nowUtc >= prior.LastCheckedUtc && prior.LastCheckedUtc.TimeOfDay != TimeSpan.Zero
             && nowUtc - prior.LastCheckedUtc < TimeSpan.FromMinutes(Math.Clamp(_options.CurrentValue.TmdbIntervalMinutes, 1, 1_440))) return;
         var maximumDays = Math.Clamp(_options.CurrentValue.TmdbLookbackDays, 1, 14);
         var minimum = end.AddDays(-(maximumDays - 1));
@@ -283,14 +286,11 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         var sessionKey = $"{keyPrefix}-history-session";
         var savedSession = await _stateStore.GetAsync("tmdb", ProviderCacheScope.Global, sessionKey, cancellationToken);
         var session = ReadHistorySession(savedSession?.MetadataJson, minimum, end, nowUtc);
-        // A finished session is covered by the watermark; one that caught up a single day has an earlier watermark
-        // than its start time, but that watermark is past the day it covered.
-        if (session is null || prior is not null && (session.StartedUtc <= prior.LastCheckedUtc
-            || session.End < DateOnly.FromDateTime(prior.LastCheckedUtc.UtcDateTime)))
+        if (session is null || prior is not null && session.StartedUtc <= prior.LastCheckedUtc)
         {
-            var (changes, coveredEnd, partial) = await ReadTmdbChangesAsync(mediaType, start, end, cancellationToken);
-            end = coveredEnd;
-            gap |= partial;
+            (var changes, end) = await ReadTmdbChangesAsync(mediaType, start, end, cancellationToken);
+            // Today is read again by the next cycles, up to and including the first one tomorrow. Earlier days are not.
+            gap |= changes is TmdbIncompleteChangeList && start < DateOnly.FromDateTime(nowUtc.UtcDateTime);
             var candidates = changes.Where(change => change.Id > 0).Select(change => change.Id).Distinct().ToArray();
             var knownIds = _itemEnrichmentStore is null ? new HashSet<int>()
                 : await _itemEnrichmentStore.FindKnownTmdbIdsAsync(mediaType, candidates, cancellationToken);
@@ -372,6 +372,8 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         }
         var caughtUpUtc = new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var moreDays = caughtUpUtc <= session.StartedUtc;
+        // Date the finished session like the watermark, so that it is never reused, also not by an older app version.
+        if (moreDays) await SaveHistorySessionAsync(sessionKey, session with { StartedUtc = caughtUpUtc, Histories = new(histories) }, cancellationToken);
         await _stateStore.SaveAsync(new ProviderCacheState("tmdb", ProviderCacheScope.Global, globalKey,
             moreDays ? caughtUpUtc : session.StartedUtc, null, watermark, session.ChangedCount,
             JsonSerializer.Serialize(new { start, end, coverageGap = gap, known = session.KnownIds.Length, invalidated })), cancellationToken);
@@ -387,26 +389,21 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         if (moreDays) throw new ProviderWorkContinuationException(ContinuationDeadline());
     }
 
-    private async Task<(IReadOnlyList<TmdbChangedItem> Changes, DateOnly CoveredEnd, bool Partial)> ReadTmdbChangesAsync(
+    private async Task<(IReadOnlyList<TmdbChangedItem> Changes, DateOnly CoveredEnd)> ReadTmdbChangesAsync(
         PremiereMediaType mediaType, DateOnly start, DateOnly end, CancellationToken cancellationToken)
     {
         try
         {
+            // Always a fresh list: a cached one would miss later changes while the watermark still moves past them.
             var changes = mediaType == PremiereMediaType.Movie
-                ? await _tmdbClient.GetChangedMovieIdsAsync(start, end, cancellationToken)
-                : await _tmdbClient.GetChangedTvIdsAsync(start, end, cancellationToken);
-            return (changes, end, false);
+                ? await _tmdbClient.GetChangedMovieIdsAsync(start, end, cancellationToken, forceRefresh: true)
+                : await _tmdbClient.GetChangedTvIdsAsync(start, end, cancellationToken, forceRefresh: true);
+            return (changes, end);
         }
         catch (TmdbChangeFeedOverflowException) when (start < end)
         {
             // Catch up one day per cycle instead of retrying a window that only grows.
             return await ReadTmdbChangesAsync(mediaType, start, start, cancellationToken);
-        }
-        catch (TmdbChangeFeedOverflowException overflow) when (overflow.PartialItems is { } readable)
-        {
-            _logger.LogWarning("TMDb {MediaType} changes for {Day} do not fit in the readable pages; using the first {Count} changes. {Reason}",
-                mediaType, start, readable.Count, overflow.Message);
-            return (readable, end, true);
         }
     }
 
@@ -507,12 +504,12 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "TVmaze update tracking sync timed out or was canceled by an external dependency.");
-            return new ProviderDeltaFailure("TVmaze", "TVmaze update tracking timed out or was canceled by an external dependency.");
+            return new ProviderDeltaFailure("TVmaze", "TVmaze update tracking timed out or was canceled by an external dependency.", Cause: ex);
         }
         catch (Exception ex) when (IsExpectedBackgroundFailure(ex))
         {
             _logger.LogWarning(ex, "TVmaze update tracking sync failed.");
-            return new ProviderDeltaFailure("TVmaze", $"TVmaze update tracking failed: {SafeFailureMessage(ex)}");
+            return new ProviderDeltaFailure("TVmaze", $"TVmaze update tracking failed: {SafeFailureMessage(ex)}", Cause: ex);
         }
     }
 
@@ -525,5 +522,5 @@ public sealed class ProviderDeltaSyncService : BackgroundService
 
     private sealed record ProviderDeltaSyncResult(IReadOnlyList<ProviderDeltaFailure> Failures);
 
-    private sealed record ProviderDeltaFailure(string Provider, string Reason, DateTimeOffset? ContinueAtUtc = null);
+    private sealed record ProviderDeltaFailure(string Provider, string Reason, DateTimeOffset? ContinueAtUtc = null, Exception? Cause = null);
 }
