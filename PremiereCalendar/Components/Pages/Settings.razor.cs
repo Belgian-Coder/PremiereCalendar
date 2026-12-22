@@ -21,7 +21,8 @@ public partial class Settings
     private readonly List<ToastMessage> _toasts = [];
     private bool _isLoading = true;
     private bool _detailsRequested;
-    private bool _statusRequested;
+    // Null while the status loads, and false when it could not be read.
+    private bool? _statusLoaded;
     private bool _isSaving;
     // Counted: the load of a replaced form may still run when the new form starts its own.
     private int _sonarrLoads;
@@ -347,6 +348,9 @@ public partial class Settings
         }
     }
 
+    private ProviderAvailability StatusAvailability(ProviderAvailability loaded) =>
+        _statusLoaded switch { true => loaded, false => ProviderAvailability.Unknown, null => ProviderAvailability.Loading };
+
     private RenderFragment StatusBadge(string name, ProviderAvailability status) => builder =>
     {
         builder.OpenElement(0, "span");
@@ -514,15 +518,13 @@ public partial class Settings
             _systemStatus = ServiceProvider.GetService<SystemStatusService>() is { } systemStatusService
                 ? await systemStatusService.GetAsync(_disposeCancellation.Token)
                 : null;
+            _statusLoaded = true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _systemStatus = null;
+            // What was read before may no longer be true.
+            (_statusLoaded, _cacheSummary, _jobEvents, _sourceHealth, _systemStatus) = (false, null, [], null, null);
             ShowToast(ToastKind.Error, "Status failed", ex.Message);
-        }
-        finally
-        {
-            _statusRequested = true;
         }
     }
 
@@ -1359,5 +1361,6 @@ public partial class Settings
         public static ProviderAvailability NeedsSetup { get; } = new("Needs setup", "needs-setup");
         public static ProviderAvailability Disabled { get; } = new("Disabled", "disabled");
         public static ProviderAvailability Loading { get; } = new("Loading", "disabled");
+        public static ProviderAvailability Unknown { get; } = new("Unknown", "disabled");
     }
 }

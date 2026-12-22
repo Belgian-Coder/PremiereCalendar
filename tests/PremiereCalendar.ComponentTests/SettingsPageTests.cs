@@ -105,6 +105,10 @@ public sealed partial class SettingsPageTests : BunitContext
 
         component.WaitForAssertion(() => Assert.Contains("Runtime status is not loaded yet.",
             component.Find("[data-testid='runtime-status']").TextContent));
+        // "No history" and an old import time would look like good news.
+        Assert.Contains("Jobs: Unknown", component.Markup, StringComparison.Ordinal);
+        Assert.Contains("Background jobs are not loaded yet.", component.Markup, StringComparison.Ordinal);
+        Assert.Contains("Source health is not loaded yet.", component.Markup, StringComparison.Ordinal);
     }
 
     // The form comes first; the status and the options of Sonarr and Radarr follow.
