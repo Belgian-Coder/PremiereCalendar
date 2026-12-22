@@ -19,10 +19,10 @@ pwsh -NoProfile -File D:\Projects\PremiereCalendar\eng\Test-Quick.ps1 -Project I
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Unit', 'Component', 'Integration')][string] $Project,
-    # Class names without the namespace.
-    [ValidatePattern('^[A-Za-z0-9_]+$')][string[]] $Class = @(),
-    # Parts of test names.
-    [ValidatePattern('^[A-Za-z0-9_]+$')][string[]] $Method = @(),
+    # Class names without the namespace, separated by commas.
+    [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string[]] $Class = @(),
+    # Parts of test names, separated by commas.
+    [ValidatePattern('^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$')][string[]] $Method = @(),
     # Compile first, outside a queue, and run later with -NoBuild.
     [switch] $BuildOnly,
     [switch] $NoBuild,
@@ -34,6 +34,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Wsl.Transport.ps1')
+# "pwsh -File" passes a,b as one text.
+$Class = @($Class | ForEach-Object { $_ -split ',' })
+$Method = @($Method | ForEach-Object { $_ -split ',' })
 if (-not $Class -and -not $Method) { throw 'Name the tests with -Class or -Method. Use eng/Test-WithPostgres.ps1 for a complete suite.' }
 $root = Split-Path -Parent $PSScriptRoot
 $name = "PremiereCalendar.${Project}Tests"
