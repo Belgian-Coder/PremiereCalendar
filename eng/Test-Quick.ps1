@@ -6,7 +6,7 @@ Runs a few Unit, Component or Integration tests in seconds while you work (Windo
 .DESCRIPTION
 Builds with the .NET SDK of this computer into artifacts/quick and runs the test program directly. Unit and Integration
 tests get a throwaway PostgreSQL container (the image pinned in compose.yaml, data in memory) in the already running WSL
-distribution. It is removed afterwards, and it stops by itself after 15 minutes when this script was killed.
+distribution. It is removed afterwards, and it stops by itself after 15 minutes (or 2 minutes after a longer -TimeoutSeconds) when this script was killed.
 
 Feedback only: it never replaces eng/Test-WithPostgres.ps1 before a release. It needs -Class or -Method and fails when
 no test matches, so a typing mistake never looks like a pass.
@@ -80,7 +80,7 @@ try {
 export POSTGRES_PASSWORD='$password'
 docker run -d --rm --pull=never --name $container --label premierecalendar.quick=1 --cpus=2 --memory=1g --tmpfs /var/lib/postgresql \
   -e POSTGRES_PASSWORD -e POSTGRES_USER=premierecalendar -e POSTGRES_DB=postgres -p 127.0.0.1::5432 --entrypoint timeout '$image' \
-  900 docker-entrypoint.sh postgres -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null || exit 1
+  $([Math]::Max(900, $TimeoutSeconds + 120)) docker-entrypoint.sh postgres -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null || exit 1
 for attempt in `$(seq 1 120); do
   if docker exec $container pg_isready -q -h 127.0.0.1 -U premierecalendar; then docker port $container 5432 | head -n 1 | sed 's/.*://'; exit 0; fi
   sleep 0.25
@@ -115,7 +115,7 @@ echo 'PostgreSQL was not ready within its limit.'; exit 1
 finally {
     if ($container) {
         try { [void] (Invoke-QuickDocker "docker rm -f $container >/dev/null 2>&1 || true" 30) }
-        catch { Write-Warning "$container could not be removed; it stops by itself within 15 minutes. $($_.Exception.Message)" }
+        catch { Write-Warning "$container could not be removed; it stops by itself. $($_.Exception.Message)" }
     }
 }
 exit $code
