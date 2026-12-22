@@ -123,7 +123,6 @@ public sealed class CurrentWeekCalendarWarmupRunner
             }
 
             var totalItemCount = 0;
-            var successfulWindows = 0;
             var failures = new List<string>();
             CalendarFilters? lastFilters = null;
             var completedAllWindows = true;
@@ -139,8 +138,16 @@ public sealed class CurrentWeekCalendarWarmupRunner
 
                 var filters = RehydrateFilters(profile.Filters, profile.PageMode, window.Start, window.PriorityDate);
                 lastFilters = filters;
-                if (await IsWarmupWindowFreshAsync(window, filters, nowUtc, runToken))
+                var state = await GetWindowStateAsync(window, filters, nowUtc, minimumRefreshAge, runToken);
+                if (state == WarmupWindowState.Fresh)
                 {
+                    continue;
+                }
+
+                if (state == WarmupWindowState.RecentlyIncomplete)
+                {
+                    // A source that keeps failing must not use up every wake; the later windows get their turn first.
+                    completedAllWindows = false;
                     continue;
                 }
 
@@ -159,9 +166,18 @@ public sealed class CurrentWeekCalendarWarmupRunner
                 using var windowCancellation = CancellationTokenSource.CreateLinkedTokenSource(runToken, windowTimeout.Token);
                 try
                 {
-                    var items = await LoadWindowAsync(window, filters, windowCancellation.Token, resumeState);
+                    var (items, incomplete) = await LoadWindowAsync(window, filters, windowCancellation.Token, resumeState);
                     totalItemCount += items.Count;
-                    successfulWindows++;
+                    if (incomplete is not null)
+                    {
+                        _logger.LogInformation(
+                            "Calendar warmup is incomplete for profile {ProfileKey} and window {StartDate} through {EndDate}: {Reason}.",
+                            profile.ProfileKey,
+                            window.Start,
+                            window.End,
+                            incomplete);
+                        failures.Add($"{window.Start:yyyy-MM-dd}-{window.End:yyyy-MM-dd}: {incomplete}");
+                    }
                 }
                 catch (OperationCanceledException) when (runToken.IsCancellationRequested)
                 {
@@ -221,7 +237,7 @@ public sealed class CurrentWeekCalendarWarmupRunner
         return new CalendarWarmupRunResult(Skipped: false, warmedProfiles, failedProfiles);
     }
 
-    private async Task<IReadOnlyList<PremiereItem>> LoadWindowAsync(
+    private async Task<(IReadOnlyList<PremiereItem> Items, string? Incomplete)> LoadWindowAsync(
         CalendarWarmupWindow window,
         CalendarFilters filters,
         CancellationToken cancellationToken,
@@ -229,15 +245,15 @@ public sealed class CurrentWeekCalendarWarmupRunner
     {
         if (_loadPipeline is null)
         {
-            return await _premiereService.GetPremieresAsync(
+            return (await _premiereService.GetPremieresAsync(
                 window.Start,
                 window.End,
                 cancellationToken,
                 forceRefresh: !_options.StaleOnlyRemoteRefresh,
-                filters: filters);
+                filters: filters), null);
         }
 
-        IReadOnlyList<PremiereItem> items = [];
+        PremiereLoadProgress? final = null;
         // Warmup windows have independent cache keys. Preserve only the scheduler's
         // cache publication guard; source checkpoints from one window cannot resume another.
         var windowResumeState = resumeState is null
@@ -256,20 +272,28 @@ public sealed class CurrentWeekCalendarWarmupRunner
                            windowResumeState,
                            cancellationToken).WithCancellation(cancellationToken))
         {
-            items = progress.Items;
+            if (progress.IsFinal) final = progress;
         }
-        return items;
+
+        if (final is null) return ([], "the load ended without a final result");
+        if (!final.HasSourceErrors) return (final.Items, null);
+        return (final.Items, final.FailedSourceNames.Count > 0
+            ? $"not every source answered ({string.Join(", ", final.FailedSourceNames)})"
+            : "not every source answered");
     }
 
-    private async Task<bool> IsWarmupWindowFreshAsync(
+    private enum WarmupWindowState { Fresh, RecentlyIncomplete, Due }
+
+    private async Task<WarmupWindowState> GetWindowStateAsync(
         CalendarWarmupWindow window,
         CalendarFilters filters,
         DateTimeOffset nowUtc,
+        TimeSpan minimumRefreshAge,
         CancellationToken cancellationToken)
     {
         if (_cacheMaintenance is null)
         {
-            return false;
+            return WarmupWindowState.Due;
         }
 
         var criteria = PremiereDiscoveryCriteria.FromFilters(filters);
@@ -281,6 +305,7 @@ public sealed class CurrentWeekCalendarWarmupRunner
             }
             : [criteria.CacheKey()];
 
+        var state = WarmupWindowState.Fresh;
         foreach (var cacheKey in cacheKeys)
         {
             var metadata = await _cacheMaintenance.GetWeekMetadataAsync(
@@ -288,15 +313,19 @@ public sealed class CurrentWeekCalendarWarmupRunner
                 window.End,
                 cacheKey,
                 cancellationToken);
-            if (metadata is null
-                || metadata.Completeness != CalendarCacheCompleteness.Complete
-                || nowUtc - metadata.CachedAtUtc > TimeSpan.FromHours(Math.Max(1, _cacheOptions.WeekCacheHours)))
+            if (metadata is null || nowUtc - metadata.CachedAtUtc > TimeSpan.FromHours(Math.Max(1, _cacheOptions.WeekCacheHours)))
             {
-                return false;
+                return WarmupWindowState.Due;
+            }
+
+            if (metadata.Completeness != CalendarCacheCompleteness.Complete)
+            {
+                if (nowUtc - metadata.CachedAtUtc >= minimumRefreshAge) return WarmupWindowState.Due;
+                state = WarmupWindowState.RecentlyIncomplete;
             }
         }
 
-        return true;
+        return state;
     }
 
     public static IReadOnlyList<CalendarWarmupWindow> BuildWarmupWindows(DateOnly today)

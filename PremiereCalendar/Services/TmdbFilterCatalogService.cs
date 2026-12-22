@@ -35,46 +35,49 @@ public sealed class TmdbFilterCatalogService : IFilterCatalogService
             return cached;
         }
 
-        try
+        // A list that cannot be loaded falls back on its own, so the other lists keep their real values.
+        var previous = _cache.Get<FilterCatalog>(cacheKey) ?? FallbackCatalog;
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        var movieGenres = LoadAsync(async () => GenreOptions(await _tmdbClient.GetGenresAsync(PremiereMediaType.Movie, cancellationToken, forceRefresh)), previous.MovieGenres);
+        var seriesGenres = LoadAsync(async () => GenreOptions(await _tmdbClient.GetGenresAsync(PremiereMediaType.Series, cancellationToken, forceRefresh)), previous.SeriesGenres);
+        var languages = LoadAsync(async () => LanguageOptions(await _tmdbClient.GetLanguagesAsync(cancellationToken, forceRefresh)), previous.Languages);
+        var countries = LoadAsync(async () => CountryOptions(await _tmdbClient.GetCountriesAsync(cancellationToken, forceRefresh)), previous.Countries);
+        var movieCertifications = LoadAsync(async () => CertificationOptions(await _tmdbClient.GetCertificationsAsync(PremiereMediaType.Movie, cancellationToken, forceRefresh)), previous.MovieCertifications);
+        var seriesCertifications = LoadAsync(async () => CertificationOptions(await _tmdbClient.GetCertificationsAsync(PremiereMediaType.Series, cancellationToken, forceRefresh)), previous.SeriesCertifications);
+        var movieProviders = LoadAsync(() => GetProviderOptionsAsync(PremiereMediaType.Movie, cancellationToken, forceRefresh), previous.MovieProviders);
+        var seriesProviders = LoadAsync(() => GetProviderOptionsAsync(PremiereMediaType.Series, cancellationToken, forceRefresh), previous.SeriesProviders);
+        await Task.WhenAll(movieGenres, seriesGenres, languages, countries, movieCertifications, seriesCertifications, movieProviders, seriesProviders);
+
+        var catalog = new FilterCatalog
         {
-            var movieGenresTask = _tmdbClient.GetGenresAsync(PremiereMediaType.Movie, cancellationToken, forceRefresh);
-            var seriesGenresTask = _tmdbClient.GetGenresAsync(PremiereMediaType.Series, cancellationToken, forceRefresh);
-            var languagesTask = _tmdbClient.GetLanguagesAsync(cancellationToken, forceRefresh);
-            var countriesTask = _tmdbClient.GetCountriesAsync(cancellationToken, forceRefresh);
-            var movieCertificationsTask = _tmdbClient.GetCertificationsAsync(PremiereMediaType.Movie, cancellationToken, forceRefresh);
-            var seriesCertificationsTask = _tmdbClient.GetCertificationsAsync(PremiereMediaType.Series, cancellationToken, forceRefresh);
-            var movieProvidersTask = GetProviderOptionsAsync(PremiereMediaType.Movie, cancellationToken, forceRefresh);
-            var seriesProvidersTask = GetProviderOptionsAsync(PremiereMediaType.Series, cancellationToken, forceRefresh);
+            MovieGenres = await movieGenres,
+            SeriesGenres = await seriesGenres,
+            Languages = await languages,
+            Countries = await countries,
+            MovieProviders = await movieProviders,
+            SeriesProviders = await seriesProviders,
+            MovieCertifications = await movieCertifications,
+            SeriesCertifications = await seriesCertifications
+        };
 
-            await Task.WhenAll(
-                movieGenresTask,
-                seriesGenresTask,
-                languagesTask,
-                countriesTask,
-                movieCertificationsTask,
-                seriesCertificationsTask,
-                movieProvidersTask,
-                seriesProvidersTask);
-
-            var catalog = new FilterCatalog
-            {
-                MovieGenres = GenreOptions(await movieGenresTask),
-                SeriesGenres = GenreOptions(await seriesGenresTask),
-                Languages = LanguageOptions(await languagesTask),
-                Countries = CountryOptions(await countriesTask),
-                MovieProviders = await movieProvidersTask,
-                SeriesProviders = await seriesProvidersTask,
-                MovieCertifications = CertificationOptions(await movieCertificationsTask),
-                SeriesCertifications = CertificationOptions(await seriesCertificationsTask)
-            };
-
+        // An incomplete catalog is not kept, so the next request tries the missing lists again.
+        if (failures.TryPeek(out var failure))
+            _logger.LogWarning(failure, "Could not load {FailedListCount} of 8 TMDb filter lists; using previous or local values for those.", failures.Count);
+        else
             _cache.Set(cacheKey, catalog, CacheDuration);
-            return catalog;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        return catalog;
+
+        async Task<IReadOnlyList<FilterOption>> LoadAsync(Func<Task<IReadOnlyList<FilterOption>>> load, IReadOnlyList<FilterOption> fallback)
         {
-            _logger.LogWarning(ex, "Could not load TMDb filter catalog; using local fallback values.");
-            return FallbackCatalog;
+            try
+            {
+                return await load();
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                failures.Enqueue(ex);
+                return fallback;
+            }
         }
     }
 

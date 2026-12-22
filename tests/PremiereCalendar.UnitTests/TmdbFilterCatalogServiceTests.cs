@@ -122,7 +122,7 @@ public sealed class TmdbFilterCatalogServiceTests
     [Fact]
     public async Task GetCatalogAsync_FallbackCatalogUsesTheSameDutchOrFlemishLabel()
     {
-        var tmdb = new FakeTmdbClient { FailGenres = true };
+        var tmdb = new FakeTmdbClient { FailLanguages = true };
 
         var catalog = await CreateService(tmdb).GetCatalogAsync(CancellationToken.None, forceRefresh: true);
 
@@ -138,11 +138,41 @@ public sealed class TmdbFilterCatalogServiceTests
             NullLogger<TmdbFilterCatalogService>.Instance);
     }
 
+    [Fact]
+    public async Task GetCatalogAsync_OneFailingListLeavesTheOtherListsAlone()
+    {
+        var tmdb = new FakeTmdbClient
+        {
+            FailGenres = true,
+            Languages = [new TmdbConfigurationLanguage { Iso6391 = "sv", EnglishName = "Swedish" }],
+            Providers = { [(PremiereMediaType.Movie, "")] = [Provider(8, "Netflix", 0)] }
+        };
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var service = new TmdbFilterCatalogService(tmdb, cache, Microsoft.Extensions.Options.Options.Create(new TmdbOptions()),
+            NullLogger<TmdbFilterCatalogService>.Instance);
+
+        var catalog = await service.GetCatalogAsync(CancellationToken.None);
+
+        Assert.Equal("Netflix", Assert.Single(catalog.MovieProviders).Label);
+        Assert.Equal("sv", Assert.Single(catalog.Languages).Value);
+        Assert.Contains(catalog.MovieGenres, genre => genre.Label == "Drama");
+
+        // The next request asks for the missing list again.
+        tmdb.FailGenres = false;
+        Assert.Empty((await service.GetCatalogAsync(CancellationToken.None)).MovieGenres);
+
+        // A failed refresh keeps the lists that were loaded before.
+        tmdb.FailGenres = true;
+        Assert.Empty((await service.GetCatalogAsync(CancellationToken.None, forceRefresh: true)).MovieGenres);
+    }
+
     private sealed class FakeTmdbClient : ITmdbClient
     {
         public IReadOnlyList<TmdbConfigurationLanguage> Languages { get; init; } = [];
 
-        public bool FailGenres { get; init; }
+        public bool FailGenres { get; set; }
+
+        public bool FailLanguages { get; init; }
 
         public Dictionary<(PremiereMediaType MediaType, string Region), IReadOnlyList<TmdbWatchProvider>> Providers { get; } = [];
 
@@ -163,7 +193,7 @@ public sealed class TmdbFilterCatalogServiceTests
             CancellationToken cancellationToken,
             bool forceRefresh = false)
         {
-            return Task.FromResult(Languages);
+            return FailLanguages ? throw new InvalidOperationException("Simulated TMDb outage.") : Task.FromResult(Languages);
         }
 
         public Task<IReadOnlyList<TmdbConfigurationCountry>> GetCountriesAsync(

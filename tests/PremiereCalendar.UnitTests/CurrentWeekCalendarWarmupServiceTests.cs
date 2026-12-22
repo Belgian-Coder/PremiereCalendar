@@ -268,6 +268,45 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
     }
 
     [Fact]
+    public async Task RunOnceAsync_AWindowWithAFailedSourceDoesNotCountAsWarmed()
+    {
+        var now = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
+        var usage = new RecordingFilterUsageStore();
+        var runner = PipelineRunner(new CapturingLoadPipeline { FailedSource = "TVmaze" }, usage, now, null);
+
+        var result = await runner.RunOnceWithResultAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.FailedProfiles);
+        Assert.Null((await usage.GetProfileAsync("default:series", CancellationToken.None))?.LastWarmedUtc);
+    }
+
+    [Theory]
+    [InlineData(10, 0)]
+    [InlineData(61, 2)]
+    public async Task RunOnceAsync_ARecentIncompleteWindowLetsOthersGoFirst(int ageMinutes, int expectedLoads)
+    {
+        var now = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
+        var usage = new RecordingFilterUsageStore();
+        var pipeline = new CapturingLoadPipeline();
+        var runner = PipelineRunner(pipeline, usage, now, new RecordingCalendarCacheMaintenance(
+            _ => new CalendarCacheMetadata(now.AddMinutes(-ageMinutes), 1, 8, CalendarCacheCompleteness.Partial)));
+
+        await runner.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(expectedLoads, pipeline.ResumeStates.Count);
+        Assert.Null((await usage.GetProfileAsync("default:series", CancellationToken.None))?.LastWarmedUtc);
+    }
+
+    private static CurrentWeekCalendarWarmupRunner PipelineRunner(CapturingLoadPipeline pipeline, RecordingFilterUsageStore usage,
+        DateTimeOffset now, ICalendarCacheMaintenance? maintenance) => new(
+        new RecordingPremiereService(), usage, new CalendarLoadCoordinator(),
+        Microsoft.Extensions.Options.Options.Create(new CalendarWarmupOptions
+        {
+            MaximumProfilesPerWake = 1, TopFilterProfileCount = 0, MaximumRemoteWindowsPerWake = maintenance is null ? int.MaxValue : 2
+        }),
+        new TestTimeProvider(now), NullLogger<CurrentWeekCalendarWarmupRunner>.Instance, cacheMaintenance: maintenance, loadPipeline: pipeline);
+
+    [Fact]
     public async Task RunOnceAsync_AllPageRefreshesWhenOneSharedMediaCacheIsMissing()
     {
         var now = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
@@ -450,6 +489,7 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
     private sealed class CapturingLoadPipeline : IPremiereLoadPipeline
     {
         public List<ProviderWorkResumeState?> ResumeStates { get; } = [];
+        public string? FailedSource { get; init; }
 
         public async IAsyncEnumerable<PremiereLoadProgress> StreamCoreAsync(
             DateOnly start,
@@ -465,7 +505,10 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
                 completedSources["first-window"] = [];
             }
             await Task.CompletedTask;
-            yield return new PremiereLoadProgress("Complete", 0, 0, [], IsFinal: true);
+            yield return new PremiereLoadProgress("Complete", 0, 0, [], IsFinal: true)
+            {
+                HasSourceErrors = FailedSource is not null, FailedSourceNames = FailedSource is null ? [] : [FailedSource]
+            };
         }
     }
 
