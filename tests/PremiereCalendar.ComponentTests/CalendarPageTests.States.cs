@@ -156,7 +156,7 @@ public sealed partial class CalendarPageTests
         component.Find("button[title='Save current filters as preset']").Click();
 
         component.WaitForAssertion(() =>
-            Assert.Contains("Type a name for the preset first.", component.Find(".toast-alerts").TextContent));
+            Assert.Contains("Type a name for the preset first.", component.Find(".toast-host").TextContent));
         Assert.Null(await _appStateStore.GetValueAsync("Calendar.FilterPresets", CancellationToken.None));
     }
 

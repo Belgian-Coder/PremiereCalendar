@@ -135,6 +135,9 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         await page.Locator(".filter-open-button").ClickAsync();
         await Expect(page.Locator("[data-testid='filter-pane']")).ToBeVisibleAsync();
         await InspectAsync(page, device, theme, "filters", problems);
+        await page.GotoAsync($"{application.BaseUrl}/movies?q=no-such-title");
+        await Expect(page.Locator(".empty-day")).ToContainTextAsync("No premieres with these filters.", new() { Timeout = 30_000 });
+        await InspectAsync(page, device, theme, "nothing-found", problems);
 
         output.WriteLine($"{device} {theme}: {clock.ElapsedMilliseconds} ms.");
         return problems;
