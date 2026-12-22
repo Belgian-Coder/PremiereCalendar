@@ -335,7 +335,7 @@ function Get-HarnessMirrorSyncScript($Plan, $Storage, [string] $WslRoot, [string
     # artifacts and .local-data are mount points for container output (results, runtime logs written as root); they are
     # never part of the source manifest, so neither the full-copy clear nor the stray check touches them.
     $clear = if ($Plan.Full) { 'find "$pc_src" -mindepth 1 -maxdepth 1 ! -name artifacts ! -name .local-data -exec rm -rf -- {} + || pc_fail' } else { ':' }
-    $tarStep = if ($Plan.Tar) { "tar -x --no-same-owner -f $(& $q "$run/delta.tar") -C `"`$pc_src`" || pc_fail" } else { ':' }
+    $tarStep = if ($Plan.Tar) { "tar -x -m --no-same-owner -f $(& $q "$run/delta.tar") -C `"`$pc_src`" || pc_fail" } else { ':' }
     $failure = if ($Plan.Full) { 52 } else { 51 }
     $mode = if ($Plan.Full) { 'full' } else { 'delta' }
     @"
