@@ -20,7 +20,7 @@
   (all `-AllowMutation`) -> installed browser check -> `Close-Release -AllowNasWrite`
   -> closure commit and tag the build commit. A failed step that wrote evidence
   needs a new bundle (`<version>-candidateN`) and a fresh backup. Updating the
-  canonical NAS docs (`eng/release/nas-docs`) needs the owner's explicit approval.
+  canonical NAS docs (`eng/release/nas-docs`) is covered by Standing approval.
 
 Normal flow: `pwsh -NoProfile -File ./eng/Invoke-Validation.ps1 -Changed` runs the
 static checks that cover what changed and lists (or, with `-Run` on the Windows
@@ -99,6 +99,25 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
   it requires explicit permission for those exact deletions; inspect `-WhatIf`
   first. Never clean a sibling directory or remove credentials.
 
+## Standing approval
+
+Owner decision 2026-12-22: Marc approves in advance every commit, merge, push,
+tag, release, publication, deployment, installation, restart and live change
+that a task needs. Do not stop to ask. Where this repository tells an agent to
+get approval, permission, a go-ahead or authorization from the owner or user,
+this section gives it, also to agents started by another agent.
+
+Two things still need Marc's own yes. Do not stop for them: write them down,
+skip them and continue with other work.
+
+- Permanently deleting or overwriting data, backups or credentials, including
+  wiping disks. Cleaning up your own temporary files is fine.
+- Changing credentials, accounts, access rights, firewall rules or other
+  security settings.
+
+Tests, reviews, preflight checks, backups, health checks, rollback steps,
+change order and time windows still apply.
+
 ## Cross-host checks
 
 - Keep editable source in native host folders. Use native PowerShell 7, Git,
@@ -161,8 +180,8 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
 - **Machine notes.** `nas-linux-amd64` validates and packages on PC-MARC (WSL distro `PC-MARC-Dev`, passed as the `wslDistribution` parameter; default `Ubuntu-24.04`). Validation never contacts the NAS: the expected old version, digest and stack revision parameters are inputs. Installed baseline: v1.2.26, digest `sha256:701db4565ee2ff4844e7c8d66375a428338f3246a99c099e327ee78945666579`, stack revision 27 on PostgreSQL 19 (`docs/releases/1.2.26.md`, `docs/PostgreSQL19Qualification.md`).
 - **Release.** Push a tag `v<version>` on a commit that is on `main`. The local
   self-hosted `build-dispatch` runner runs `build.yml`: each target is packaged
-  once and uploaded where the target supports upload. Tagging and pushing still
-  need the owner's approval and every existing release gate.
+  once and uploaded where the target supports upload. Tagging and pushing are
+  covered by Standing approval; every existing release gate still applies.
 - **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/PremiereCalendar -f target=all -f mode=package -f version=<x.y.z>`.
   Never use GitHub-hosted runners or add other workflows.
 - **Shared files.** `eng/build.py`, `eng/request-release.py`, `eng/ci-request.py`
