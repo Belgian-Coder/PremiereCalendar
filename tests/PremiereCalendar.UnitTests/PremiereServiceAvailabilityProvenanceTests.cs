@@ -127,4 +127,30 @@ public sealed partial class PremiereServiceTests
         Assert.True(after.AvailabilityComplete);
         Assert.Equal(clock.GetUtcNow(), after.AvailabilityFetchedUtc);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WatchmodeSourceOfKindProviderFollowsWatchmodeAvailability(bool watchmodeSucceeds)
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var filters = new CalendarFilters { ShowSeries = false };
+        await CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"), watchmode: new FakeWatchmodeClient
+        {
+            Sources = [new() { Name = "TV Everywhere", Kind = "provider" }]
+        }, itemEnrichmentCache: coordinator).GetPremieresAsync(date, date, CancellationToken.None, forceRefresh: true, filters: filters);
+        Assert.True(JsonSerializer.Deserialize<ItemEnrichmentMetadata>(Assert.Single(store.Records.Values).MetadataJson!)!.AvailabilityOwnedByWatchmode);
+        // A new full refresh meets an error; a pass that only completes availability gets an empty answer.
+        if (watchmodeSucceeds) SetOptionalOwnershipMetadata(store, metadata => metadata with { AvailabilityComplete = false });
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        var result = Assert.Single(await CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"),
+            watchmode: new FakeWatchmodeClient { SourcesOutcomeSuccessful = watchmodeSucceeds }, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, CancellationToken.None, forceRefresh: !watchmodeSucceeds, filters: filters));
+
+        Assert.Equal(!watchmodeSucceeds, result.Sources.Any(source => source.Name == "TV Everywhere"));
+    }
 }

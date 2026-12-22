@@ -507,7 +507,8 @@ public partial class Settings
     {
         try
         {
-            _cacheSummary = CacheInspector.GetSummary();
+            // Off the page's thread: walking the cache files is slow on a NAS disk.
+            _cacheSummary = await Task.Run(() => CacheInspector.GetSummary(_disposeCancellation.Token), _disposeCancellation.Token);
             _jobEvents = await BackgroundJobTimeline.GetRecentAsync(_disposeCancellation.Token);
             _sourceHealth = await SourceHealthService.GetOverviewAsync(_disposeCancellation.Token);
             _systemStatus = ServiceProvider.GetService<SystemStatusService>() is { } systemStatusService
@@ -516,6 +517,7 @@ public partial class Settings
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _systemStatus = null;
             ShowToast(ToastKind.Error, "Status failed", ex.Message);
         }
         finally

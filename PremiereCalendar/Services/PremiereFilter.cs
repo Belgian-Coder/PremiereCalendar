@@ -159,7 +159,7 @@ public static class PremiereFilter
 
         return item.RuntimeMinutes is { } runtime
             && runtime >= min
-            && runtime <= max;
+            && (max >= 360 || runtime <= max);
     }
 
     private static bool PassesMediaFilterSet(PremiereItem item, MediaFilterSet filters)

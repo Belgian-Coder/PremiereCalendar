@@ -456,4 +456,17 @@ public sealed class PremiereFilterTests
 
         Assert.Equal(expected, (bool)method.Invoke(null, [candidate, criteria])!);
     }
+
+    [Fact]
+    public void Apply_RuntimeMaximumOf360MeansNoUpperLimit()
+    {
+        var movie = new PremiereItem
+        {
+            CanonicalId = "movie:long", Title = "Long Movie", MediaType = PremiereMediaType.Movie,
+            Type = PremiereItemType.MovieFirstRelease, TmdbId = 1, PremiereDate = new DateOnly(2026, 5, 4), RuntimeMinutes = 400
+        };
+        var filters = new CalendarFilters { RuntimeMinMinutes = 45, RuntimeMaxMinutes = 360 };
+
+        Assert.Single(PremiereFilter.Apply([movie], filters));
+    }
 }
