@@ -69,15 +69,18 @@ public sealed class SimklClientIntegrationTests
         Assert.Single(handler.Requests);
     }
 
-    [Fact]
-    public async Task CheckPinCodeAsync_KeepsTheCodeWhenSimklIsTemporarilyUnavailable()
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, SimklPinStatus.Pending)]
+    [InlineData(HttpStatusCode.TooManyRequests, SimklPinStatus.Pending)]
+    [InlineData(HttpStatusCode.Unauthorized, SimklPinStatus.Failed)]
+    public async Task CheckPinCodeAsync_KeepsTheCodeOnlyWhenSimklIsTemporarilyUnavailable(HttpStatusCode answer, SimklPinStatus expected)
     {
-        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(answer));
         var client = CreateClient(handler, new FakeSimklSyncStateStore());
 
         var result = await client.CheckPinCodeAsync("ABCD-EFGH", CancellationToken.None);
 
-        Assert.Equal(SimklPinStatus.Pending, result.Status);
+        Assert.Equal(expected, result.Status);
     }
 
     [Fact]

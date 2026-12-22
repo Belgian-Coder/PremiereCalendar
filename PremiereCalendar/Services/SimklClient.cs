@@ -72,7 +72,7 @@ public sealed class SimklClient : ISimklClient
         }
 
         var path = $"oauth/pin?client_id={Uri.EscapeDataString(settings.ClientId.Trim())}";
-        var body = await SendPublicTextWithRetryAsync(HttpMethod.Get, path, cancellationToken);
+        var (body, _) = await SendPublicTextAsync(HttpMethod.Get, path, cancellationToken);
         if (body is null)
         {
             return new SimklPinCodeResult(false, Error: "Could not request a SIMKL PIN.");
@@ -119,11 +119,13 @@ public sealed class SimklClient : ISimklClient
         }
 
         var path = $"oauth/pin/{Uri.EscapeDataString(userCode.Trim())}?client_id={Uri.EscapeDataString(settings.ClientId.Trim())}";
-        var body = await SendPublicTextWithRetryAsync(HttpMethod.Get, path, cancellationToken);
+        var (body, isTemporary) = await SendPublicTextAsync(HttpMethod.Get, path, cancellationToken);
         if (body is null)
         {
             // A timeout or a busy SIMKL says nothing about the code, so it stays valid and the page checks again.
-            return new SimklPinStatusResult(SimklPinStatus.Pending, Message: "SIMKL did not answer. The code is checked again.");
+            return isTemporary
+                ? new SimklPinStatusResult(SimklPinStatus.Pending, Message: "SIMKL is not available right now. The code is checked again.")
+                : new SimklPinStatusResult(SimklPinStatus.Failed, Message: "SIMKL refused the code. Connect SIMKL again.");
         }
 
         try
@@ -792,7 +794,8 @@ public sealed class SimklClient : ISimklClient
         };
     }
 
-    private async Task<string?> SendPublicTextWithRetryAsync(
+    /// <summary>The answer, or no text and whether asking again later can help.</summary>
+    private async Task<(string? Text, bool IsTemporary)> SendPublicTextAsync(
         HttpMethod method,
         string path,
         CancellationToken cancellationToken)
@@ -802,11 +805,13 @@ public sealed class SimklClient : ISimklClient
         try
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken);
-            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(cancellationToken) : null;
+            return response.IsSuccessStatusCode
+                ? (await response.Content.ReadAsStringAsync(cancellationToken), false)
+                : (null, (int)response.StatusCode is 408 or 429 or >= 500);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (null, true); }
         catch (OperationCanceledException) { throw; }
-        catch (HttpRequestException) { return null; }
+        catch (HttpRequestException) { return (null, true); }
     }
 
     /// <summary>

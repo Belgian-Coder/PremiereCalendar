@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
@@ -59,6 +60,7 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
 
             // The HTTP response owns the adaptive provider lease and its total deadline.
             // It is disposed after the compressed file reaches EOF, before slower database imports begin.
+            await EnsureCompleteAsync(compressedDataset, cancellationToken);
             compressedDataset.Position = 0;
             using var gzip = new GZipStream(compressedDataset, CompressionMode.Decompress, leaveOpen: true);
             using var reader = new StreamReader(gzip);
@@ -268,6 +270,30 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
         return true;
     }
 
+    /// <summary>
+    /// A gzip file ends with the size of its content. The unpacker accepts a file whose end is missing, so that size is
+    /// compared here, before any saved rating is replaced.
+    /// </summary>
+    private static async Task EnsureCompleteAsync(Stream compressed, CancellationToken cancellationToken)
+    {
+        var expected = new byte[4];
+        if (compressed.Length > expected.Length)
+        {
+            compressed.Position = compressed.Length - expected.Length;
+            await compressed.ReadExactlyAsync(expected, cancellationToken);
+        }
+
+        compressed.Position = 0;
+        await using var gzip = new GZipStream(compressed, CompressionMode.Decompress, leaveOpen: true);
+        var buffer = new byte[81920];
+        uint size = 0;
+        int read;
+        while ((read = await gzip.ReadAsync(buffer, cancellationToken)) > 0) size = unchecked(size + (uint)read);
+
+        if (size != BinaryPrimitives.ReadUInt32LittleEndian(expected))
+            throw new InvalidDataException("IMDb ratings dataset is incomplete. The saved ratings are kept.");
+    }
+
     private static async IAsyncEnumerable<ImdbRatingRecord> ReadRatingsAsync(
         StreamReader reader,
         DateTimeOffset importedAtUtc,
@@ -294,8 +320,8 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
         }
 
         // The import replaces every saved rating, so an empty, cut-off or changed dataset must fail instead of removing them.
-        // IMDb adds titles every day; a dataset that lost more than a tenth of them is not complete.
-        if (count == 0 || count < savedCount * 0.9)
+        // IMDb adds titles every day; a dataset that lost more than 2% of them is not complete.
+        if (count == 0 || count < savedCount * 0.98)
             throw new InvalidDataException($"IMDb ratings dataset contained only {count} usable ratings; {savedCount} are saved.");
     }
 }

@@ -1177,6 +1177,126 @@ public sealed class SettingsPageTests : BunitContext
     }
 
     [Fact]
+    public async Task SettingsPage_LeavesWhatAnotherPageSavedAlone()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        store.Settings.Sonarr = new() { BaseUrl = "http://old:8989", ApiKey = "old-key", TagOnAdd = "import" };
+        store.Settings.Radarr = new() { BaseUrl = "http://radarr:7878", ApiKey = "radarr-key", TagOnAdd = "import" };
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        store.Settings.Sonarr = new() { BaseUrl = "http://new:8989", ApiKey = "new-key", TagOnAdd = "phone" };
+        store.Settings.Radarr.TagOnAdd = "phone";
+        store.Settings.Sources.Watchmode.Regions = ["NL"];
+
+        component.Find("input[aria-label='TVmaze schedule countries']").Change("BE");
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal(["BE"], store.Settings.Sources.Tvmaze.ScheduleCountries);
+        Assert.Equal(["NL"], store.Settings.Sources.Watchmode.Regions);
+        Assert.Equal(("http://new:8989", "new-key", "phone"),
+            (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey, store.Settings.Sonarr.TagOnAdd));
+        Assert.Equal("phone", store.Settings.Radarr.TagOnAdd);
+        Assert.Equal("NL", component.Find("input[aria-label='Watchmode regions']").GetAttribute("value"));
+        Assert.Equal("http://new:8989", component.Find("input[aria-label='Sonarr URL']").GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task SettingsPage_ATypedKeyIsNeverSavedWithTheServerOfAnotherPage()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        store.Settings.Sonarr = new() { BaseUrl = "http://old:8989", ApiKey = "old-key" };
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("input[aria-label='Sonarr API key']").Change("typed-for-old");
+        store.Settings.Sonarr = new() { BaseUrl = "http://new:8989", ApiKey = "new-key" };
+
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal(("http://old:8989", "typed-for-old"), (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey));
+    }
+
+    [Fact]
+    public async Task SettingsPage_ATypedTokenIsNeverSavedWithTheClientIdOfAnotherPage()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("input[aria-label='SIMKL access token']").Change("token-of-the-old-client");
+        store.Settings.Sources.Simkl.ClientId = "new-client-id";
+        store.Settings.Sources.Simkl.AccessToken = "token-of-the-new-client";
+
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("new-client-id", store.Settings.Sources.Simkl.ClientId);
+        Assert.Equal("token-of-the-new-client", store.Settings.Sources.Simkl.AccessToken);
+        Assert.Contains("the new access token was not saved", component.Markup);
+        Assert.DoesNotContain("Connect SIMKL again", component.Markup);
+    }
+
+    [Fact]
+    public async Task SettingsPage_AReturnedTokenDoesNotUndoAClearThatWasSavedInTheMeantime()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        store.Settings.Sources.Simkl.AccessToken = "old-token";
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Reconnect SIMKL']").Click();
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+        component.Find("button[aria-label='Clear SIMKL access token']").Click();
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "returned-token"));
+        await manual;
+
+        Assert.Equal("", store.Settings.Sources.Simkl.AccessToken);
+        Assert.Contains("was changed in the meantime", component.Markup);
+    }
+
+    [Fact]
+    public async Task SettingsPage_KeepsATokenTypedWhileSimklAnswers()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+        component.Find("input[aria-label='SIMKL access token']").Change("typed-token");
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "returned-token"));
+        await manual;
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("typed-token", store.Settings.Sources.Simkl.AccessToken);
+    }
+
+    [Fact]
+    public async Task SettingsPage_AClearedKeyStaysClearedAfterTypingAndEmptyingTheField()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        store.Settings.Sources.Omdb.ApiKey = "old-key";
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Clear OMDb API key']").Click();
+        component.Find("input[aria-label='OMDb API key']").Change("typed");
+        component.Find("input[aria-label='OMDb API key']").Change("");
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("", store.Settings.Sources.Omdb.ApiKey);
+    }
+
+    [Fact]
+    public async Task SettingsPage_AnEditMadeDuringASaveStaysUnsaved()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        store.SaveRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var save = component.Find("button[title='Save integration settings']").ClickAsync(new());
+        await store.SaveStarted.Task;
+        component.Find("input[aria-label='Watchmode regions']").Change("NL");
+        store.SaveRelease.SetResult();
+        await save;
+
+        Assert.Contains("Unsaved changes", component.Markup);
+        store.SaveRelease = null;
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal(["NL"], store.Settings.Sources.Watchmode.Regions);
+        Assert.DoesNotContain("Unsaved changes", component.Markup);
+    }
+
+    [Fact]
     public async Task SettingsPage_KeepsATokenClearedDuringASaveThatFails()
     {
         var (store, _, _) = RegisterSimklAuthorization();

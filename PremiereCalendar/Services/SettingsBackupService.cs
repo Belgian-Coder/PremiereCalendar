@@ -227,6 +227,18 @@ public sealed class SettingsBackupService
         var importedSonarr = imported.Sonarr ?? new SonarrIntegrationSettings();
         var importedRadarr = imported.Radarr ?? new RadarrIntegrationSettings();
 
+        // A SIMKL token only works with the client ID it was made for, so a saved token never moves to an imported client ID.
+        var simklClientId = KeepOrReplace(sources.Simkl?.ClientId, currentSimkl.ClientId, useImportedSecrets);
+        var keptSimklToken = currentSimkl.AccessToken;
+        if (!string.IsNullOrWhiteSpace(currentSimkl.ClientId) && simklClientId.Trim() != currentSimkl.ClientId.Trim())
+        {
+            keptSimklToken = "";
+            if (!string.IsNullOrWhiteSpace(currentSimkl.AccessToken) && string.IsNullOrWhiteSpace(sources.Simkl?.AccessToken))
+            {
+                notices.Add("The imported SIMKL client ID differs from the saved one, so the saved access token was removed. Connect SIMKL again.");
+            }
+        }
+
         return imported with
         {
             Sonarr = importedSonarr with
@@ -267,9 +279,9 @@ public sealed class SettingsBackupService
                 },
                 Simkl = (sources.Simkl ?? new SimklSourceSettings()) with
                 {
-                    ClientId = KeepOrReplace(sources.Simkl?.ClientId, currentSimkl.ClientId, useImportedSecrets),
+                    ClientId = simklClientId,
                     ClientSecret = KeepOrReplace(sources.Simkl?.ClientSecret, currentSimkl.ClientSecret, useImportedSecrets),
-                    AccessToken = KeepOrReplace(sources.Simkl?.AccessToken, currentSimkl.AccessToken, useImportedSecrets)
+                    AccessToken = KeepOrReplace(sources.Simkl?.AccessToken, keptSimklToken, useImportedSecrets)
                 }
             }
         };

@@ -92,7 +92,27 @@ public sealed class ImdbDatasetImporterTests : IDisposable
         Assert.Contains("usable", (await store.GetStateAsync(TestContext.Current.CancellationToken)).LastError);
     }
 
-    private sealed class GzipHandler(string content) : HttpMessageHandler
+    [Fact]
+    public async Task ImportRatingsAsync_KeepsTheSavedRatingsWhenTheDownloadIsCutOff()
+    {
+        var store = new ImdbRatingsStore(_database.Options);
+        var importer = new ImdbDatasetImporter(
+            new HttpClient(new GzipHandler("tconst\taverageRating\tnumVotes\n" + string.Concat(Enumerable.Range(1, 5000).Select(id => $"tt{id:0000000}\t7.{id % 10}\t{id}\n")), cutOffBytes: 40))
+            {
+                BaseAddress = new Uri("https://datasets.imdbws.com/")
+            },
+            store,
+            Microsoft.Extensions.Options.Options.Create(new ImdbDatasetOptions { RatingsUrl = "title.ratings.tsv.gz" }),
+            TimeProvider.System,
+            NullLogger<ImdbDatasetImporter>.Instance);
+
+        // Also on the first import, when there is no saved count to compare with.
+        await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportRatingsAsync(TestContext.Current.CancellationToken));
+
+        Assert.Null(await store.GetByImdbIdAsync("tt0000001", TestContext.Current.CancellationToken));
+    }
+
+    private sealed class GzipHandler(string content, int cutOffBytes = 0) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -105,7 +125,7 @@ public sealed class ImdbDatasetImporterTests : IDisposable
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(buffer.ToArray())
+                Content = new ByteArrayContent(buffer.ToArray()[..^cutOffBytes])
             });
         }
     }

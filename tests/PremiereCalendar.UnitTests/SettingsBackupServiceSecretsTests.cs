@@ -146,6 +146,24 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task ImportWithAnotherSimklClientIdAndNoTokenRemovesTheStoredToken()
+    {
+        var backupSettings = SettingsWithSecrets("-new");
+        backupSettings.Sources.Simkl.AccessToken = "";
+        var json = await new SettingsBackupService(
+                new FakeSettingsStore(backupSettings), new FakeStateStore(), TimeProvider.System)
+            .ExportAsync(includeSecrets: true, CancellationToken.None);
+        var store = new FakeSettingsStore(SettingsWithSecrets("-old"));
+
+        var notices = await new SettingsBackupService(store, new FakeStateStore(), TimeProvider.System)
+            .ImportAsync(json, CancellationToken.None);
+
+        Assert.Equal("simkl-id-new", store.Current.Sources.Simkl.ClientId);
+        Assert.Equal("", store.Current.Sources.Simkl.AccessToken);
+        Assert.Contains("Connect SIMKL again", Assert.Single(notices));
+    }
+
+    [Fact]
     public async Task ImportWithSameArrUrlIgnoringCaseAndTrailingSlashKeepsTheStoredKey()
     {
         var backupSettings = SettingsWithSecrets();
@@ -309,6 +327,7 @@ public sealed class SettingsBackupServiceSecretsTests
     {
         var backupSettings = SettingsWithSecrets("-new");
         backupSettings.Sources.Omdb.ApiKey = "";
+        backupSettings.Sources.Simkl.ClientId = "simkl-id-old";
         backupSettings.Sources.Simkl.AccessToken = "  ";
         var json = await new SettingsBackupService(
                 new FakeSettingsStore(backupSettings), new FakeStateStore(), TimeProvider.System)
