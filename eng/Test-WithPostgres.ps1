@@ -592,6 +592,7 @@ cleanup() {
   original=`$?
   trap - EXIT INT TERM
   set +e
+  phase cleanup
   cleanup_failed=0
   cleanup_resource container "`$runner_id" '$runnerName' "`$runner_attempted"
   cleanup_resource container "`$server_id" '$server' "`$server_attempted"
@@ -644,7 +645,10 @@ flock -n 9 || { echo 'Another build/test check owns this worktree. Use another w
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+phase() { echo "PC_TEST_PHASE `$1 started after `${SECONDS} s"; }
+phase source-sync
 $($sync.SyncScript)
+phase containers
 export POSTGRES_PASSWORD='$password' PGPASSWORD='$password' PC_TEST_PASSWORD='$password'
 # Worker budget: auto = half of the engine's CPUs (other tenants share it), at least 2, at most 64.
 pc_ncpu=`$(nproc 2>/dev/null || echo 2)
@@ -676,6 +680,7 @@ case "`$runner_id`$server_id`$network_id" in *[!0-9a-f]*|'') echo 'Invalid immut
 echo "PC_TEST_RESOURCES runner=`$runner_id server=`$server_id network=`$network_id label=$runId"
 # The build needs no database: start the runner now and let PostgreSQL's start-up overlap it. The runner waits for
 # /tmp/pc-postgres-ready (created below once the server answers queries) before it runs its first suite.
+phase build-and-tests
 docker start --attach "`$runner_id" </dev/null &
 attach_pid=`$!
 ready=0
