@@ -20,6 +20,8 @@ public partial class Settings
     private ElementReference _saveButton;
     private readonly List<ToastMessage> _toasts = [];
     private bool _isLoading = true;
+    private bool _detailsRequested;
+    private bool _statusRequested;
     private bool _isSaving;
     // Counted: the load of a replaced form may still run when the new form starts its own.
     private int _sonarrLoads;
@@ -516,6 +518,10 @@ public partial class Settings
         {
             ShowToast(ToastKind.Error, "Status failed", ex.Message);
         }
+        finally
+        {
+            _statusRequested = true;
+        }
     }
 
     private async Task BackfillScoresAsync()
@@ -640,8 +646,6 @@ public partial class Settings
         {
             _form = new SettingsForm(await SettingsStore.GetAsync());
             _showTmdbRequiredNotice = showTmdbRequiredNotice && HasMissingTmdbToken();
-            await LoadConfiguredOptionsAsync(_form);
-            await RefreshLocalStatusAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -694,12 +698,32 @@ public partial class Settings
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
+        // Sonarr and Radarr can take seconds to answer, so the form does not wait for them. Only the page in the browser
+        // asks them, not the HTML that is sent before it.
+        var details = Task.CompletedTask;
+        if (!_isLoading && _loadError is null && !_detailsRequested)
         {
-            return;
+            _detailsRequested = true;
+            details = Task.WhenAll(ShowWhenDoneAsync(LoadConfiguredOptionsAsync(_form)), ShowWhenDoneAsync(RefreshLocalStatusAsync()));
+            // Shows that the options are being loaded.
+            StateHasChanged();
         }
 
-        await LoadViewSyncOverviewAsync();
+        if (firstRender) await LoadViewSyncOverviewAsync();
+        await details;
+    }
+
+    private async Task ShowWhenDoneAsync(Task load)
+    {
+        try
+        {
+            await load;
+            if (!_disposeCancellation.IsCancellationRequested) StateHasChanged();
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
     }
 
     private async Task LoadViewSyncOverviewAsync()
@@ -1332,5 +1356,6 @@ public partial class Settings
         public static ProviderAvailability Available { get; } = new("Configured", "configured");
         public static ProviderAvailability NeedsSetup { get; } = new("Needs setup", "needs-setup");
         public static ProviderAvailability Disabled { get; } = new("Disabled", "disabled");
+        public static ProviderAvailability Loading { get; } = new("Loading", "disabled");
     }
 }

@@ -85,8 +85,8 @@
                             <p class="eyebrow">Diagnostics</p>
                             <h2>Local status</h2>
                             <div class="settings-status-row compact">
-                                @StatusBadge("Cache", _cacheSummary is null ? ProviderAvailability.NeedsSetup : ProviderAvailability.Available)
-                                @StatusBadge("Jobs", _jobEvents.Count == 0 ? new ProviderAvailability("No history", "configured") : ProviderAvailability.Available)
+                                @StatusBadge("Cache", !_statusRequested ? ProviderAvailability.Loading : _cacheSummary is null ? ProviderAvailability.NeedsSetup : ProviderAvailability.Available)
+                                @StatusBadge("Jobs", !_statusRequested ? ProviderAvailability.Loading : _jobEvents.Count == 0 ? new ProviderAvailability("No history", "configured") : ProviderAvailability.Available)
                             </div>
                         </div>
                     </div>
@@ -118,7 +118,7 @@
                             </div>
                             @if (_jobEvents.Count == 0)
                             {
-                                <p class="settings-help">No background jobs have reported yet.</p>
+                                <p class="settings-help">@(_statusRequested ? "No background jobs have reported yet." : "Background jobs are not loaded yet.")</p>
                             }
                             else
                             {
