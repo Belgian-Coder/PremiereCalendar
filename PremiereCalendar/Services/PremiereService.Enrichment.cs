@@ -809,6 +809,12 @@ public sealed partial class PremiereService
             var identity = new ItemEnrichmentIdentity(attempt.MediaType ?? PremiereMediaType.Movie, attempt.ItemId);
             attempt.ExternalRetryAllowed = attempt.ExplicitForceRefresh || session.ComponentRetryAllowed(identity, "omdb", attempt.ExternalIdentity);
             attempt.DatasetRetryAllowed = attempt.ExplicitForceRefresh || session.ComponentRetryAllowed(identity, "imdb_dataset", attempt.ExternalIdentity);
+            // A source that has nothing to ask must not count as a reason to refresh again while another source waits.
+            // A later IMDb ID has its own entry, so it is not held back.
+            var nothingToAskUntil = session.Now.AddDays(1);
+            if (string.IsNullOrWhiteSpace(imdbId)) session.RecordComponentOutcome(identity, "omdb", false, nothingToAskUntil, attempt.ExternalIdentity);
+            if (string.IsNullOrWhiteSpace(imdbId) || _imdbRatingsStore is null)
+                session.RecordComponentOutcome(identity, "imdb_dataset", false, nothingToAskUntil, attempt.ExternalIdentity);
         }
         if (string.IsNullOrWhiteSpace(imdbId))
         {
@@ -877,6 +883,8 @@ public sealed partial class PremiereService
             if (outcome.Successful && (outcome.Failure?.Reason is "disabled" or "not_configured" or "not_applicable") && attempt is not null)
             {
                 attempt.ExternalNotRequired = true;
+                _itemCacheSession.Value?.RecordComponentOutcome(new(attempt.MediaType ?? PremiereMediaType.Movie, attempt.ItemId),
+                    "omdb", false, componentIdentity: attempt.ExternalIdentity);
                 RecordItemComponent("omdb", "external_ratings", "reused", started, "disabled");
                 var datasetOnly = MergeExternalRatings(dataset, new ExternalRatings(null, null));
                 attempt.ExternalResult = datasetOnly;

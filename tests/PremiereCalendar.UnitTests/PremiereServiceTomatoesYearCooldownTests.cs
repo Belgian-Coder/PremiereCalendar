@@ -151,6 +151,35 @@ public sealed partial class PremiereServiceTests
                 wikidataId: recoveredRatings.WikidataId, title: recoveredRatings.Title, year: 2025)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARatingsCooldownIsNotSkippedByASourceThatHasNothingToAsk(bool hasImdbId)
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var coordinator = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock);
+        var tmdb = ItemCacheMovie(date);
+        if (!hasImdbId) tmdb.MovieDetailsById[901] = tmdb.MovieDetailsById[901] with { ExternalIds = new TmdbExternalIds { WikidataId = "Q901" } };
+        var tomatoes = new YearCooldownTomatoesClient { Successful = false };
+        var row = Assert.Single(await CreateService(tmdb, omdb: new FakeOmdbClient { ThrowOnGet = true }, rottenTomatoes: tomatoes, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: new CalendarFilters { ShowSeries = false }));
+        Assert.Single(tomatoes.Years);
+
+        // Otherwise every visit to the week starts an enrichment job that asks nobody anything.
+        Assert.False(await RefreshNeeded());
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.True(await RefreshNeeded());
+
+        async Task<bool> RefreshNeeded()
+        {
+            var identity = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 901);
+            var session = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken);
+            await session.PrepareAsync([identity], null, TestContext.Current.CancellationToken);
+            return session.RatingsRefreshNeeded(identity, row);
+        }
+    }
+
     private sealed class YearCooldownTomatoesClient : IRottenTomatoesClient
     {
         public List<int?> Years { get; } = [];

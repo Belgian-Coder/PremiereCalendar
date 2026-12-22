@@ -34,6 +34,49 @@ public sealed class CacheFilterIdentityReviewTests
         Assert.Empty(query.MovieCertifications);
     }
 
+    [Theory]
+    [InlineData("status", "returning")]
+    [InlineData("type", "limited")]
+    [InlineData("availability", "subscription")]
+    public void AnUnknownSelectionNeverSharesTheCacheOfAnUnfilteredWeek(string field, string value)
+    {
+        var unfiltered = new CalendarFilters { ShowMovies = false };
+        var selected = Selection(field, value);
+        var row = Item(1) with { MediaType = PremiereMediaType.Series, Type = PremiereItemType.SeriesPremiere, TvStatus = "Ended", TvType = "Scripted",
+            Sources = [new PremiereSource { Id = 8, Name = "Netflix", Kind = "flatrate" }] };
+
+        Assert.Single(PremiereFilter.Apply([row], unfiltered));
+        Assert.Empty(PremiereFilter.Apply([row], selected));
+        var key = PremiereDiscoveryCriteria.FromFilters(selected).CacheKey();
+        Assert.NotEqual(PremiereDiscoveryCriteria.FromFilters(unfiltered).CacheKey(), key);
+        Assert.Equal(key, PremiereDiscoveryCriteria.FromFilters(Selection(field, value.ToUpperInvariant())).CacheKey());
+    }
+
+    [Theory]
+    [InlineData("status", "Canceled", "cancelled")]
+    [InlineData("status", "Canceled", " canceled ")]
+    [InlineData("type", "Scripted", " scripted ")]
+    [InlineData("availability", "flatrate", " Flatrate ")]
+    public void SelectionsThatShareACacheKeyShowTheSameTitles(string field, string known, string variant)
+    {
+        var row = Item(1) with { MediaType = PremiereMediaType.Series, Type = PremiereItemType.SeriesPremiere, TvStatus = "Canceled", TvType = "Scripted",
+            Sources = [new PremiereSource { Id = 8, Name = "Netflix", Kind = "flatrate" }] };
+
+        Assert.Equal(PremiereDiscoveryCriteria.FromFilters(Selection(field, known)).CacheKey(),
+            PremiereDiscoveryCriteria.FromFilters(Selection(field, variant)).CacheKey());
+        Assert.Single(PremiereFilter.Apply([row], Selection(field, known)));
+        Assert.Single(PremiereFilter.Apply([row], Selection(field, variant)));
+    }
+
+    private static CalendarFilters Selection(string field, string value)
+    {
+        var filters = new CalendarFilters { ShowMovies = false };
+        if (field == "status") filters.SeriesFilters.TvStatuses = [value];
+        else if (field == "type") filters.SeriesFilters.TvTypes = [value];
+        else filters.SeriesFilters.MonetizationTypes = [value];
+        return filters;
+    }
+
     [Fact]
     public void ExistingDefaultMediaCacheKeysRemainStable()
     {

@@ -209,6 +209,7 @@ public sealed record MediaDiscoveryCriteria
     public int[] NetworkIds { get; init; } = [];
     public int[] TvStatusIds { get; init; } = [];
     public int[] TvTypeIds { get; init; } = [];
+    public string[] UnknownSelections { get; init; } = [];
     public int RuntimeMinMinutes { get; init; }
     public int RuntimeMaxMinutes { get; init; } = 360;
     public string KeywordText { get; init; } = "";
@@ -259,6 +260,10 @@ public sealed record MediaDiscoveryCriteria
                 .ToArray(),
             TvStatusIds = filters.TvStatuses.Select(TvStatusId).Where(id => id >= 0).Distinct().Order().ToArray(),
             TvTypeIds = filters.TvTypes.Select(TvTypeId).Where(id => id >= 0).Distinct().Order().ToArray(),
+            UnknownSelections = filters.MonetizationTypes.Where(value => !IsMonetizationType(value)).Select(value => $"availability={value}")
+                .Concat(filters.TvStatuses.Where(value => TvStatusId(value) < 0).Select(value => $"status={value}"))
+                .Concat(filters.TvTypes.Where(value => TvTypeId(value) < 0).Select(value => $"type={value}"))
+                .Select(value => value.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             RuntimeMinMinutes = Math.Clamp(Math.Min(filters.RuntimeMinMinutes, filters.RuntimeMaxMinutes), 0, 360),
             RuntimeMaxMinutes = Math.Clamp(Math.Max(filters.RuntimeMinMinutes, filters.RuntimeMaxMinutes), 0, 360),
             KeywordText = filters.KeywordText.Trim(),
@@ -291,8 +296,11 @@ public sealed record MediaDiscoveryCriteria
             mediaType == PremiereMediaType.Series ? $"type:{Join(TvTypeIds)}" : "");
         // Keep existing default keys, but distinguish client-side selections
         // that cannot be pushed to TMDb's single-country certification query.
-        return mediaType == PremiereMediaType.Movie && MovieCertificationSelections.Length > 0
-            ? key + $",cert-selections:{Join(MovieCertificationSelections)}" : key;
+        if (mediaType == PremiereMediaType.Movie && MovieCertificationSelections.Length > 0)
+            key += $",cert-selections:{Join(MovieCertificationSelections)}";
+        // TMDb ignores a value it does not know, but the page filters on it. Without its own key the empty
+        // result of such an address would be cached as the week without that filter.
+        return UnknownSelections.Length > 0 ? key + $",unknown:{Join(UnknownSelections)}" : key;
     }
 
     private static string[] ResolveMovieCertificationValues(IEnumerable<string> certifications, string certificationCountry)
@@ -342,11 +350,7 @@ public sealed record MediaDiscoveryCriteria
 
     private static bool IsMonetizationType(string value)
     {
-        return value.Equals("flatrate", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("free", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("ads", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("rent", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("buy", StringComparison.OrdinalIgnoreCase);
+        return value.Trim().ToLowerInvariant() is "flatrate" or "free" or "ads" or "rent" or "buy";
     }
 
     private static int TvStatusId(string value)

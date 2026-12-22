@@ -11,8 +11,9 @@ public sealed partial class PremiereService
     {
         var refreshedIds = incoming.Where(item => !string.IsNullOrWhiteSpace(item.CanonicalId))
             .Select(item => item.CanonicalId).ToHashSet(StringComparer.Ordinal);
-        return incoming.Concat(prior.Where(item => string.IsNullOrWhiteSpace(item.CanonicalId)
-            || !refreshedIds.Contains(item.CanonicalId))).ToArray();
+        // An earlier unconfirmed or date-only card can be the same title as a new one with another ID.
+        return ReconcileAndSortMergedItems(incoming.Concat(prior.Where(item => string.IsNullOrWhiteSpace(item.CanonicalId)
+            || !refreshedIds.Contains(item.CanonicalId))));
     }
 
     private static SourceUnavailableNotice? OptionalAccessDenial(string sourceName, Exception error)

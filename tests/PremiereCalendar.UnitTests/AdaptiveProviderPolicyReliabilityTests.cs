@@ -365,6 +365,19 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AStreamedJsonBodyWithAKnownLengthCanBeReadToItsEnd()
+    {
+        var policy = CreatePolicy();
+        using var client = CreateBodyClient(policy, "json-body", new StringContent("{\"id\":7}"));
+        using var response = await client.GetAsync("https://example.test/", HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
+        Assert.NotNull(response.Content.Headers.ContentLength);
+        await using var stream = await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken);
+        using var document = await System.Text.Json.JsonDocument.ParseAsync(stream, default, TestContext.Current.CancellationToken);
+        Assert.Equal(7, document.RootElement.GetProperty("id").GetInt32());
+        Assert.Equal(0, await stream.ReadAsync(new byte[1], TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task CompleteBodyPreservesGzipHeadersAndReleasesTheLeaseAtEof()
     {
         var policy = CreatePolicy();

@@ -228,7 +228,7 @@ public static class PremiereFilter
     private static bool PassesMonetizationFilter(PremiereItem item, IReadOnlyCollection<string> monetizationTypes)
     {
         return monetizationTypes.Count == 0
-            || item.Sources.Any(source => monetizationTypes.Contains(source.Kind, StringComparer.OrdinalIgnoreCase));
+            || item.Sources.Any(source => HasSelection(monetizationTypes, source.Kind));
     }
 
     private static bool PassesMovieReleaseTypeFilter(PremiereItem item, IReadOnlyCollection<int> releaseTypes)
@@ -256,14 +256,22 @@ public static class PremiereFilter
     {
         return item.MediaType != PremiereMediaType.Series
             || statuses.Count == 0
-            || statuses.Contains(item.TvStatus ?? "", StringComparer.OrdinalIgnoreCase);
+            || HasSelection(statuses, item.TvStatus)
+            || IsCanceled(item.TvStatus) && statuses.Any(IsCanceled);
+
+        // TMDb writes "Canceled"; an address may use the British spelling.
+        static bool IsCanceled(string? status) => status?.Trim().ToLowerInvariant() is "canceled" or "cancelled";
     }
+
+    // Selections are compared the same way as they are put in the cache key.
+    private static bool HasSelection(IReadOnlyCollection<string> selections, string? value) =>
+        selections.Any(selection => string.Equals(selection.Trim(), value?.Trim() ?? "", StringComparison.OrdinalIgnoreCase));
 
     private static bool PassesTvTypeFilter(PremiereItem item, IReadOnlyCollection<string> types)
     {
         return item.MediaType != PremiereMediaType.Series
             || types.Count == 0
-            || types.Contains(item.TvType ?? "", StringComparer.OrdinalIgnoreCase);
+            || HasSelection(types, item.TvType);
     }
 
     private static bool PassesLanguageFilter(PremiereItem item, LanguageFilter language)

@@ -120,6 +120,31 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task AnUnconfirmedPriorCardJoinsTheConfirmedTitleInADegradedWeek()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var cache = files.CreateCache();
+        var tmdb = ItemCacheMovie(date);
+        var confirmed = Assert.Single((await DegradedFinalAsync(CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1")), date)).Items);
+        var prior = new PremiereItem
+        {
+            CanonicalId = "external:movie:prior", TmdbId = 0, Type = PremiereItemType.MovieFirstRelease, MediaType = PremiereMediaType.Movie,
+            Title = confirmed.Title, PremiereDate = date, VerificationState = PremiereVerificationState.Unverified,
+            LastUpdatedUtc = DateTimeOffset.UtcNow.AddHours(-1)
+        };
+        await cache.SetWeekAsync(date, date, DegradedCacheKey(), [prior], CancellationToken.None);
+        var service = CreateService(tmdb, omdb: ItemCacheOmdb("7.1"), calendarCache: cache,
+            discoveryProviders: [new TraktDiscoveryProvider(new DegradedTraktClient())]);
+
+        var final = await DegradedFinalAsync(service, date, forceRefresh: true);
+
+        Assert.True(final.HasSourceErrors);
+        Assert.Equal(confirmed.CanonicalId, Assert.Single(final.Items).CanonicalId);
+        Assert.Equal(confirmed.CanonicalId, Assert.Single((await files.ReadAsync(date)).Items!).CanonicalId);
+    }
+
+    [Fact]
     public async Task HistoricallyInvalidatedCompleteRowCannotReplaceFreshValidatedRowInDegradedPublication()
     {
         using var files = new DegradedCoverageFiles();
