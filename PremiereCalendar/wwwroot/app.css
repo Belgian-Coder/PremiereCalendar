@@ -3257,6 +3257,24 @@ html[data-theme="dark"] .links span {
     box-shadow: var(--shadow);
 }
 
+.settings-actions:has(.settings-conflict) {
+    flex-wrap: wrap;
+}
+
+.settings-conflict {
+    display: grid;
+    flex: 1 1 100%;
+    gap: 0.35rem;
+    max-width: 36rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.88rem;
+}
+
+.settings-conflict strong {
+    color: var(--amber-strong);
+}
+
 .settings-dirty {
     color: var(--muted);
     font-size: 0.84rem;

@@ -19,7 +19,7 @@
 
 <PageTitle>Settings</PageTitle>
 
-<ToastStack Messages="_toasts" />
+<ToastStack Messages="_toasts" OnDismiss="DismissToast" />
 @foreach (var notice in _keyNotices.ToArray())
 {
     <div class="settings-help update-result failed" role="alert" data-testid="api-key-notice">
@@ -57,14 +57,27 @@
     }
     else
     {
-        <EditForm EditContext="_editContext">
-            <div class="settings-actions sticky" aria-live="polite">
-                <span class="@SettingsDirtyClass">@SettingsDirtyText</span>
-                <button class="tool-button primary-action" type="button" title="Save integration settings" @onclick="SaveAsync" disabled="@_isSaving">
-                    @(_isSaving ? "Saving..." : "Save settings")
-                </button>
-            </div>
+        // Input that arrives late belongs to the form it was made on, so every handler keeps its own form.
+        var form = _form;
+        <div class="settings-actions sticky">
+            @if (_conflict is { } conflict)
+            {
+                <div class="settings-conflict" role="alert" data-testid="settings-conflict">
+                    <strong>Not saved: @string.Join(", ", conflict.Parts) changed on another page.</strong>
+                    <span>Reload saved drops the changes on this page. Overwrite with mine drops what the other page saved.</span>
+                    <div class="settings-action-row compact">
+                        <button type="button" class="tool-button compact-command" disabled="@IsBusy" @onclick="() => ReloadSavedAsync(conflict)">Reload saved</button>
+                        <button type="button" class="tool-button compact-command" disabled="@IsBusy" @onclick="() => OverwriteSavedAsync(conflict)">Overwrite with mine</button>
+                    </div>
+                </div>
+            }
+            <span class="@SettingsDirtyClass" role="status">@SettingsDirtyText</span>
+            <button @ref="_saveButton" class="tool-button primary-action" type="button" title="Save integration settings" @onclick="SaveAsync" disabled="@IsBusy">
+                @(_isSaving ? "Saving..." : "Save settings")
+            </button>
+        </div>
 
+        <EditForm @key="form" EditContext="form.EditContext">
             <section class="settings-grid">
                 <article class="settings-panel local-status-center" data-testid="local-status-center" aria-label="Local status center">
                     <div class="settings-panel-header">
@@ -184,7 +197,8 @@
                         <SettingsBackupRestorePanel @bind-BackupJson="_backupJson"
                                                     @bind-IncludeSecrets="_includeBackupSecrets"
                                                     OnExport="ExportBackupAsync"
-                                                    OnImport="ImportBackupAsync" />
+                                                    OnImport="ImportBackupAsync"
+                                                    IsBusy="IsBusy" />
                     </div>
                 </article>
 
@@ -356,7 +370,7 @@
                             </div>
                         </div>
                         <label class="switch-row">
-                            <InputCheckbox @bind-Value="_settings.Sonarr.Enabled" />
+                            <InputCheckbox @bind-Value="form.Values.Sonarr.Enabled" />
                             <span>Enabled</span>
                         </label>
                     </div>
@@ -364,43 +378,43 @@
                     <div class="settings-fields">
                         <label>
                             <span>URL</span>
-                            <InputText class="settings-input" aria-label="Sonarr URL" @bind-Value="_settings.Sonarr.BaseUrl" />
+                            <InputText class="settings-input" aria-label="Sonarr URL" @bind-Value="form.Values.Sonarr.BaseUrl" />
                         </label>
 
                         <label>
                             <span>API key</span>
-                            @SecretInput(SecretField.SonarrApiKey, "Sonarr API key")
+                            @SecretInput(form, SecretField.SonarrApiKey, "Sonarr API key")
                         </label>
 
                         <label>
                             <span>Tag on add</span>
-                            <InputText class="settings-input" aria-label="Sonarr tag on add" @bind-Value="_settings.Sonarr.TagOnAdd" />
+                            <InputText class="settings-input" aria-label="Sonarr tag on add" @bind-Value="form.Values.Sonarr.TagOnAdd" />
                             <small class="settings-help">Created if missing. Leave empty to add without a tag.</small>
                         </label>
 
                         <label>
                             <span>Root folder path</span>
-                            <InputText class="settings-input" list="sonarr-root-folders" aria-label="Sonarr root folder path" @bind-Value="_settings.Sonarr.RootFolderPath" />
+                            <InputText class="settings-input" list="sonarr-root-folders" aria-label="Sonarr root folder path" disabled="@_isLoadingSonarr" @bind-Value="form.Values.Sonarr.RootFolderPath" />
                             <datalist id="sonarr-root-folders">
-                                @foreach (var root in _sonarrOptions.RootFolders)
+                                @foreach (var root in form.SonarrOptions.RootFolders)
                                 {
                                     <option value="@root.Path">@root.Path</option>
                                 }
                             </datalist>
                         </label>
 
-                        @if (_sonarrOptions.QualityProfiles.Count > 0)
+                        @if (form.SonarrOptions.QualityProfiles.Count > 0)
                         {
                             <label>
                                 <span>Quality profile</span>
-                                <InputSelect class="settings-input" aria-label="Sonarr quality profile" @bind-Value="_settings.Sonarr.QualityProfileId">
+                                <InputSelect class="settings-input" aria-label="Sonarr quality profile" @bind-Value="form.Values.Sonarr.QualityProfileId">
                                     <option value="">Select a profile</option>
-                                    @if (_settings.Sonarr.QualityProfileId is > 0
-                                                                    && !_sonarrOptions.QualityProfiles.Any(profile => profile.Id == _settings.Sonarr.QualityProfileId.Value))
+                                    @if (form.Values.Sonarr.QualityProfileId is > 0
+                                                                    && !form.SonarrOptions.QualityProfiles.Any(profile => profile.Id == form.Values.Sonarr.QualityProfileId.Value))
                                     {
-                                        <option value="@_settings.Sonarr.QualityProfileId.Value">Current ID @_settings.Sonarr.QualityProfileId.Value</option>
+                                        <option value="@form.Values.Sonarr.QualityProfileId.Value">Current ID @form.Values.Sonarr.QualityProfileId.Value</option>
                                     }
-                                    @foreach (var profile in _sonarrOptions.QualityProfiles)
+                                    @foreach (var profile in form.SonarrOptions.QualityProfiles)
                                     {
                                         <option value="@profile.Id">@profile.Name</option>
                                     }
@@ -411,17 +425,17 @@
                         {
                             <label>
                                 <span>Quality profile ID</span>
-                                <InputNumber class="settings-input" aria-label="Sonarr quality profile ID" @bind-Value="_settings.Sonarr.QualityProfileId" />
+                                <InputNumber class="settings-input" aria-label="Sonarr quality profile ID" disabled="@_isLoadingSonarr" @bind-Value="form.Values.Sonarr.QualityProfileId" />
                                 <small class="settings-help">Load Sonarr options to select by profile name.</small>
                             </label>
                         }
 
-                        @if (_sonarrOptions.QualityProfiles.Count > 0)
+                        @if (form.SonarrOptions.QualityProfiles.Count > 0)
                         {
                             <div class="settings-selected-note" aria-label="Selected Sonarr quality profile">
-                                @foreach (var profile in _sonarrOptions.QualityProfiles)
+                                @foreach (var profile in form.SonarrOptions.QualityProfiles)
                                 {
-                                    @if (_settings.Sonarr.QualityProfileId == profile.Id)
+                                    @if (form.Values.Sonarr.QualityProfileId == profile.Id)
                                     {
                                         <span>Selected: @profile.Name</span>
                                     }
@@ -431,7 +445,7 @@
 
                         <label>
                             <span>Series type</span>
-                            <InputSelect class="settings-input" aria-label="Sonarr series type" @bind-Value="_settings.Sonarr.SeriesType">
+                            <InputSelect class="settings-input" aria-label="Sonarr series type" @bind-Value="form.Values.Sonarr.SeriesType">
                                 <option value="standard">Standard</option>
                                 <option value="daily">Daily</option>
                                 <option value="anime">Anime</option>
@@ -440,7 +454,7 @@
 
                         <label>
                             <span>Monitor</span>
-                            <InputSelect class="settings-input" aria-label="Sonarr monitor mode" @bind-Value="_settings.Sonarr.Monitor">
+                            <InputSelect class="settings-input" aria-label="Sonarr monitor mode" @bind-Value="form.Values.Sonarr.Monitor">
                                 <option value="all">All episodes</option>
                                 <option value="future">Future episodes</option>
                                 <option value="missing">Missing episodes</option>
@@ -452,12 +466,12 @@
                         </label>
 
                         <label class="switch-row">
-                            <InputCheckbox @bind-Value="_settings.Sonarr.SeasonFolder" />
+                            <InputCheckbox @bind-Value="form.Values.Sonarr.SeasonFolder" />
                             <span>Use season folders</span>
                         </label>
 
                         <label class="switch-row">
-                            <InputCheckbox @bind-Value="_settings.Sonarr.SearchOnAdd" />
+                            <InputCheckbox @bind-Value="form.Values.Sonarr.SearchOnAdd" />
                             <span>Search for missing episodes after add</span>
                         </label>
                     </div>
@@ -477,7 +491,7 @@
                             </div>
                         </div>
                         <label class="switch-row">
-                            <InputCheckbox @bind-Value="_settings.Radarr.Enabled" />
+                            <InputCheckbox @bind-Value="form.Values.Radarr.Enabled" />
                             <span>Enabled</span>
                         </label>
                     </div>
@@ -485,43 +499,43 @@
                     <div class="settings-fields">
                         <label>
                             <span>URL</span>
-                            <InputText class="settings-input" aria-label="Radarr URL" @bind-Value="_settings.Radarr.BaseUrl" />
+                            <InputText class="settings-input" aria-label="Radarr URL" @bind-Value="form.Values.Radarr.BaseUrl" />
                         </label>
 
                         <label>
                             <span>API key</span>
-                            @SecretInput(SecretField.RadarrApiKey, "Radarr API key")
+                            @SecretInput(form, SecretField.RadarrApiKey, "Radarr API key")
                         </label>
 
                         <label>
                             <span>Tag on add</span>
-                            <InputText class="settings-input" aria-label="Radarr tag on add" @bind-Value="_settings.Radarr.TagOnAdd" />
+                            <InputText class="settings-input" aria-label="Radarr tag on add" @bind-Value="form.Values.Radarr.TagOnAdd" />
                             <small class="settings-help">Created if missing. Leave empty to add without a tag.</small>
                         </label>
 
                         <label>
                             <span>Root folder path</span>
-                            <InputText class="settings-input" list="radarr-root-folders" aria-label="Radarr root folder path" @bind-Value="_settings.Radarr.RootFolderPath" />
+                            <InputText class="settings-input" list="radarr-root-folders" aria-label="Radarr root folder path" disabled="@_isLoadingRadarr" @bind-Value="form.Values.Radarr.RootFolderPath" />
                             <datalist id="radarr-root-folders">
-                                @foreach (var root in _radarrOptions.RootFolders)
+                                @foreach (var root in form.RadarrOptions.RootFolders)
                                 {
                                     <option value="@root.Path">@root.Path</option>
                                 }
                             </datalist>
                         </label>
 
-                        @if (_radarrOptions.QualityProfiles.Count > 0)
+                        @if (form.RadarrOptions.QualityProfiles.Count > 0)
                         {
                             <label>
                                 <span>Quality profile</span>
-                                <InputSelect class="settings-input" aria-label="Radarr quality profile" @bind-Value="_settings.Radarr.QualityProfileId">
+                                <InputSelect class="settings-input" aria-label="Radarr quality profile" @bind-Value="form.Values.Radarr.QualityProfileId">
                                     <option value="">Select a profile</option>
-                                    @if (_settings.Radarr.QualityProfileId is > 0
-                                                                    && !_radarrOptions.QualityProfiles.Any(profile => profile.Id == _settings.Radarr.QualityProfileId.Value))
+                                    @if (form.Values.Radarr.QualityProfileId is > 0
+                                                                    && !form.RadarrOptions.QualityProfiles.Any(profile => profile.Id == form.Values.Radarr.QualityProfileId.Value))
                                     {
-                                        <option value="@_settings.Radarr.QualityProfileId.Value">Current ID @_settings.Radarr.QualityProfileId.Value</option>
+                                        <option value="@form.Values.Radarr.QualityProfileId.Value">Current ID @form.Values.Radarr.QualityProfileId.Value</option>
                                     }
-                                    @foreach (var profile in _radarrOptions.QualityProfiles)
+                                    @foreach (var profile in form.RadarrOptions.QualityProfiles)
                                     {
                                         <option value="@profile.Id">@profile.Name</option>
                                     }
@@ -532,17 +546,17 @@
                         {
                             <label>
                                 <span>Quality profile ID</span>
-                                <InputNumber class="settings-input" aria-label="Radarr quality profile ID" @bind-Value="_settings.Radarr.QualityProfileId" />
+                                <InputNumber class="settings-input" aria-label="Radarr quality profile ID" disabled="@_isLoadingRadarr" @bind-Value="form.Values.Radarr.QualityProfileId" />
                                 <small class="settings-help">Load Radarr options to select by profile name.</small>
                             </label>
                         }
 
-                        @if (_radarrOptions.QualityProfiles.Count > 0)
+                        @if (form.RadarrOptions.QualityProfiles.Count > 0)
                         {
                             <div class="settings-selected-note" aria-label="Selected Radarr quality profile">
-                                @foreach (var profile in _radarrOptions.QualityProfiles)
+                                @foreach (var profile in form.RadarrOptions.QualityProfiles)
                                 {
-                                    @if (_settings.Radarr.QualityProfileId == profile.Id)
+                                    @if (form.Values.Radarr.QualityProfileId == profile.Id)
                                     {
                                         <span>Selected: @profile.Name</span>
                                     }
@@ -552,7 +566,7 @@
 
                         <label>
                             <span>Minimum availability</span>
-                            <InputSelect class="settings-input" aria-label="Radarr minimum availability" @bind-Value="_settings.Radarr.MinimumAvailability">
+                            <InputSelect class="settings-input" aria-label="Radarr minimum availability" @bind-Value="form.Values.Radarr.MinimumAvailability">
                                 <option value="announced">Announced</option>
                                 <option value="inCinemas">In cinemas</option>
                                 <option value="released">Released</option>
@@ -561,12 +575,12 @@
                         </label>
 
                         <label class="switch-row">
-                            <InputCheckbox @bind-Value="_settings.Radarr.Monitored" />
+                            <InputCheckbox @bind-Value="form.Values.Radarr.Monitored" />
                             <span>Monitor movie</span>
                         </label>
 
                         <label class="switch-row">
-                            <InputCheckbox @bind-Value="_settings.Radarr.SearchOnAdd" />
+                            <InputCheckbox @bind-Value="form.Values.Radarr.SearchOnAdd" />
                             <span>Search for movie after add</span>
                         </label>
                     </div>
@@ -603,34 +617,34 @@
 
                             <label>
                                 <span>TMDb API read access token</span>
-                                @SecretInput(SecretField.TmdbBearerToken, "TMDb API read access token", "tmdb-token")
+                                @SecretInput(form, SecretField.TmdbBearerToken, "TMDb API read access token", "tmdb-token")
                                 <small class="settings-help">Required for live calendar data.</small>
                             </label>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Tvmaze.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Tvmaze.Enabled" />
                                 <span>Enable TVmaze enrichment</span>
                             </label>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Tvmaze.EnableScheduleDiscovery" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Tvmaze.EnableScheduleDiscovery" />
                                 <span>Enable TVmaze schedule discovery</span>
                             </label>
 
                             <label>
                                 <span>TVmaze schedule countries</span>
-                                <InputText class="settings-input" aria-label="TVmaze schedule countries" @bind-Value="_tvmazeScheduleCountries" />
+                                <InputText class="settings-input" aria-label="TVmaze schedule countries" @bind-Value="form.TvmazeScheduleCountries" />
                                 <small class="settings-help">Comma-separated country codes, for example BE, US, GB, AU. Leave empty for global web schedules only.</small>
                             </label>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Trakt.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Trakt.Enabled" />
                                 <span>Enable Trakt calendar candidates</span>
                             </label>
 
                             <label>
                                 <span>Trakt client ID</span>
-                                @SecretInput(SecretField.TraktClientId, "Trakt client ID")
+                                @SecretInput(form, SecretField.TraktClientId, "Trakt client ID")
                                 <small class="settings-help">Only the client ID is needed for the public calendar endpoints.</small>
                             </label>
 
@@ -648,24 +662,24 @@
                             </div>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Watchmode.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Watchmode.Enabled" />
                                 <span>Enable Watchmode availability</span>
                             </label>
 
                             <label>
                                 <span>Watchmode API key</span>
-                                @SecretInput(SecretField.WatchmodeApiKey, "Watchmode API key")
+                                @SecretInput(form, SecretField.WatchmodeApiKey, "Watchmode API key")
                                 <small class="settings-help">Used only as a fallback for streaming availability when TMDb has no provider data.</small>
                             </label>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Watchmode.EnableAvailabilityEnrichment" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Watchmode.EnableAvailabilityEnrichment" />
                                 <span>Enable Watchmode availability fallback</span>
                             </label>
 
                             <label>
                                 <span>Watchmode regions</span>
-                                <InputText class="settings-input" aria-label="Watchmode regions" @bind-Value="_watchmodeRegions" />
+                                <InputText class="settings-input" aria-label="Watchmode regions" @bind-Value="form.WatchmodeRegions" />
                                 <small class="settings-help">Comma-separated country codes. Used when TMDb has no watch providers.</small>
                             </label>
                         </section>
@@ -682,18 +696,18 @@
                             </div>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Simkl.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Simkl.Enabled" />
                                 <span>Enable SIMKL sync state</span>
                             </label>
 
                             <label>
                                 <span>SIMKL client ID</span>
-                                @SecretInput(SecretField.SimklClientId, "SIMKL client ID")
+                                @SecretInput(form, SecretField.SimklClientId, "SIMKL client ID")
                             </label>
 
                             <label>
                                 <span>SIMKL client secret</span>
-                                @SecretInput(SecretField.SimklClientSecret, "SIMKL client secret")
+                                @SecretInput(form, SecretField.SimklClientSecret, "SIMKL client secret")
                             </label>
 
                             <div class="simkl-connect" aria-label="SIMKL connection">
@@ -708,11 +722,11 @@
                                           data-testid="simkl-auth-status">@SimklStatusText</span>
                                 </div>
 
-                                <button class="tool-button primary-action settings-secondary" type="button" aria-label="@SimklConnectButtonText" @onclick="ConnectSimklAsync" disabled="@_isRequestingSimklPin">
+                                <button class="tool-button primary-action settings-secondary" type="button" aria-label="@SimklConnectButtonText" @onclick="ConnectSimklAsync" disabled="@IsBusy">
                                     @(_isRequestingSimklPin ? "Starting SIMKL..." : SimklConnectButtonText)
                                 </button>
 
-                                @if (_simklPinCode is { Success: true } simklPinCode)
+                                @if (_simklConnection?.Pin is { } simklPinCode)
                                 {
                                     <div class="simkl-pin-panel"
                                          aria-label="SIMKL authorization code"
@@ -735,13 +749,13 @@
 
                             <label>
                                 <span>SIMKL access token</span>
-                                @SecretInput(SecretField.SimklAccessToken, "SIMKL access token")
+                                @SecretInput(form, SecretField.SimklAccessToken, "SIMKL access token")
                                 <small class="settings-help">Continuous sync remains idle until an OAuth access token is saved.</small>
                             </label>
 
                             <label>
                                 <span>SIMKL activity check interval</span>
-                                <InputNumber class="settings-input" aria-label="SIMKL activity check interval minutes" @bind-Value="_settings.Sources.Simkl.MinimumActivityCheckMinutes" />
+                                <InputNumber class="settings-input" aria-label="SIMKL activity check interval minutes" @bind-Value="form.Values.Sources.Simkl.MinimumActivityCheckMinutes" />
                                 <small class="settings-help">Recommended: 30 minutes. This only checks SIMKL activity before a sync; it is not a background polling timer.</small>
                             </label>
                         </section>
@@ -758,13 +772,13 @@
                             </div>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Omdb.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Omdb.Enabled" />
                                 <span>Enable OMDb ratings</span>
                             </label>
 
                             <label>
                                 <span>OMDb API key</span>
-                                @SecretInput(SecretField.OmdbApiKey, "OMDb API key")
+                                @SecretInput(form, SecretField.OmdbApiKey, "OMDb API key")
                             </label>
                         </section>
 
@@ -782,27 +796,27 @@
                             </div>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Fanart.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Fanart.Enabled" />
                                 <span>Enable Fanart.tv artwork</span>
                             </label>
 
                             <label>
                                 <span>Fanart.tv API key</span>
-                                @SecretInput(SecretField.FanartApiKey, "Fanart.tv API key")
+                                @SecretInput(form, SecretField.FanartApiKey, "Fanart.tv API key")
                             </label>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.TheTvdb.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.TheTvdb.Enabled" />
                                 <span>Enable TheTVDB artwork</span>
                             </label>
 
                             <label>
                                 <span>TheTVDB API key</span>
-                                @SecretInput(SecretField.TheTvdbApiKey, "TheTVDB API key")
+                                @SecretInput(form, SecretField.TheTvdbApiKey, "TheTVDB API key")
                             </label>
 
                             <label class="switch-row">
-                                <InputCheckbox @bind-Value="_settings.Sources.Wikimedia.Enabled" />
+                                <InputCheckbox @bind-Value="form.Values.Sources.Wikimedia.Enabled" />
                                 <span>Enable Wikimedia/Commons fallback</span>
                             </label>
                         </section>

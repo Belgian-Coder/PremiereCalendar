@@ -3,7 +3,7 @@
         <strong>Backup</strong>
         <div class="settings-action-row compact">
             <button class="tool-button settings-secondary" type="button" @onclick="OnExport">Export</button>
-            <button class="tool-button settings-secondary" type="button" @onclick="OnImport" disabled="@string.IsNullOrWhiteSpace(BackupJson)">Import</button>
+            <button class="tool-button settings-secondary" type="button" @onclick="OnImport" disabled="@(IsBusy || string.IsNullOrWhiteSpace(BackupJson))">Import</button>
         </div>
     </div>
     <label class="switch-row compact">
@@ -24,6 +24,7 @@
     [Parameter] public EventCallback<bool> IncludeSecretsChanged { get; set; }
     [Parameter] public EventCallback OnExport { get; set; }
     [Parameter] public EventCallback OnImport { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
 
     private Task ToggleSecrets(ChangeEventArgs args) =>
         IncludeSecretsChanged.InvokeAsync(args.Value is true || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase));

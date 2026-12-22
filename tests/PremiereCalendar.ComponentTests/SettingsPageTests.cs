@@ -12,7 +12,7 @@ using PremiereCalendar.Services;
 
 namespace PremiereCalendar.ComponentTests;
 
-public sealed class SettingsPageTests : BunitContext
+public sealed partial class SettingsPageTests : BunitContext
 {
     private readonly FakeViewSyncService _viewSyncService = new();
     private readonly InMemoryAppStateStore _appStateStore = new();
@@ -522,8 +522,8 @@ public sealed class SettingsPageTests : BunitContext
 
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
 
-        component.WaitForElement("button[aria-label='Connect SIMKL']");
-        component.Find("button[aria-label='Connect SIMKL']").Click();
+        component.WaitForElement("button[aria-label='Reconnect SIMKL']");
+        component.Find("button[aria-label='Reconnect SIMKL']").Click();
         component.WaitForElement("button[aria-label='I authorized SIMKL - save token']");
 
         component.Find("input[aria-label='SIMKL access token']").Change("typed-token-draft");
@@ -1236,7 +1236,7 @@ public sealed class SettingsPageTests : BunitContext
         component.Find("input[aria-label='Sync viewing on this browser']").Change(true);
         component.Find("input[aria-label='This device name']").Change("Kitchen tablet");
         component.Find("select[aria-label='View sync group']").Change("group-a");
-        component.Find("button[aria-label='Add this browser to view sync']").Click();
+        component.Find("button[aria-label='Save view sync settings']").Click();
 
         component.WaitForAssertion(() =>
         {
@@ -1318,7 +1318,7 @@ public sealed class SettingsPageTests : BunitContext
             Assert.NotEmpty(component.FindAll("[data-testid='view-sync-me-badge']"));
         });
         component.Find("input[aria-label='New view sync group name']").Change("Bedroom");
-        component.Find("button[aria-label='Create view sync group']").Click();
+        component.Find("button[aria-label='Create group for view sync']").Click();
         component.Find("button[aria-label='Ungroup this device']").Click();
 
         component.WaitForAssertion(() =>
@@ -1471,24 +1471,48 @@ public sealed class SettingsPageTests : BunitContext
 
     private sealed class FakeIntegrationSettingsStore : IIntegrationSettingsStore
     {
+        private long _revision;
         public IntegrationSettings Settings { get; set; } = new();
         public bool FailSave { get; set; }
+
+        /// <summary>Holds every save until it is completed.</summary>
+        public TaskCompletionSource? SaveGate { get; set; }
 
         // Like the database-backed store, hand out independent copies so unsaved page edits are not "persisted".
         public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(Clone(Settings));
+            var settings = Clone(Settings);
+            settings.Revision = _revision;
+            return Task.FromResult(settings);
         }
 
-        public Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
+        // Like the database-backed store, refuse settings that were read before the last save.
+        public async Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
         {
+            if (SaveGate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
+            if (settings.Revision != _revision)
+            {
+                throw new SettingsChangedException();
+            }
+
             if (FailSave)
             {
                 throw new IOException("Settings database is unavailable.");
             }
 
             Settings = Clone(settings);
-            return Task.CompletedTask;
+            settings.Revision = ++_revision;
+        }
+
+        public async Task ChangeElsewhereAsync(Action<IntegrationSettings> change)
+        {
+            var settings = await GetAsync();
+            change(settings);
+            await SaveAsync(settings);
         }
 
         private static IntegrationSettings Clone(IntegrationSettings settings)
@@ -1518,17 +1542,25 @@ public sealed class SettingsPageTests : BunitContext
         }
 
         public string? LastSonarrApiKey { get; private set; }
+
+        /// <summary>Holds the answer of Sonarr until it is completed.</summary>
+        public TaskCompletionSource? SonarrGate { get; set; }
         public int SonarrCallCount { get; private set; }
 
-        public Task<ArrConnectionOptions> GetSonarrOptionsAsync(
+        public async Task<ArrConnectionOptions> GetSonarrOptionsAsync(
             SonarrIntegrationSettings settings,
             CancellationToken cancellationToken = default)
         {
             LastSonarrApiKey = settings.ApiKey;
             SonarrCallCount++;
-            return Task.FromResult(new ArrConnectionOptions(
+            if (SonarrGate is { } gate)
+            {
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
+            return new ArrConnectionOptions(
                 [new ArrRootFolder(1, "/series", 1000)],
-                [new ArrOption(4, "HD-1080p"), new ArrOption(7, "HD-720p")]));
+                [new ArrOption(4, "HD-1080p"), new ArrOption(7, "HD-720p")]);
         }
 
         public Task<ArrConnectionOptions> GetRadarrOptionsAsync(
@@ -1560,16 +1592,29 @@ public sealed class SettingsPageTests : BunitContext
             return Task.FromResult(new SimklSyncResult(SimklSyncStatus.Disabled));
         }
 
-        public Task<SimklPinCodeResult> RequestPinCodeAsync(CancellationToken cancellationToken)
+        public List<string> UsedClientIds { get; } = [];
+
+        /// <summary>Holds the first request for a code, or the first check of it, until it is completed.</summary>
+        public TaskCompletionSource<SimklPinCodeResult>? PinCodeGate { get; set; }
+        public TaskCompletionSource<SimklPinStatusResult>? FirstCheck { get; set; }
+
+        public Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken)
         {
             RequestPinCodeCallCount++;
-            return Task.FromResult(PinCodeResult);
+            UsedClientIds.Add(clientId);
+            return PinCodeGate?.Task ?? Task.FromResult(PinCodeResult);
         }
 
-        public Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, CancellationToken cancellationToken)
+        public Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, string clientId, CancellationToken cancellationToken)
         {
             CheckPinCodeCallCount++;
             LastCheckedUserCode = userCode;
+            UsedClientIds.Add(clientId);
+            if (CheckPinCodeCallCount == 1 && FirstCheck is not null)
+            {
+                return FirstCheck.Task;
+            }
+
             if (PinStatusFailures.Count > 0)
             {
                 throw PinStatusFailures.Dequeue();

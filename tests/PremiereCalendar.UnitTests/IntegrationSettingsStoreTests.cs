@@ -9,6 +9,70 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
     private readonly PostgresTestDatabase _database = PostgresTestDatabase.Create();
 
     [Fact]
+    public async Task SaveAsync_RefusesSettingsThatWereReadBeforeTheLastSave()
+    {
+        var store = new IntegrationSettingsStore(_database.Options);
+        var token = TestContext.Current.CancellationToken;
+        var first = await store.GetAsync(token);
+        var second = await store.GetAsync(token);
+        first.Sonarr.TagOnAdd = "first";
+        await store.SaveAsync(first, token);
+
+        second.Sonarr.TagOnAdd = "second";
+        await Assert.ThrowsAsync<SettingsChangedException>(() => store.SaveAsync(second, token));
+        Assert.Equal("first", (await store.GetAsync(token)).Sonarr.TagOnAdd);
+        Assert.Equal("first", (await new IntegrationSettingsStore(_database.Options).GetAsync(token)).Sonarr.TagOnAdd);
+
+        // A saved copy can be saved again, and a fresh read can always be saved.
+        first.Sonarr.TagOnAdd = "again";
+        await store.SaveAsync(first, token);
+        await store.SaveAsync(await store.GetAsync(token), token);
+        Assert.Equal("again", (await store.GetAsync(token)).Sonarr.TagOnAdd);
+    }
+
+    [Fact]
+    public async Task SaveAsync_LetsOneOfManySimultaneousSavesThrough()
+    {
+        var store = new IntegrationSettingsStore(_database.Options);
+        var token = TestContext.Current.CancellationToken;
+        var copies = await Task.WhenAll(Enumerable.Range(0, 10).Select(async number =>
+        {
+            var settings = await store.GetAsync(token);
+            settings.Sonarr.TagOnAdd = $"tag-{number}";
+            return settings;
+        }));
+
+        var saved = await Task.WhenAll(copies.Select(async settings =>
+        {
+            try { await store.SaveAsync(settings, token); return settings.Sonarr.TagOnAdd; }
+            catch (SettingsChangedException) { return null; }
+        }));
+
+        Assert.Equal((await store.GetAsync(token)).Sonarr.TagOnAdd, Assert.Single(saved, tag => tag is not null));
+    }
+
+    [Fact]
+    public async Task ASavedFormMatchesWhatTheStoreReturns()
+    {
+        // Otherwise the Settings page would name parts as "changed on another page" that nobody changed.
+        var store = new IntegrationSettingsStore(_database.Options);
+        var token = TestContext.Current.CancellationToken;
+        var form = new PremiereCalendar.Components.Pages.SettingsForm(await store.GetAsync(token));
+        form.Values.Sonarr.BaseUrl = " http://sonarr.test ";
+        form.Values.Radarr.TagOnAdd = "";
+        form.TvmazeScheduleCountries = "us, be, us";
+        form.WatchmodeRegions = "";
+        form.TypeSecret(PremiereCalendar.Components.Pages.SecretField.OmdbApiKey, " key ");
+        var save = form.BeginSave();
+        await store.SaveAsync(save.Values, token);
+        form.CompleteSave(save);
+
+        Assert.Empty(form.ChangedElsewhere(await store.GetAsync(token)));
+        Assert.Empty(form.ChangedElsewhere(await new IntegrationSettingsStore(_database.Options).GetAsync(token)));
+        Assert.False(form.HasUnsavedChanges);
+    }
+
+    [Fact]
     public async Task IntegrationSettingsStore_RoundTripsIntegrationParameters()
     {
         var store = new IntegrationSettingsStore(_database.Options);

@@ -1,10 +1,35 @@
+using System.Text.Json.Serialization;
+
 namespace PremiereCalendar.Models;
 
 public sealed record IntegrationSettings
 {
+    /// <summary>Which saved version these values come from. A save is refused when the store holds a newer one.</summary>
+    [JsonIgnore]
+    public long Revision { get; set; }
+
     public SonarrIntegrationSettings Sonarr { get; set; } = new();
     public RadarrIntegrationSettings Radarr { get; set; } = new();
     public SourceIntegrationSettings Sources { get; set; } = new();
+
+    /// <summary>An independent copy: changing it never changes this one.</summary>
+    public IntegrationSettings Copy() => this with
+    {
+        Sonarr = Sonarr with { },
+        Radarr = Radarr with { },
+        Sources = new SourceIntegrationSettings
+        {
+            Tmdb = Sources.Tmdb with { },
+            Tvmaze = Sources.Tvmaze with { ScheduleCountries = [.. Sources.Tvmaze.ScheduleCountries] },
+            Trakt = Sources.Trakt with { },
+            Omdb = Sources.Omdb with { },
+            Fanart = Sources.Fanart with { },
+            TheTvdb = Sources.TheTvdb with { },
+            Wikimedia = Sources.Wikimedia with { },
+            Watchmode = Sources.Watchmode with { Regions = [.. Sources.Watchmode.Regions] },
+            Simkl = Sources.Simkl with { }
+        }
+    };
 }
 
 public sealed record SonarrIntegrationSettings

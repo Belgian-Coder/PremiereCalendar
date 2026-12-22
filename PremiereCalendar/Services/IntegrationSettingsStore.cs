@@ -13,6 +13,9 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
     private readonly IConfiguration? _configuration;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IntegrationSettings? _cachedSettings;
+
+    // Counts the saves of this process. No page survives a restart, so it does not have to be stored.
+    private long _revision;
     private bool _initialized;
 
     public IntegrationSettingsStore(
@@ -31,7 +34,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
             await EnsureInitializedAsync(cancellationToken);
             if (_cachedSettings is not null)
             {
-                return CloneSettings(_cachedSettings);
+                return _cachedSettings.Copy();
             }
 
             await using var connection = CreateConnection();
@@ -51,8 +54,9 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
                 values[reader.GetString(0)] = reader.GetString(1);
             }
 
-            _cachedSettings = CloneSettings(MapSettings(values));
-            return CloneSettings(_cachedSettings);
+            _cachedSettings = MapSettings(values);
+            _cachedSettings.Revision = _revision;
+            return _cachedSettings.Copy();
         }
         finally
         {
@@ -66,6 +70,11 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
         try
         {
             await EnsureInitializedAsync(cancellationToken);
+            if (settings.Revision != _revision)
+            {
+                throw new SettingsChangedException();
+            }
+
             await using var connection = CreateConnection();
             await connection.OpenAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -88,11 +97,10 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            await transaction.CommitAsync(cancellationToken);
-            _cachedSettings = CloneSettings(MapSettings(parameters.ToDictionary(
-                parameter => parameter.Key,
-                parameter => parameter.Value,
-                StringComparer.OrdinalIgnoreCase)));
+            // From here on the values may be stored even when the answer gets lost, so read them again next time.
+            _cachedSettings = null;
+            settings.Revision = ++_revision;
+            await transaction.CommitAsync(CancellationToken.None);
         }
         finally
         {
@@ -219,92 +227,6 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
                     AccessToken = GetStringAllowEmpty(values, "Sources.Simkl.AccessToken", ""),
                     MinimumActivityCheckMinutes = GetInt(values, "Sources.Simkl.MinimumActivityCheckMinutes")
                         ?? GetConfigInt("Simkl:MinimumActivityCheckMinutes")
-                }
-            }
-        };
-    }
-
-    private static IntegrationSettings CloneSettings(IntegrationSettings settings)
-    {
-        return new IntegrationSettings
-        {
-            Sonarr = new SonarrIntegrationSettings
-            {
-                Enabled = settings.Sonarr.Enabled,
-                BaseUrl = settings.Sonarr.BaseUrl,
-                ApiKey = settings.Sonarr.ApiKey,
-                RootFolderPath = settings.Sonarr.RootFolderPath,
-                QualityProfileId = settings.Sonarr.QualityProfileId,
-                SeriesType = settings.Sonarr.SeriesType,
-                Monitor = settings.Sonarr.Monitor,
-                SeasonFolder = settings.Sonarr.SeasonFolder,
-                SearchOnAdd = settings.Sonarr.SearchOnAdd,
-                TagOnAdd = settings.Sonarr.TagOnAdd
-            },
-            Radarr = new RadarrIntegrationSettings
-            {
-                Enabled = settings.Radarr.Enabled,
-                BaseUrl = settings.Radarr.BaseUrl,
-                ApiKey = settings.Radarr.ApiKey,
-                RootFolderPath = settings.Radarr.RootFolderPath,
-                QualityProfileId = settings.Radarr.QualityProfileId,
-                MinimumAvailability = settings.Radarr.MinimumAvailability,
-                Monitored = settings.Radarr.Monitored,
-                SearchOnAdd = settings.Radarr.SearchOnAdd,
-                TagOnAdd = settings.Radarr.TagOnAdd
-            },
-            Sources = new SourceIntegrationSettings
-            {
-                Tmdb = new TmdbSourceSettings
-                {
-                    BearerToken = settings.Sources.Tmdb.BearerToken
-                },
-                Tvmaze = new TvmazeSourceSettings
-                {
-                    Enabled = settings.Sources.Tvmaze.Enabled,
-                    EnableScheduleDiscovery = settings.Sources.Tvmaze.EnableScheduleDiscovery,
-                    ScheduleCountries = [.. settings.Sources.Tvmaze.ScheduleCountries]
-                },
-                Trakt = new TraktSourceSettings
-                {
-                    Enabled = settings.Sources.Trakt.Enabled,
-                    ClientId = settings.Sources.Trakt.ClientId
-                },
-                Omdb = new OmdbSourceSettings
-                {
-                    Enabled = settings.Sources.Omdb.Enabled,
-                    ApiKey = settings.Sources.Omdb.ApiKey
-                },
-                Fanart = new FanartSourceSettings
-                {
-                    Enabled = settings.Sources.Fanart.Enabled,
-                    ApiKey = settings.Sources.Fanart.ApiKey
-                },
-                TheTvdb = new TheTvdbSourceSettings
-                {
-                    Enabled = settings.Sources.TheTvdb.Enabled,
-                    ApiKey = settings.Sources.TheTvdb.ApiKey
-                },
-                Wikimedia = new WikimediaSourceSettings
-                {
-                    Enabled = settings.Sources.Wikimedia.Enabled
-                },
-                Watchmode = new WatchmodeSourceSettings
-                {
-                    Enabled = settings.Sources.Watchmode.Enabled,
-                    ApiKey = settings.Sources.Watchmode.ApiKey,
-                    Regions = [.. settings.Sources.Watchmode.Regions],
-                    EnableReleaseDiscovery = settings.Sources.Watchmode.EnableReleaseDiscovery,
-                    EnableAvailabilityEnrichment = settings.Sources.Watchmode.EnableAvailabilityEnrichment,
-                    CacheHours = settings.Sources.Watchmode.CacheHours
-                },
-                Simkl = new SimklSourceSettings
-                {
-                    Enabled = settings.Sources.Simkl.Enabled,
-                    ClientId = settings.Sources.Simkl.ClientId,
-                    ClientSecret = settings.Sources.Simkl.ClientSecret,
-                    AccessToken = settings.Sources.Simkl.AccessToken,
-                    MinimumActivityCheckMinutes = settings.Sources.Simkl.MinimumActivityCheckMinutes
                 }
             }
         };

@@ -69,12 +69,12 @@ public sealed class SimklCalendarDiscoveryProviderTests
             return Task.FromResult(new SimklSyncResult(SimklSyncStatus.Disabled));
         }
 
-        public Task<SimklPinCodeResult> RequestPinCodeAsync(CancellationToken cancellationToken)
+        public Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken)
         {
             return Task.FromResult(new SimklPinCodeResult(false));
         }
 
-        public Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, CancellationToken cancellationToken)
+        public Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, string clientId, CancellationToken cancellationToken)
         {
             return Task.FromResult(new SimklPinStatusResult(SimklPinStatus.Disabled));
         }

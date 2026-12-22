@@ -10,26 +10,26 @@ namespace PremiereCalendar.Components.Pages;
 
 public partial class Settings
 {
-    private IntegrationSettings _settings = new();
-    private ArrConnectionOptions _sonarrOptions = new([], []);
-    private ArrConnectionOptions _radarrOptions = new([], []);
+    // Replaced as a whole by a reload or an import, never filled with other values: see SettingsForm.
+    private SettingsForm _form = new(new IntegrationSettings());
+
+    // Actions that write settings or replace the form take turns, in the order of the clicks.
+    private readonly SemaphoreSlim _turn = new(1, 1);
+    private int _actionsInTurn;
+    private SettingsConflict? _conflict;
+    private ElementReference _saveButton;
     private readonly List<ToastMessage> _toasts = [];
-    private string _tvmazeScheduleCountries = "";
-    private string _watchmodeRegions = "";
     private bool _isLoading = true;
     private bool _isSaving;
     private bool _isLoadingSonarr;
     private bool _isLoadingRadarr;
     private bool _isRequestingSimklPin;
     private bool _isCheckingSimklPin;
-    private SimklPinCodeResult? _simklPinCode;
+    private SimklConnection? _simklConnection;
     private string? _simklAuthorizationStatus;
     private string? _loadError;
     private string? _tmdbReturnUrl;
-    private CancellationTokenSource? _simklPinPollingCancellation;
     private readonly CancellationTokenSource _disposeCancellation = new();
-    private EditContext? _editContext;
-    private bool _isDirty;
     private bool _viewSyncLoaded;
     private bool _viewSyncEnabled;
     private bool _isSavingViewSync;
@@ -55,61 +55,12 @@ public partial class Settings
     private string _backupJson = "";
     private bool _includeBackupSecrets;
 
-    // Stored secrets are never rendered. Values typed into the write-only secret inputs live here
-    // until Save replaces the stored value; a blank input keeps whatever is already stored.
-    private readonly Dictionary<SecretField, string> _secretDrafts = [];
+    /// <summary>What was saved elsewhere, and the version that a choice in the notice is about.</summary>
+    private sealed record SettingsConflict(long Revision, IReadOnlyList<string> Parts);
 
-    private enum SecretField
-    {
-        SonarrApiKey,
-        RadarrApiKey,
-        TmdbBearerToken,
-        TraktClientId,
-        WatchmodeApiKey,
-        SimklClientId,
-        SimklClientSecret,
-        SimklAccessToken,
-        OmdbApiKey,
-        FanartApiKey,
-        TheTvdbApiKey
-    }
+    private const string NotSavedTitle = "Settings not saved";
 
-    private string StoredSecret(SecretField field) => field switch
-    {
-        SecretField.SonarrApiKey => _settings.Sonarr.ApiKey,
-        SecretField.RadarrApiKey => _settings.Radarr.ApiKey,
-        SecretField.TmdbBearerToken => _settings.Sources.Tmdb.BearerToken,
-        SecretField.TraktClientId => _settings.Sources.Trakt.ClientId,
-        SecretField.WatchmodeApiKey => _settings.Sources.Watchmode.ApiKey,
-        SecretField.SimklClientId => _settings.Sources.Simkl.ClientId,
-        SecretField.SimklClientSecret => _settings.Sources.Simkl.ClientSecret,
-        SecretField.SimklAccessToken => _settings.Sources.Simkl.AccessToken,
-        SecretField.OmdbApiKey => _settings.Sources.Omdb.ApiKey,
-        SecretField.FanartApiKey => _settings.Sources.Fanart.ApiKey,
-        SecretField.TheTvdbApiKey => _settings.Sources.TheTvdb.ApiKey,
-        _ => ""
-    };
-
-    private void StoreSecret(SecretField field, string value)
-    {
-        switch (field)
-        {
-            case SecretField.SonarrApiKey: _settings.Sonarr.ApiKey = value; break;
-            case SecretField.RadarrApiKey: _settings.Radarr.ApiKey = value; break;
-            case SecretField.TmdbBearerToken: _settings.Sources.Tmdb.BearerToken = value; break;
-            case SecretField.TraktClientId: _settings.Sources.Trakt.ClientId = value; break;
-            case SecretField.WatchmodeApiKey: _settings.Sources.Watchmode.ApiKey = value; break;
-            case SecretField.SimklClientId: _settings.Sources.Simkl.ClientId = value; break;
-            case SecretField.SimklClientSecret: _settings.Sources.Simkl.ClientSecret = value; break;
-            case SecretField.SimklAccessToken: _settings.Sources.Simkl.AccessToken = value; break;
-            case SecretField.OmdbApiKey: _settings.Sources.Omdb.ApiKey = value; break;
-            case SecretField.FanartApiKey: _settings.Sources.Fanart.ApiKey = value; break;
-            case SecretField.TheTvdbApiKey: _settings.Sources.TheTvdb.ApiKey = value; break;
-        }
-    }
-
-    private string _persistedSonarrBaseUrl = "";
-    private string _persistedRadarrBaseUrl = "";
+    private bool IsBusy => _actionsInTurn > 0;
 
     // Persistent (until dismissed) notices: a removed Arr key must not vanish with the 3 second toast.
     private readonly List<string> _keyNotices = [];
@@ -124,117 +75,140 @@ public partial class Settings
 
     private void DismissKeyNotice(string notice) => _keyNotices.Remove(notice);
 
-    private bool HasSecretDraft(SecretField field)
+    /// <summary>
+    /// Runs one action at a time. An action that was chosen on a form that was replaced in the meantime does nothing.
+    /// Closing the page does not stop a save that was already chosen.
+    /// </summary>
+    private async Task RunInTurnAsync(Func<SettingsForm, Task> action)
     {
-        return _secretDrafts.TryGetValue(field, out var draft) && !string.IsNullOrWhiteSpace(draft);
-    }
-
-    /// <summary>True when an Arr base URL was edited away from the saved one, so the saved key must not follow it.</summary>
-    private bool ArrUrlChanged(SecretField field) => field switch
-    {
-        SecretField.SonarrApiKey => !SecretHostBinding.SameBaseUrl(_settings.Sonarr.BaseUrl, _persistedSonarrBaseUrl),
-        SecretField.RadarrApiKey => !SecretHostBinding.SameBaseUrl(_settings.Radarr.BaseUrl, _persistedRadarrBaseUrl),
-        _ => false
-    };
-
-    private void RememberPersistedArrUrls()
-    {
-        _persistedSonarrBaseUrl = _settings.Sonarr.BaseUrl ?? "";
-        _persistedRadarrBaseUrl = _settings.Radarr.BaseUrl ?? "";
-    }
-
-    /// <summary>The value a connection test should use: a newly typed secret, otherwise the stored one (never for a changed Arr URL).</summary>
-    private string EffectiveSecret(SecretField field)
-    {
-        if (HasSecretDraft(field))
-        {
-            return _secretDrafts[field].Trim();
-        }
-
-        return ArrUrlChanged(field) ? "" : StoredSecret(field);
-    }
-
-    private Dictionary<SecretField, string> SnapshotSecrets()
-    {
-        return Enum.GetValues<SecretField>().ToDictionary(field => field, StoredSecret);
-    }
-
-    private void RestoreSecrets(Dictionary<SecretField, string> snapshot)
-    {
-        foreach (var (field, value) in snapshot)
-        {
-            StoreSecret(field, value);
-        }
-    }
-
-    /// <summary>Writes typed secrets into the settings and drops a saved Arr key whose URL changed without a new key.</summary>
-    private List<string> ApplyPendingSecrets()
-    {
-        var notices = new List<string>();
-        foreach (var (field, name) in new[] { (SecretField.SonarrApiKey, "Sonarr"), (SecretField.RadarrApiKey, "Radarr") })
-        {
-            if (ArrUrlChanged(field) && !HasSecretDraft(field) && !string.IsNullOrWhiteSpace(StoredSecret(field)))
-            {
-                StoreSecret(field, "");
-                notices.Add($"The {name} URL changed, so its saved API key was removed. Enter the API key again.");
-            }
-        }
-
-        foreach (var (field, draft) in _secretDrafts)
-        {
-            if (!string.IsNullOrWhiteSpace(draft))
-            {
-                StoreSecret(field, draft.Trim());
-            }
-        }
-
-        return notices;
-    }
-
-    /// <summary>Saves the settings with pending secrets; drafts only leave the pending state once the save succeeded.</summary>
-    private async Task<List<string>> PersistSettingsAsync(CancellationToken cancellationToken = default)
-    {
-        var snapshot = SnapshotSecrets();
-        var notices = ApplyPendingSecrets();
+        var form = _form;
+        _actionsInTurn++;
         try
         {
-            NormalizeSettings();
-            await SettingsStore.SaveAsync(_settings, cancellationToken);
+            await _turn.WaitAsync();
+            try
+            {
+                if (ReferenceEquals(form, _form)) await action(form);
+            }
+            finally
+            {
+                _turn.Release();
+            }
         }
-        catch
+        catch (Exception) when (_disposeCancellation.IsCancellationRequested)
         {
-            RestoreSecrets(snapshot);
-            throw;
         }
-
-        _secretDrafts.Clear();
-        RememberPersistedArrUrls();
-        return notices;
-    }
-
-    private void OnSecretChanged(SecretField field, string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
+        finally
         {
-            _secretDrafts.Remove(field);
-            return;
+            _actionsInTurn--;
+        }
+    }
+
+    /// <summary>
+    /// Saves everything on the form. When something else was saved since the form was loaded, nothing is saved and the
+    /// page asks which of the two to keep.
+    /// </summary>
+    private async Task<bool> SaveFormAsync(SettingsForm form, long? overwriteRevision = null)
+    {
+        var save = form.BeginSave(overwriteRevision);
+        try
+        {
+            await SettingsStore.SaveAsync(save.Values);
+        }
+        catch (SettingsChangedException)
+        {
+            var current = await SettingsStore.GetAsync();
+            var parts = form.ChangedElsewhere(current);
+            if (parts.Count > 0)
+            {
+                _conflict = new SettingsConflict(current.Revision, parts);
+                ShowToast(ToastKind.Error, NotSavedTitle, "They were also changed on another page. Choose at the top of this page which ones to keep.");
+                return false;
+            }
+
+            // The other save stored the same values, so there is nothing to choose.
+            save = form.BeginSave(current.Revision);
+            await SettingsStore.SaveAsync(save.Values);
         }
 
-        _secretDrafts[field] = value;
-        _isDirty = true;
+        form.CompleteSave(save);
+        SettleConflict();
+        foreach (var notice in save.Notices)
+        {
+            AddKeyNotice(notice);
+        }
+
+        if (!HasMissingTmdbToken())
+        {
+            _showTmdbRequiredNotice = false;
+        }
+
+        return true;
     }
 
-    private void ClearSecret(SecretField field)
+    private void SettleConflict()
     {
-        _secretDrafts.Remove(field);
-        StoreSecret(field, "");
-        _isDirty = true;
+        _conflict = null;
+        _toasts.RemoveAll(toast => toast.Title == NotSavedTitle);
     }
 
-    private RenderFragment SecretInput(SecretField field, string label, string? id = null) => builder =>
+    private Task ReloadSavedAsync(SettingsConflict shown) => ReplaceFormAsync(async () =>
     {
-        var hasStored = !string.IsNullOrWhiteSpace(StoredSecret(field));
-        var hasDraft = _secretDrafts.ContainsKey(field);
+        if (!ReferenceEquals(_conflict, shown)) return null;
+        var form = new SettingsForm(await SettingsStore.GetAsync(_disposeCancellation.Token));
+        ShowToast(ToastKind.Success, "Saved settings loaded", "This page shows the saved settings again.");
+        return form;
+    }, "Settings not loaded");
+
+    private async Task OverwriteSavedAsync(SettingsConflict shown)
+    {
+        await SaveChangesAsync(shown);
+        if (_conflict is null) await FocusSaveButtonAsync();
+    }
+
+    private async Task ReplaceFormAsync(Func<Task<SettingsForm?>> load, string failureTitle)
+    {
+        SettingsForm? loaded = null;
+        await RunInTurnAsync(async _ =>
+        {
+            try
+            {
+                loaded = await load();
+                if (loaded is null) return;
+                _form = loaded;
+                SettleConflict();
+            }
+            catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
+            {
+                ShowToast(ToastKind.Error, failureTitle, ex.Message);
+            }
+        });
+
+        if (loaded is not null)
+        {
+            if (!HasMissingTmdbToken()) _showTmdbRequiredNotice = false;
+            await FocusSaveButtonAsync();
+            await LoadConfiguredOptionsAsync(loaded);
+        }
+    }
+
+    // The notice with the chosen button is gone, so keyboard users continue at the save bar.
+    private async Task FocusSaveButtonAsync()
+    {
+        StateHasChanged();
+        try
+        {
+            await _saveButton.FocusAsync(preventScroll: true);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+        }
+    }
+
+    private RenderFragment SecretInput(SettingsForm form, SecretField field, string label, string? id = null) => builder =>
+    {
+        var draft = form.Draft(field);
+        var hasStored = !string.IsNullOrWhiteSpace(form.ShownSecret(field));
 
         builder.OpenElement(0, "input");
         if (id is not null)
@@ -247,51 +221,56 @@ public partial class Settings
         builder.AddAttribute(4, "aria-label", label);
         builder.AddAttribute(5, "autocomplete", "new-password");
         builder.AddAttribute(6, "placeholder", hasStored ? "Saved - type to replace" : "Not set");
-        builder.AddAttribute(7, "value", _secretDrafts.GetValueOrDefault(field, ""));
-        builder.AddAttribute(8, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(
+        // A save empties this field, so nothing can be typed in it until that save is done.
+        builder.AddAttribute(7, "disabled", IsBusy);
+        builder.AddAttribute(8, "value", draft ?? "");
+        builder.AddAttribute(9, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(
             this,
-            args => OnSecretChanged(field, args.Value?.ToString())));
+            args => form.TypeSecret(field, args.Value?.ToString())));
         builder.CloseElement();
 
-        if (hasStored && !hasDraft && ArrUrlChanged(field))
+        if (hasStored && draft is null && form.OwnerChanged(field))
         {
-            builder.OpenElement(19, "small");
-            builder.AddAttribute(20, "class", "settings-help");
-            builder.AddAttribute(21, "role", "status");
-            builder.AddAttribute(22, "data-testid", $"secret-url-hint-{field}");
-            builder.AddContent(23, "URL changed \u2013 enter the API key again.");
+            builder.OpenElement(10, "small");
+            builder.AddAttribute(11, "class", "settings-help");
+            builder.AddAttribute(12, "role", "status");
+            builder.AddAttribute(13, "data-testid", $"secret-url-hint-{field}");
+            builder.AddContent(14, field == SecretField.SimklAccessToken
+                ? "Client ID changed \u2013 connect SIMKL again."
+                : "URL changed \u2013 enter the API key again.");
             builder.CloseElement();
         }
 
-        builder.OpenElement(9, "small");
-        builder.AddAttribute(10, "class", "settings-help");
-        builder.AddAttribute(11, "data-testid", $"secret-status-{field}");
-        builder.AddContent(12, hasDraft
+        builder.OpenElement(15, "small");
+        builder.AddAttribute(16, "class", "settings-help");
+        builder.AddAttribute(17, "data-testid", $"secret-status-{field}");
+        builder.AddContent(18, draft is not null
             ? "New value will replace the saved one when you save."
             : hasStored
                 ? "Saved. Leave blank to keep it."
                 : "Not set.");
         builder.CloseElement();
 
-        if (hasStored || hasDraft)
+        if (hasStored || draft is not null)
         {
-            builder.OpenElement(13, "button");
-            builder.AddAttribute(14, "type", "button");
-            builder.AddAttribute(15, "class", "tool-button compact-command");
-            builder.AddAttribute(16, "aria-label", $"Clear {label}");
-            builder.AddAttribute(17, "onclick", EventCallback.Factory.Create(this, () => ClearSecret(field)));
-            builder.AddContent(18, "Clear");
+            builder.OpenElement(19, "button");
+            builder.AddAttribute(20, "type", "button");
+            builder.AddAttribute(21, "class", "tool-button compact-command");
+            builder.AddAttribute(22, "aria-label", $"Clear {label}");
+            builder.AddAttribute(23, "disabled", IsBusy);
+            builder.AddAttribute(24, "onclick", EventCallback.Factory.Create(this, () => form.ClearSecret(field)));
+            builder.AddContent(25, "Clear");
             builder.CloseElement();
         }
     };
 
-    private bool HasSimklAccessToken => !string.IsNullOrWhiteSpace(_settings.Sources.Simkl.AccessToken);
+    private bool HasSimklAccessToken => !string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.SimklAccessToken));
 
     private string SimklConnectButtonText => HasSimklAccessToken ? "Reconnect SIMKL" : "Connect SIMKL";
 
-    private string SettingsDirtyText => _isDirty ? "Unsaved changes" : "All changes saved";
+    private string SettingsDirtyText => _form.HasUnsavedChanges ? "Unsaved changes" : "All changes saved";
 
-    private string SettingsDirtyClass => _isDirty ? "settings-dirty dirty" : "settings-dirty clean";
+    private string SettingsDirtyClass => _form.HasUnsavedChanges ? "settings-dirty dirty" : "settings-dirty clean";
 
     private string ViewSyncSaveButtonText
     {
@@ -315,7 +294,7 @@ public partial class Settings
     {
         get
         {
-            if (_simklPinCode is not null)
+            if (_simklConnection is not null)
             {
                 return "Open SIMKL, enter the code, and leave this page open while it saves the token.";
             }
@@ -330,7 +309,7 @@ public partial class Settings
     {
         get
         {
-            if (_simklPinCode is not null)
+            if (_simklConnection is not null)
             {
                 return _simklAuthorizationStatus ?? "Waiting for authorization";
             }
@@ -348,7 +327,7 @@ public partial class Settings
     {
         get
         {
-            if (_simklPinCode is not null)
+            if (_simklConnection is not null)
             {
                 return "pending";
             }
@@ -389,7 +368,7 @@ public partial class Settings
 
     private ProviderAvailability SonarrProviderStatus()
     {
-        if (!_settings.Sonarr.Enabled)
+        if (!_form.Values.Sonarr.Enabled)
         {
             return ProviderAvailability.Disabled;
         }
@@ -399,12 +378,12 @@ public partial class Settings
             return ProviderAvailability.NeedsSetup;
         }
 
-        return HasLoadedOptions(_sonarrOptions) ? ProviderAvailability.Online : ProviderAvailability.Available;
+        return HasLoadedOptions(_form.SonarrOptions) ? ProviderAvailability.Online : ProviderAvailability.Available;
     }
 
     private ProviderAvailability RadarrProviderStatus()
     {
-        if (!_settings.Radarr.Enabled)
+        if (!_form.Values.Radarr.Enabled)
         {
             return ProviderAvailability.Disabled;
         }
@@ -414,44 +393,44 @@ public partial class Settings
             return ProviderAvailability.NeedsSetup;
         }
 
-        return HasLoadedOptions(_radarrOptions) ? ProviderAvailability.Online : ProviderAvailability.Available;
+        return HasLoadedOptions(_form.RadarrOptions) ? ProviderAvailability.Online : ProviderAvailability.Available;
     }
 
     private ProviderAvailability TmdbProviderStatus()
     {
-        return string.IsNullOrWhiteSpace(_settings.Sources.Tmdb.BearerToken)
+        return string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.TmdbBearerToken))
             ? ProviderAvailability.NeedsSetup
             : ProviderAvailability.Available;
     }
 
     private ProviderAvailability TvmazeProviderStatus()
     {
-        return _settings.Sources.Tvmaze.Enabled
+        return _form.Values.Sources.Tvmaze.Enabled
             ? ProviderAvailability.Available
             : ProviderAvailability.Disabled;
     }
 
     private ProviderAvailability TraktProviderStatus()
     {
-        return EnabledWithRequiredValue(_settings.Sources.Trakt.Enabled, _settings.Sources.Trakt.ClientId);
+        return EnabledWithRequiredValue(_form.Values.Sources.Trakt.Enabled, _form.ShownSecret(SecretField.TraktClientId));
     }
 
     private ProviderAvailability WatchmodeAvailabilityProviderStatus()
     {
         return EnabledWithRequiredValue(
-            _settings.Sources.Watchmode.Enabled && _settings.Sources.Watchmode.EnableAvailabilityEnrichment,
-            _settings.Sources.Watchmode.ApiKey);
+            _form.Values.Sources.Watchmode.Enabled && _form.Values.Sources.Watchmode.EnableAvailabilityEnrichment,
+            _form.ShownSecret(SecretField.WatchmodeApiKey));
     }
 
     private ProviderAvailability SimklProviderStatus()
     {
-        if (!_settings.Sources.Simkl.Enabled)
+        if (!_form.Values.Sources.Simkl.Enabled)
         {
             return ProviderAvailability.Disabled;
         }
 
-        if (string.IsNullOrWhiteSpace(_settings.Sources.Simkl.ClientId)
-            || string.IsNullOrWhiteSpace(_settings.Sources.Simkl.ClientSecret))
+        if (string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.SimklClientId))
+            || string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.SimklClientSecret)))
         {
             return ProviderAvailability.NeedsSetup;
         }
@@ -461,22 +440,22 @@ public partial class Settings
 
     private ProviderAvailability OmdbProviderStatus()
     {
-        return EnabledWithRequiredValue(_settings.Sources.Omdb.Enabled, _settings.Sources.Omdb.ApiKey);
+        return EnabledWithRequiredValue(_form.Values.Sources.Omdb.Enabled, _form.ShownSecret(SecretField.OmdbApiKey));
     }
 
     private ProviderAvailability FanartProviderStatus()
     {
-        return EnabledWithRequiredValue(_settings.Sources.Fanart.Enabled, _settings.Sources.Fanart.ApiKey);
+        return EnabledWithRequiredValue(_form.Values.Sources.Fanart.Enabled, _form.ShownSecret(SecretField.FanartApiKey));
     }
 
     private ProviderAvailability TheTvdbProviderStatus()
     {
-        return EnabledWithRequiredValue(_settings.Sources.TheTvdb.Enabled, _settings.Sources.TheTvdb.ApiKey);
+        return EnabledWithRequiredValue(_form.Values.Sources.TheTvdb.Enabled, _form.ShownSecret(SecretField.TheTvdbApiKey));
     }
 
     private ProviderAvailability WikimediaProviderStatus()
     {
-        return _settings.Sources.Wikimedia.Enabled
+        return _form.Values.Sources.Wikimedia.Enabled
             ? ProviderAvailability.Available
             : ProviderAvailability.Disabled;
     }
@@ -591,31 +570,19 @@ public partial class Settings
         }
     }
 
-    private async Task ImportBackupAsync()
+    private Task ImportBackupAsync() => ReplaceFormAsync(async () =>
     {
-        try
+        var importNotices = await SettingsBackupService.ImportAsync(_backupJson, _disposeCancellation.Token);
+        var form = new SettingsForm(await SettingsStore.GetAsync(_disposeCancellation.Token));
+        await RefreshLocalStatusAsync();
+        ShowToast(ToastKind.Success, "Backup imported", "Settings were restored from the backup JSON.");
+        foreach (var notice in importNotices)
         {
-            var importNotices = await SettingsBackupService.ImportAsync(_backupJson, _disposeCancellation.Token);
-            _secretDrafts.Clear();
-            _settings = await SettingsStore.GetAsync(_disposeCancellation.Token);
-            RememberPersistedArrUrls();
-            HydrateDerivedSettingsFields();
-            NormalizeSettings();
-            HydrateDerivedSettingsFields();
-            CreateEditContext();
-            _isDirty = false;
-            await RefreshLocalStatusAsync();
-            ShowToast(ToastKind.Success, "Backup imported", "Settings were restored from the backup JSON.");
-            foreach (var notice in importNotices)
-            {
-                AddKeyNotice(notice);
-            }
+            AddKeyNotice(notice);
         }
-        catch (Exception ex)
-        {
-            ShowToast(ToastKind.Error, "Import failed", ex.Message);
-        }
-    }
+
+        return form;
+    }, "Import failed");
 
     private static string JobStatusClass(BackgroundJobStatus status)
     {
@@ -664,29 +631,9 @@ public partial class Settings
         _tmdbReturnUrl = showTmdbRequiredNotice ? TmdbReturnUrl() : null;
         try
         {
-            _settings = await SettingsStore.GetAsync();
-            RememberPersistedArrUrls();
+            _form = new SettingsForm(await SettingsStore.GetAsync());
             _showTmdbRequiredNotice = showTmdbRequiredNotice && HasMissingTmdbToken();
-            CreateEditContext();
-            EnsureSimklActivityCheckInterval();
-            HydrateDerivedSettingsFields();
-
-            var optionLoadTasks = new List<Task>();
-            if (CanLoadSonarrOptions())
-            {
-                optionLoadTasks.Add(LoadSonarrOptionsCoreAsync(showToast: false, timeout: TimeSpan.FromSeconds(3)));
-            }
-
-            if (CanLoadRadarrOptions())
-            {
-                optionLoadTasks.Add(LoadRadarrOptionsCoreAsync(showToast: false, timeout: TimeSpan.FromSeconds(3)));
-            }
-
-            if (optionLoadTasks.Count > 0)
-            {
-                await Task.WhenAll(optionLoadTasks);
-            }
-
+            await LoadConfiguredOptionsAsync(_form);
             await RefreshLocalStatusAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -702,7 +649,7 @@ public partial class Settings
 
     private bool HasMissingTmdbToken()
     {
-        return string.IsNullOrWhiteSpace(_settings.Sources.Tmdb.BearerToken);
+        return string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.TmdbBearerToken));
     }
 
     private bool HasTmdbRequiredReason()
@@ -943,59 +890,78 @@ public partial class Settings
         return value.ToLocalTime().ToString("dd MMM HH:mm", CultureInfo.CurrentCulture);
     }
 
-    private async Task ConnectSimklAsync()
+    /// <summary>One code that SIMKL gave out, and the client ID it belongs to.</summary>
+    private sealed class SimklConnection(string clientId, SimklPinCodeResult pin)
     {
-        _isRequestingSimklPin = true;
-        try
-        {
-            StopSimklAuthorizationPolling();
-            foreach (var notice in await PersistSettingsAsync())
-            {
-                AddKeyNotice(notice);
-            }
+        public string ClientId { get; } = clientId;
+        public SimklPinCodeResult Pin { get; } = pin;
+        public CancellationTokenSource Stopped { get; } = new();
 
-            var result = await SimklClient.RequestPinCodeAsync(_disposeCancellation.Token);
-            if (!result.Success)
-            {
-                _simklPinCode = null;
-                _simklAuthorizationStatus = null;
-                ShowToast(ToastKind.Error, "SIMKL PIN failed", result.Error ?? "SIMKL did not return a PIN.");
-                return;
-            }
+        // SIMKL gives the token only once, so the button and the automatic check never ask at the same time.
+        public SemaphoreSlim Checks { get; } = new(1, 1);
 
-            _simklPinCode = result;
-            _simklAuthorizationStatus = "Waiting for authorization";
-            StartSimklAuthorizationPolling(result);
-            ShowToast(ToastKind.Info, "SIMKL authorization started", "Open SIMKL, enter the displayed code, and leave this page open.");
-        }
-        catch (Exception ex)
+        // Kept until it is stored, so a database error does not lose it.
+        public string? Token { get; set; }
+        public object? TokenEditBefore { get; set; }
+    }
+
+    private Task ConnectSimklAsync()
+    {
+        var shown = _simklConnection;
+        return RunInTurnAsync(async form =>
         {
-            _simklPinCode = null;
-            _simklAuthorizationStatus = null;
-            ShowToast(ToastKind.Error, "SIMKL PIN failed", ex.Message);
-        }
-        finally
-        {
-            _isRequestingSimklPin = false;
-        }
+            // The second click of a double click must not replace the code that the first one just showed.
+            if (!ReferenceEquals(shown, _simklConnection)) return;
+
+            _isRequestingSimklPin = true;
+            try
+            {
+                if (_simklConnection is not null) EndSimklConnection(_simklConnection, null);
+                if (!await SaveFormAsync(form)) return;
+
+                var clientId = form.ShownSecret(SecretField.SimklClientId).Trim();
+                var pin = await SimklClient.RequestPinCodeAsync(clientId, _disposeCancellation.Token);
+                if (!pin.Success || string.IsNullOrWhiteSpace(pin.UserCode))
+                {
+                    _simklAuthorizationStatus = null;
+                    ShowToast(ToastKind.Error, "SIMKL PIN failed", pin.Error ?? "SIMKL did not return a PIN.");
+                    return;
+                }
+
+                _simklConnection = new SimklConnection(clientId, pin);
+                _simklAuthorizationStatus = "Waiting for authorization";
+                _ = PollSimklAuthorizationAsync(_simklConnection);
+                ShowToast(ToastKind.Info, "SIMKL authorization started", "Open SIMKL, enter the displayed code, and leave this page open.");
+            }
+            catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
+            {
+                ShowToast(ToastKind.Error, "SIMKL PIN failed", ex.Message);
+            }
+            finally
+            {
+                _isRequestingSimklPin = false;
+            }
+        });
     }
 
     private async Task SaveSimklTokenAfterAuthorizationAsync()
     {
-        if (_simklPinCode?.UserCode is not { Length: > 0 } userCode)
+        if (_simklConnection is not { } connection)
         {
-            ShowToast(ToastKind.Error, "SIMKL authorization failed", "Connect SIMKL first.");
             return;
         }
 
         _isCheckingSimklPin = true;
         try
         {
-            await CheckSimklAuthorizationCoreAsync(userCode, showToast: true, _disposeCancellation.Token);
+            await CheckSimklConnectionAsync(connection, showToast: true, _disposeCancellation.Token);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
         {
             ShowToast(ToastKind.Error, "SIMKL authorization failed", ex.Message);
+        }
+        catch (Exception) when (_disposeCancellation.IsCancellationRequested)
+        {
         }
         finally
         {
@@ -1003,55 +969,34 @@ public partial class Settings
         }
     }
 
-    private void StartSimklAuthorizationPolling(SimklPinCodeResult pinCode)
+    private async Task PollSimklAuthorizationAsync(SimklConnection connection)
     {
-        StopSimklAuthorizationPolling();
-        if (string.IsNullOrWhiteSpace(pinCode.UserCode))
-        {
-            return;
-        }
-
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposeCancellation.Token);
-        _simklPinPollingCancellation = cancellation;
-        _ = PollSimklAuthorizationAsync(pinCode, cancellation.Token);
-    }
-
-    private async Task PollSimklAuthorizationAsync(SimklPinCodeResult pinCode, CancellationToken cancellationToken)
-    {
-        var expiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(Math.Max(60, pinCode.ExpiresInSeconds));
-        var delay = TimeSpan.FromSeconds(Math.Clamp(pinCode.IntervalSeconds, 1, 60));
-        var userCode = pinCode.UserCode ?? "";
+        var expiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(Math.Max(60, connection.Pin.ExpiresInSeconds));
+        var delay = TimeSpan.FromSeconds(Math.Clamp(connection.Pin.IntervalSeconds, 1, 60));
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(connection.Stopped.Token, _disposeCancellation.Token);
 
         try
         {
-            while (!cancellationToken.IsCancellationRequested && DateTimeOffset.UtcNow < expiresAtUtc)
+            while (DateTimeOffset.UtcNow < expiresAtUtc)
             {
-                await Task.Delay(delay, cancellationToken);
-                if (_simklPinCode?.UserCode != userCode)
-                {
-                    return;
-                }
-
+                await Task.Delay(delay, cancellation.Token);
                 try
                 {
-                    var completed = await CheckSimklAuthorizationCoreAsync(userCode, showToast: false, cancellationToken);
-                    if (completed)
+                    if (await CheckSimklConnectionAsync(connection, showToast: false, cancellation.Token))
                     {
                         return;
                     }
                 }
-                catch (OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellation.IsCancellationRequested)
                 {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _simklAuthorizationStatus = $"Waiting for authorization. Last check failed: {ex.Message}";
+                    _simklAuthorizationStatus = connection.Token is null
+                        ? $"Waiting for authorization. Last check failed: {ex.Message}"
+                        : $"SIMKL accepted the code, but the token is not saved yet: {ex.Message}";
                     await InvokeAsync(StateHasChanged);
                 }
             }
 
-            if (!cancellationToken.IsCancellationRequested && _simklPinCode?.UserCode == userCode)
+            if (ReferenceEquals(connection, _simklConnection) && connection.Token is null)
             {
                 _simklAuthorizationStatus = "Authorization code expired";
                 await InvokeAsync(StateHasChanged);
@@ -1065,147 +1010,151 @@ public partial class Settings
         }
     }
 
-    private async Task<bool> CheckSimklAuthorizationCoreAsync(string userCode, bool showToast, CancellationToken cancellationToken)
+    /// <returns>True when this code needs no further check.</returns>
+    private async Task<bool> CheckSimklConnectionAsync(SimklConnection connection, bool showToast, CancellationToken cancellationToken)
     {
-        var result = await SimklClient.CheckPinCodeAsync(userCode, cancellationToken);
-        switch (result.Status)
+        await connection.Checks.WaitAsync(cancellationToken);
+        try
         {
-            case SimklPinStatus.Authorized when !string.IsNullOrWhiteSpace(result.AccessToken):
-                // Persist only the token SIMKL just returned; other typed secrets, pending Clears and edits stay unsaved.
-                var token = result.AccessToken.Trim();
-                _secretDrafts.Remove(SecretField.SimklAccessToken);
-                _settings.Sources.Simkl.AccessToken = token;
-                var persisted = await SettingsStore.GetAsync(cancellationToken);
-                await SettingsStore.SaveAsync(
-                    persisted with
-                    {
-                        Sources = persisted.Sources with
+            if (!ReferenceEquals(connection, _simklConnection)) return true;
+
+            if (connection.Token is null)
+            {
+                connection.TokenEditBefore = _form.SimklTokenEdit;
+                var result = await SimklClient.CheckPinCodeAsync(connection.Pin.UserCode!, connection.ClientId, cancellationToken);
+                if (!ReferenceEquals(connection, _simklConnection)) return true;
+
+                switch (result.Status)
+                {
+                    case SimklPinStatus.Authorized when !string.IsNullOrWhiteSpace(result.AccessToken):
+                        connection.Token = result.AccessToken.Trim();
+                        break;
+                    case SimklPinStatus.Pending:
+                        _simklAuthorizationStatus = "Waiting for authorization";
+                        if (showToast)
                         {
-                            Simkl = persisted.Sources.Simkl with { AccessToken = token }
+                            ShowToast(ToastKind.Info, "SIMKL authorization pending", result.Message ?? "Enter the displayed code on SIMKL, then check again.");
                         }
-                    },
-                    cancellationToken);
-                _simklPinCode = null;
-                _simklAuthorizationStatus = null;
-                StopSimklAuthorizationPolling();
-                ShowToast(ToastKind.Success, "SIMKL connected", "Access token was saved locally.");
-                await InvokeAsync(StateHasChanged);
-                return true;
-            case SimklPinStatus.Pending:
-                _simklAuthorizationStatus = "Waiting for authorization";
-                if (showToast)
-                {
-                    ShowToast(ToastKind.Info, "SIMKL authorization pending", result.Message ?? "Enter the displayed code on SIMKL, then check again.");
-                }
 
-                await InvokeAsync(StateHasChanged);
-                return false;
-            case SimklPinStatus.SlowDown:
-                _simklAuthorizationStatus = "Waiting for authorization";
-                if (showToast)
-                {
-                    ShowToast(ToastKind.Info, "SIMKL asked to slow down", result.Message ?? "Wait a few seconds before checking again.");
-                }
+                        return false;
+                    case SimklPinStatus.SlowDown:
+                        _simklAuthorizationStatus = "Waiting for authorization";
+                        if (showToast)
+                        {
+                            ShowToast(ToastKind.Info, "SIMKL asked to slow down", result.Message ?? "Wait a few seconds before checking again.");
+                        }
 
-                await InvokeAsync(StateHasChanged);
-                return false;
-            default:
-                _simklAuthorizationStatus = result.Message ?? "Authorization failed";
-                _simklPinCode = null;
-                StopSimklAuthorizationPolling();
-                if (showToast)
-                {
-                    ShowToast(ToastKind.Error, "SIMKL authorization failed", result.Message ?? "SIMKL did not authorize this PIN.");
-                }
+                        return false;
+                    default:
+                        EndSimklConnection(connection, result.Message ?? "Authorization failed");
+                        if (showToast)
+                        {
+                            ShowToast(ToastKind.Error, "SIMKL authorization failed", result.Message ?? "SIMKL did not authorize this PIN.");
+                        }
 
-                await InvokeAsync(StateHasChanged);
-                return true;
+                        return true;
+                }
+            }
+
+            await StoreSimklTokenAsync(connection, connection.Token);
+            return true;
         }
-    }
-
-    private void StopSimklAuthorizationPolling()
-    {
-        var cancellation = _simklPinPollingCancellation;
-        _simklPinPollingCancellation = null;
-        if (cancellation is null)
+        finally
         {
-            return;
+            connection.Checks.Release();
+            await InvokeAsync(StateHasChanged);
         }
-
-        cancellation.Cancel();
-        cancellation.Dispose();
     }
 
-    private async Task SaveAsync()
+    /// <summary>
+    /// Stores only the returned token. Closing the page does not stop this: SIMKL does not give the token a second time.
+    /// </summary>
+    private async Task StoreSimklTokenAsync(SimklConnection connection, string token)
     {
+        await _turn.WaitAsync();
+        try
+        {
+            var settings = await SettingsStore.GetAsync();
+            var before = settings.Revision;
+            if (settings.Sources.Simkl.ClientId.Trim() != connection.ClientId)
+            {
+                EndSimklConnection(connection, null);
+                ShowToast(ToastKind.Error, "SIMKL not connected", "The SIMKL client ID was changed in the meantime. Connect SIMKL again.");
+                return;
+            }
+
+            settings.Sources.Simkl.AccessToken = token;
+            await SettingsStore.SaveAsync(settings);
+            _form.AcceptSimklToken(settings, before, connection.TokenEditBefore);
+            if (_conflict?.Revision == before)
+            {
+                _conflict = _conflict with { Revision = settings.Revision };
+            }
+
+            EndSimklConnection(connection, null);
+            ShowToast(ToastKind.Success, "SIMKL connected", "Access token was saved locally.");
+        }
+        finally
+        {
+            _turn.Release();
+        }
+    }
+
+    private void EndSimklConnection(SimklConnection connection, string? status)
+    {
+        connection.Stopped.Cancel();
+        if (ReferenceEquals(connection, _simklConnection))
+        {
+            _simklConnection = null;
+            _simklAuthorizationStatus = status;
+        }
+    }
+
+    private Task SaveAsync() => SaveChangesAsync(null);
+
+    private Task SaveChangesAsync(SettingsConflict? overwrite) => RunInTurnAsync(async form =>
+    {
+        // The notice was answered or renewed while this click waited.
+        if (overwrite is not null && !ReferenceEquals(overwrite, _conflict)) return;
+
         _isSaving = true;
         try
         {
-            var notices = await PersistSettingsAsync();
-            _isDirty = false;
-            foreach (var notice in notices)
-            {
-                AddKeyNotice(notice);
-            }
-
-            if (!HasMissingTmdbToken())
-            {
-                _showTmdbRequiredNotice = false;
-            }
+            if (!await SaveFormAsync(form, overwrite?.Revision)) return;
 
             ShowToast(ToastKind.Success, "Settings saved", "Integration and source API parameters were saved to the local database.");
-            if (!HasMissingTmdbToken() && !string.IsNullOrWhiteSpace(_tmdbReturnUrl))
+            if (!form.HasUnsavedChanges && !HasMissingTmdbToken() && !string.IsNullOrWhiteSpace(_tmdbReturnUrl))
             {
                 Navigation.NavigateTo(_tmdbReturnUrl, replace: true);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
         {
-            ShowToast(ToastKind.Error, "Settings not saved", ex.Message);
+            ShowToast(ToastKind.Error, NotSavedTitle, ex.Message);
         }
         finally
         {
             _isSaving = false;
         }
+    });
+
+    private async Task LoadConfiguredOptionsAsync(SettingsForm form)
+    {
+        var timeout = TimeSpan.FromSeconds(3);
+        await Task.WhenAll(
+            CanLoadSonarrOptions() ? LoadSonarrOptionsCoreAsync(form, showToast: false, timeout) : Task.CompletedTask,
+            CanLoadRadarrOptions() ? LoadRadarrOptionsCoreAsync(form, showToast: false, timeout) : Task.CompletedTask);
     }
 
-    private async Task LoadSonarrOptionsAsync()
+    private Task LoadSonarrOptionsAsync() => LoadSonarrOptionsCoreAsync(_form, showToast: true);
+
+    private async Task LoadSonarrOptionsCoreAsync(SettingsForm form, bool showToast, TimeSpan? timeout = null)
     {
-        await LoadSonarrOptionsCoreAsync(showToast: true);
-    }
-
-    private async Task LoadSonarrOptionsCoreAsync(bool showToast, TimeSpan? timeout = null)
-    {
-        if (ArrUrlChanged(SecretField.SonarrApiKey) && !HasSecretDraft(SecretField.SonarrApiKey))
-        {
-            if (showToast)
-            {
-                ShowToast(ToastKind.Error, "Sonarr API key required", "The Sonarr URL changed, so the saved API key is not sent to it. Type the API key to test the connection.");
-            }
-
-            return;
-        }
-
         _isLoadingSonarr = true;
-        using var timeoutCts = timeout is null ? null : new CancellationTokenSource(timeout.Value);
         try
         {
-            _sonarrOptions = await ArrService.GetSonarrOptionsAsync(
-                _settings.Sonarr with { ApiKey = EffectiveSecret(SecretField.SonarrApiKey) },
-                timeoutCts?.Token ?? default);
-            _settings.Sonarr.RootFolderPath = FirstRootIfEmpty(_settings.Sonarr.RootFolderPath, _sonarrOptions);
-            _settings.Sonarr.QualityProfileId ??= _sonarrOptions.QualityProfiles.FirstOrDefault()?.Id;
-            if (showToast)
-            {
-                ShowToast(ToastKind.Success, "Sonarr connected", "Root folders and quality profiles were loaded.");
-            }
-        }
-        catch (Exception ex)
-        {
-            if (showToast)
-            {
-                ShowToast(ToastKind.Error, "Sonarr connection failed", ex.Message);
-            }
+            await LoadArrOptionsAsync(form, "Sonarr", SecretField.SonarrApiKey, () => form.Values.Sonarr.BaseUrl, showToast, timeout,
+                (key, token) => ArrService.GetSonarrOptionsAsync(form.Values.Sonarr with { ApiKey = key }, token), form.UseSonarrOptions);
         }
         finally
         {
@@ -1213,43 +1162,15 @@ public partial class Settings
         }
     }
 
-    private async Task LoadRadarrOptionsAsync()
+    private Task LoadRadarrOptionsAsync() => LoadRadarrOptionsCoreAsync(_form, showToast: true);
+
+    private async Task LoadRadarrOptionsCoreAsync(SettingsForm form, bool showToast, TimeSpan? timeout = null)
     {
-        await LoadRadarrOptionsCoreAsync(showToast: true);
-    }
-
-    private async Task LoadRadarrOptionsCoreAsync(bool showToast, TimeSpan? timeout = null)
-    {
-        if (ArrUrlChanged(SecretField.RadarrApiKey) && !HasSecretDraft(SecretField.RadarrApiKey))
-        {
-            if (showToast)
-            {
-                ShowToast(ToastKind.Error, "Radarr API key required", "The Radarr URL changed, so the saved API key is not sent to it. Type the API key to test the connection.");
-            }
-
-            return;
-        }
-
         _isLoadingRadarr = true;
-        using var timeoutCts = timeout is null ? null : new CancellationTokenSource(timeout.Value);
         try
         {
-            _radarrOptions = await ArrService.GetRadarrOptionsAsync(
-                _settings.Radarr with { ApiKey = EffectiveSecret(SecretField.RadarrApiKey) },
-                timeoutCts?.Token ?? default);
-            _settings.Radarr.RootFolderPath = FirstRootIfEmpty(_settings.Radarr.RootFolderPath, _radarrOptions);
-            _settings.Radarr.QualityProfileId ??= _radarrOptions.QualityProfiles.FirstOrDefault()?.Id;
-            if (showToast)
-            {
-                ShowToast(ToastKind.Success, "Radarr connected", "Root folders and quality profiles were loaded.");
-            }
-        }
-        catch (Exception ex)
-        {
-            if (showToast)
-            {
-                ShowToast(ToastKind.Error, "Radarr connection failed", ex.Message);
-            }
+            await LoadArrOptionsAsync(form, "Radarr", SecretField.RadarrApiKey, () => form.Values.Radarr.BaseUrl, showToast, timeout,
+                (key, token) => ArrService.GetRadarrOptionsAsync(form.Values.Radarr with { ApiKey = key }, token), form.UseRadarrOptions);
         }
         finally
         {
@@ -1257,112 +1178,78 @@ public partial class Settings
         }
     }
 
+    private async Task LoadArrOptionsAsync(SettingsForm form, string name, SecretField keyField, Func<string> baseUrl, bool showToast,
+        TimeSpan? timeout, Func<string, CancellationToken, Task<ArrConnectionOptions>> load, Action<ArrConnectionOptions> use)
+    {
+        if (form.OwnerChanged(keyField) && form.Draft(keyField) is null)
+        {
+            if (showToast)
+            {
+                ShowToast(ToastKind.Error, $"{name} API key required", $"The {name} URL changed, so the saved API key is not sent to it. Type the API key to test the connection.");
+            }
+
+            return;
+        }
+
+        var (url, key) = (baseUrl(), form.EffectiveSecret(keyField));
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposeCancellation.Token);
+        if (timeout is { } limit) cancellation.CancelAfter(limit);
+        try
+        {
+            var options = await load(key, cancellation.Token);
+            if (!ReferenceEquals(form, _form)) return;
+            if (baseUrl() != url || form.EffectiveSecret(keyField) != key)
+            {
+                if (showToast)
+                {
+                    ShowToast(ToastKind.Info, $"{name} options not used", "The URL or API key changed while they were loading. Load the options again.");
+                }
+
+                return;
+            }
+
+            use(options);
+            if (showToast)
+            {
+                ShowToast(ToastKind.Success, $"{name} connected", "Root folders and quality profiles were loaded.");
+            }
+        }
+        catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
+        {
+            if (showToast && ReferenceEquals(form, _form))
+            {
+                ShowToast(ToastKind.Error, $"{name} connection failed", ex.Message);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     private bool CanLoadSonarrOptions()
     {
-        return _settings.Sonarr.Enabled
-            && !string.IsNullOrWhiteSpace(_settings.Sonarr.BaseUrl)
-            && !string.IsNullOrWhiteSpace(EffectiveSecret(SecretField.SonarrApiKey));
+        return _form.Values.Sonarr.Enabled
+            && !string.IsNullOrWhiteSpace(_form.Values.Sonarr.BaseUrl)
+            && !string.IsNullOrWhiteSpace(_form.EffectiveSecret(SecretField.SonarrApiKey));
     }
 
     private bool CanLoadRadarrOptions()
     {
-        return _settings.Radarr.Enabled
-            && !string.IsNullOrWhiteSpace(_settings.Radarr.BaseUrl)
-            && !string.IsNullOrWhiteSpace(EffectiveSecret(SecretField.RadarrApiKey));
-    }
-
-    private void NormalizeSettings()
-    {
-        _settings.Sonarr.BaseUrl = NormalizeUrl(_settings.Sonarr.BaseUrl);
-        _settings.Sonarr.ApiKey = _settings.Sonarr.ApiKey.Trim();
-        _settings.Sonarr.RootFolderPath = _settings.Sonarr.RootFolderPath.Trim();
-        _settings.Sonarr.SeriesType = string.IsNullOrWhiteSpace(_settings.Sonarr.SeriesType) ? "standard" : _settings.Sonarr.SeriesType.Trim();
-        _settings.Sonarr.Monitor = string.IsNullOrWhiteSpace(_settings.Sonarr.Monitor) ? "all" : _settings.Sonarr.Monitor.Trim();
-        _settings.Sonarr.TagOnAdd = _settings.Sonarr.TagOnAdd.Trim();
-
-        _settings.Radarr.BaseUrl = NormalizeUrl(_settings.Radarr.BaseUrl);
-        _settings.Radarr.ApiKey = _settings.Radarr.ApiKey.Trim();
-        _settings.Radarr.RootFolderPath = _settings.Radarr.RootFolderPath.Trim();
-        _settings.Radarr.MinimumAvailability = string.IsNullOrWhiteSpace(_settings.Radarr.MinimumAvailability)
-            ? "released"
-            : _settings.Radarr.MinimumAvailability.Trim();
-        _settings.Radarr.TagOnAdd = _settings.Radarr.TagOnAdd.Trim();
-
-        _settings.Sources.Tmdb.BearerToken = _settings.Sources.Tmdb.BearerToken.Trim();
-        _settings.Sources.Tvmaze.ScheduleCountries = ParseCountryCodes(_tvmazeScheduleCountries);
-        _settings.Sources.Trakt.ClientId = _settings.Sources.Trakt.ClientId.Trim();
-        _settings.Sources.Watchmode.ApiKey = _settings.Sources.Watchmode.ApiKey.Trim();
-        _settings.Sources.Watchmode.Regions = ParseCountryCodes(_watchmodeRegions);
-        _settings.Sources.Watchmode.EnableReleaseDiscovery = false;
-        _settings.Sources.Simkl.ClientId = _settings.Sources.Simkl.ClientId.Trim();
-        _settings.Sources.Simkl.ClientSecret = _settings.Sources.Simkl.ClientSecret.Trim();
-        _settings.Sources.Simkl.AccessToken = _settings.Sources.Simkl.AccessToken.Trim();
-        EnsureSimklActivityCheckInterval();
-
-        _settings.Sources.Omdb.ApiKey = _settings.Sources.Omdb.ApiKey.Trim();
-        _settings.Sources.Fanart.ApiKey = _settings.Sources.Fanart.ApiKey.Trim();
-        _settings.Sources.TheTvdb.ApiKey = _settings.Sources.TheTvdb.ApiKey.Trim();
-    }
-
-    private void HydrateDerivedSettingsFields()
-    {
-        _tvmazeScheduleCountries = string.Join(", ", _settings.Sources.Tvmaze.ScheduleCountries);
-        _watchmodeRegions = string.Join(", ", _settings.Sources.Watchmode.Regions);
-    }
-
-    private void EnsureSimklActivityCheckInterval()
-    {
-        if (_settings.Sources.Simkl.MinimumActivityCheckMinutes is null or <= 0)
-        {
-            _settings.Sources.Simkl.MinimumActivityCheckMinutes = 30;
-        }
-    }
-
-    private void CreateEditContext()
-    {
-        if (_editContext is not null)
-        {
-            _editContext.OnFieldChanged -= MarkSettingsDirty;
-        }
-
-        _editContext = new EditContext(_settings);
-        _editContext.OnFieldChanged += MarkSettingsDirty;
-    }
-
-    private void MarkSettingsDirty(object? sender, FieldChangedEventArgs args)
-    {
-        _isDirty = true;
-    }
-
-    private static string[] ParseCountryCodes(string value)
-    {
-        return value
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(code => !string.IsNullOrWhiteSpace(code))
-            .Select(code => code.Trim().ToUpperInvariant())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
-    private static string FirstRootIfEmpty(string currentValue, ArrConnectionOptions options)
-    {
-        return string.IsNullOrWhiteSpace(currentValue)
-            ? options.RootFolders.FirstOrDefault()?.Path ?? ""
-            : currentValue;
-    }
-
-    private static string NormalizeUrl(string url)
-    {
-        var trimmed = url.Trim();
-        return trimmed.EndsWith("/", StringComparison.Ordinal) ? trimmed : trimmed;
+        return _form.Values.Radarr.Enabled
+            && !string.IsNullOrWhiteSpace(_form.Values.Radarr.BaseUrl)
+            && !string.IsNullOrWhiteSpace(_form.EffectiveSecret(SecretField.RadarrApiKey));
     }
 
     private void ShowToast(ToastKind kind, string title, string message)
     {
         var toast = new ToastMessage(Guid.NewGuid(), kind, title, message);
-        _toasts.Add(toast);
-        _ = RemoveToastAfterDelayAsync(toast.Id, _disposeCancellation.Token);
+        ToastMessage.AddTo(_toasts, toast);
+
+        // An error stays until it is dismissed, so it can be read and acted on.
+        if (kind != ToastKind.Error) _ = RemoveToastAfterDelayAsync(toast.Id, _disposeCancellation.Token);
     }
+
+    private void DismissToast(Guid id) => _toasts.RemoveAll(toast => toast.Id == id);
 
     private async Task RemoveToastAfterDelayAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -1394,13 +1281,8 @@ public partial class Settings
     public void Dispose()
     {
         _disposeCancellation.Cancel();
-        if (_editContext is not null)
-        {
-            _editContext.OnFieldChanged -= MarkSettingsDirty;
-        }
-
-        StopSimklAuthorizationPolling();
-        _disposeCancellation.Dispose();
+        _simklConnection?.Stopped.Cancel();
+        // Not disposed: a save or a returned SIMKL token may still be stored after the page is closed.
     }
 
     private sealed record ProviderAvailability(string Text, string CssClass)

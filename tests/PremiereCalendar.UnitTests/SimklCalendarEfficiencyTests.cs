@@ -577,8 +577,8 @@ public sealed class SimklCalendarEfficiencyTests
         public int Calls { get; private set; }
         public bool ForceRefresh { get; private set; }
         public Task<SimklSyncResult> SyncLibraryAsync(CancellationToken cancellationToken, bool forceRefresh = false) => throw new NotSupportedException();
-        public Task<SimklPinCodeResult> RequestPinCodeAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, string clientId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<SimklCalendarItem>> GetCalendarAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken, bool forceRefresh = false)
         {
             Calls++;

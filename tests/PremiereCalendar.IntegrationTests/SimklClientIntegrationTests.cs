@@ -32,7 +32,7 @@ public sealed class SimklClientIntegrationTests
         });
         var client = CreateClient(handler, stateStore);
 
-        var result = await client.RequestPinCodeAsync(CancellationToken.None);
+        var result = await client.RequestPinCodeAsync("test-client-id", CancellationToken.None);
 
         Assert.True(result.Success);
         Assert.Equal("ABCD-EFGH", result.UserCode);
@@ -62,11 +62,37 @@ public sealed class SimklClientIntegrationTests
         });
         var client = CreateClient(handler, stateStore);
 
-        var result = await client.CheckPinCodeAsync("ABCD-EFGH", CancellationToken.None);
+        var result = await client.CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
 
         Assert.Equal(SimklPinStatus.Authorized, result.Status);
         Assert.Equal("simkl-access-token", result.AccessToken);
         Assert.Single(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, SimklPinStatus.Pending)]
+    [InlineData(HttpStatusCode.TooManyRequests, SimklPinStatus.Pending)]
+    [InlineData(HttpStatusCode.Unauthorized, SimklPinStatus.Failed)]
+    public async Task CheckPinCodeAsync_KeepsTheCodeOnlyWhenSimklIsTemporarilyUnavailable(HttpStatusCode answer, SimklPinStatus expected)
+    {
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(answer));
+        var client = CreateClient(handler, new FakeSimklSyncStateStore());
+
+        var result = await client.CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
+
+        Assert.Equal(expected, result.Status);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, SimklPinStatus.Failed)]
+    [InlineData(null, SimklPinStatus.Pending)]
+    public async Task CheckPinCodeAsync_KnowsWhetherAThrownErrorIsTemporary(HttpStatusCode? status, SimklPinStatus expected)
+    {
+        var handler = new StubHttpMessageHandler(_ => throw new HttpRequestException("blocked", null, status));
+
+        var result = await CreateClient(handler, new FakeSimklSyncStateStore()).CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
+
+        Assert.Equal(expected, result.Status);
     }
 
     [Fact]
@@ -87,7 +113,7 @@ public sealed class SimklClientIntegrationTests
         });
         var client = CreateClient(handler, stateStore);
 
-        var result = await client.CheckPinCodeAsync("ABCD-EFGH", CancellationToken.None);
+        var result = await client.CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
 
         Assert.Equal(SimklPinStatus.Pending, result.Status);
         Assert.Equal("Authorization pending", result.Message);

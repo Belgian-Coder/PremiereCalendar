@@ -63,16 +63,15 @@ public sealed class SimklClient : ISimklClient
         _calendarPublications = reuse.Publications;
     }
 
-    public async Task<SimklPinCodeResult> RequestPinCodeAsync(CancellationToken cancellationToken)
+    public async Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken)
     {
-        var settings = await GetEffectiveSettingsAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(settings.ClientId))
+        if (string.IsNullOrWhiteSpace(clientId))
         {
             return new SimklPinCodeResult(false, Error: "SIMKL client ID is missing.");
         }
 
-        var path = $"oauth/pin?client_id={Uri.EscapeDataString(settings.ClientId.Trim())}";
-        var body = await SendPublicTextWithRetryAsync(HttpMethod.Get, path, cancellationToken);
+        var path = $"oauth/pin?client_id={Uri.EscapeDataString(clientId.Trim())}";
+        var (body, _) = await SendPublicTextAsync(HttpMethod.Get, path, cancellationToken);
         if (body is null)
         {
             return new SimklPinCodeResult(false, Error: "Could not request a SIMKL PIN.");
@@ -105,24 +104,26 @@ public sealed class SimklClient : ISimklClient
         }
     }
 
-    public async Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, CancellationToken cancellationToken)
+    public async Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, string clientId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(userCode))
         {
             return new SimklPinStatusResult(SimklPinStatus.Failed, Message: "SIMKL PIN code is missing.");
         }
 
-        var settings = await GetEffectiveSettingsAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(settings.ClientId))
+        if (string.IsNullOrWhiteSpace(clientId))
         {
             return new SimklPinStatusResult(SimklPinStatus.Disabled, Message: "SIMKL client ID is missing.");
         }
 
-        var path = $"oauth/pin/{Uri.EscapeDataString(userCode.Trim())}?client_id={Uri.EscapeDataString(settings.ClientId.Trim())}";
-        var body = await SendPublicTextWithRetryAsync(HttpMethod.Get, path, cancellationToken);
+        var path = $"oauth/pin/{Uri.EscapeDataString(userCode.Trim())}?client_id={Uri.EscapeDataString(clientId.Trim())}";
+        var (body, isTemporary) = await SendPublicTextAsync(HttpMethod.Get, path, cancellationToken);
         if (body is null)
         {
-            return new SimklPinStatusResult(SimklPinStatus.Failed, Message: "Could not check SIMKL authorization.");
+            // A timeout or a busy SIMKL says nothing about the code, so it stays valid and the page checks again.
+            return isTemporary
+                ? new SimklPinStatusResult(SimklPinStatus.Pending, Message: "SIMKL is not available right now. The code is checked again.")
+                : new SimklPinStatusResult(SimklPinStatus.Failed, Message: "SIMKL refused the code. Connect SIMKL again.");
         }
 
         try
@@ -791,7 +792,8 @@ public sealed class SimklClient : ISimklClient
         };
     }
 
-    private async Task<string?> SendPublicTextWithRetryAsync(
+    /// <summary>The answer, or no text and whether asking again later can help.</summary>
+    private async Task<(string? Text, bool IsTemporary)> SendPublicTextAsync(
         HttpMethod method,
         string path,
         CancellationToken cancellationToken)
@@ -801,11 +803,15 @@ public sealed class SimklClient : ISimklClient
         try
         {
             using var response = await _httpClient.SendAsync(request, cancellationToken);
-            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(cancellationToken) : null;
+            return response.IsSuccessStatusCode
+                ? (await response.Content.ReadAsStringAsync(cancellationToken), false)
+                : (null, IsTemporary(response.StatusCode));
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (null, true); }
         catch (OperationCanceledException) { throw; }
-        catch (HttpRequestException) { return null; }
+        catch (HttpRequestException ex) { return (null, ex.StatusCode is not { } status || IsTemporary(status)); }
+
+        static bool IsTemporary(HttpStatusCode status) => (int)status is 408 or 429 or >= 500;
     }
 
     /// <summary>

@@ -4,9 +4,9 @@ public interface ISimklClient
 {
     Task<SimklSyncResult> SyncLibraryAsync(CancellationToken cancellationToken, bool forceRefresh = false);
 
-    Task<SimklPinCodeResult> RequestPinCodeAsync(CancellationToken cancellationToken);
+    Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken);
 
-    Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, CancellationToken cancellationToken);
+    Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, string clientId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<SimklCalendarItem>> GetCalendarAsync(
         DateOnly start,
