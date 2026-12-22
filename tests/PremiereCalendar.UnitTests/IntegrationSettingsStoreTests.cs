@@ -9,23 +9,6 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
     private readonly PostgresTestDatabase _database = PostgresTestDatabase.Create();
 
     [Fact]
-    public async Task UpdateAsync_LetsNoOtherSaveInBetween()
-    {
-        var store = new IntegrationSettingsStore(_database.Options);
-        var token = TestContext.Current.CancellationToken;
-
-        // Every update adds one character to what is stored; an update based on an older copy would lose one.
-        await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => store.UpdateAsync(settings =>
-        {
-            settings.Sources.Simkl.AccessToken += "x";
-            return settings with { };
-        }, token)));
-
-        Assert.Equal(new string('x', 20), (await store.GetAsync(token)).Sources.Simkl.AccessToken);
-        Assert.Equal(new string('x', 20), (await new IntegrationSettingsStore(_database.Options).GetAsync(token)).Sources.Simkl.AccessToken);
-    }
-
-    [Fact]
     public async Task IntegrationSettingsStore_RoundTripsIntegrationParameters()
     {
         var store = new IntegrationSettingsStore(_database.Options);

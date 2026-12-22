@@ -83,10 +83,11 @@ public sealed class SettingsBackupService
 
         // A redacted backup carries blank secrets, and a full one may still leave some blank. Neither may erase
         // the secrets that are stored today; only a non-blank secret from an envelope that includes secrets replaces one.
+        var current = await _settingsStore.GetAsync(cancellationToken);
         var notices = new List<string>();
-        await _settingsStore.UpdateAsync(
-            current => MergeSecrets(backup.Settings, current, useImportedSecrets: backup.IncludeSecrets, notices),
-            cancellationToken);
+        var settings = MergeSecrets(backup.Settings, current, useImportedSecrets: backup.IncludeSecrets, notices);
+
+        await _settingsStore.SaveAsync(settings, cancellationToken);
         await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
         return notices;
     }
@@ -227,19 +228,6 @@ public sealed class SettingsBackupService
         var importedSonarr = imported.Sonarr ?? new SonarrIntegrationSettings();
         var importedRadarr = imported.Radarr ?? new RadarrIntegrationSettings();
 
-        // A SIMKL token only works with the client ID it was made for, so neither the saved nor the imported token is ever
-        // stored with another client ID.
-        var savedSimklId = (currentSimkl.ClientId ?? "").Trim();
-        var simklClientId = KeepOrReplace(sources.Simkl?.ClientId, savedSimklId, useImportedSecrets).Trim();
-        var savedSimklToken = simklClientId == savedSimklId ? currentSimkl.AccessToken : "";
-        var importedSimklToken = simklClientId == (sources.Simkl?.ClientId ?? "").Trim() ? sources.Simkl?.AccessToken : "";
-        var simklToken = KeepOrReplace(importedSimklToken, savedSimklToken, useImportedSecrets);
-        if (string.IsNullOrWhiteSpace(simklToken)
-            && !(string.IsNullOrWhiteSpace(currentSimkl.AccessToken) && (!useImportedSecrets || string.IsNullOrWhiteSpace(sources.Simkl?.AccessToken))))
-        {
-            notices.Add("The SIMKL client ID of the backup and the access token do not belong together, so no access token was kept. Connect SIMKL again.");
-        }
-
         return imported with
         {
             Sonarr = importedSonarr with
@@ -280,9 +268,9 @@ public sealed class SettingsBackupService
                 },
                 Simkl = (sources.Simkl ?? new SimklSourceSettings()) with
                 {
-                    ClientId = simklClientId,
+                    ClientId = KeepOrReplace(sources.Simkl?.ClientId, currentSimkl.ClientId, useImportedSecrets),
                     ClientSecret = KeepOrReplace(sources.Simkl?.ClientSecret, currentSimkl.ClientSecret, useImportedSecrets),
-                    AccessToken = simklToken
+                    AccessToken = KeepOrReplace(sources.Simkl?.AccessToken, currentSimkl.AccessToken, useImportedSecrets)
                 }
             }
         };

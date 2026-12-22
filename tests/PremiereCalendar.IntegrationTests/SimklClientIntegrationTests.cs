@@ -69,32 +69,6 @@ public sealed class SimklClientIntegrationTests
         Assert.Single(handler.Requests);
     }
 
-    [Theory]
-    [InlineData(HttpStatusCode.ServiceUnavailable, SimklPinStatus.Pending)]
-    [InlineData(HttpStatusCode.TooManyRequests, SimklPinStatus.Pending)]
-    [InlineData(HttpStatusCode.Unauthorized, SimklPinStatus.Failed)]
-    public async Task CheckPinCodeAsync_KeepsTheCodeOnlyWhenSimklIsTemporarilyUnavailable(HttpStatusCode answer, SimklPinStatus expected)
-    {
-        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(answer));
-        var client = CreateClient(handler, new FakeSimklSyncStateStore());
-
-        var result = await client.CheckPinCodeAsync("ABCD-EFGH", CancellationToken.None);
-
-        Assert.Equal(expected, result.Status);
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.Forbidden, SimklPinStatus.Failed)]
-    [InlineData(null, SimklPinStatus.Pending)]
-    public async Task CheckPinCodeAsync_KnowsWhetherAThrownErrorIsTemporary(HttpStatusCode? status, SimklPinStatus expected)
-    {
-        var handler = new StubHttpMessageHandler(_ => throw new HttpRequestException("blocked", null, status));
-
-        var result = await CreateClient(handler, new FakeSimklSyncStateStore()).CheckPinCodeAsync("ABCD-EFGH", CancellationToken.None);
-
-        Assert.Equal(expected, result.Status);
-    }
-
     [Fact]
     public async Task CheckPinCodeAsync_ReturnsPendingWhenAuthorizationIsNotComplete()
     {

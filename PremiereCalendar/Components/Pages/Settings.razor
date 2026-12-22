@@ -19,27 +19,12 @@
 
 <PageTitle>Settings</PageTitle>
 
-<ToastStack Messages="_toasts" OnDismiss="DismissToast" />
+<ToastStack Messages="_toasts" />
 @foreach (var notice in _keyNotices.ToArray())
 {
     <div class="settings-help update-result failed" role="alert" data-testid="api-key-notice">
         <span>@notice</span>
         <button type="button" class="tool-button compact-command" aria-label="Dismiss notice" @onclick="() => DismissKeyNotice(notice)">Dismiss</button>
-    </div>
-}
-
-@foreach (var field in _changedElsewhere.Keys.Order().ToArray())
-{
-    var name = SectionName(field);
-    var edited = HasSectionEdits(field);
-    var shown = _changedElsewhere[field];
-    <div class="settings-help update-result failed" role="alert" data-testid="server-conflict" @key="field">
-        <span>@ChangedElsewhereText(field)</span>
-        @if (edited)
-        {
-            <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="click => SaveMySectionAsync(field, shown, click)">Save my @name settings</button>
-        }
-        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="click => ShowSavedSectionAsync(field, click)">@(edited ? $"Drop my {name} changes" : $"Show saved {name} settings")</button>
     </div>
 }
 
@@ -75,7 +60,7 @@
         <EditForm EditContext="_editContext">
             <div class="settings-actions sticky" aria-live="polite">
                 <span class="@SettingsDirtyClass">@SettingsDirtyText</span>
-                <button class="tool-button primary-action" type="button" title="Save integration settings" @onclick="() => SaveAsync()" disabled="@_isSaving">
+                <button class="tool-button primary-action" type="button" title="Save integration settings" @onclick="SaveAsync" disabled="@_isSaving">
                     @(_isSaving ? "Saving..." : "Save settings")
                 </button>
             </div>
@@ -361,7 +346,7 @@
                 </article>
 
                 <SettingsIntegrationsPanel>
-                <article class="settings-panel" @key="SectionKey(SecretField.SonarrApiKey)">
+                <article class="settings-panel">
                     <div class="settings-panel-header">
                         <div>
                             <p class="eyebrow">Series</p>
@@ -482,7 +467,7 @@
                     </button>
                 </article>
 
-                <article class="settings-panel" @key="SectionKey(SecretField.RadarrApiKey)">
+                <article class="settings-panel">
                     <div class="settings-panel-header">
                         <div>
                             <p class="eyebrow">Movies</p>
@@ -685,7 +670,7 @@
                             </label>
                         </section>
 
-                        <section class="settings-provider-group" aria-label="Sync provider settings" @key="SectionKey(SecretField.SimklAccessToken)">
+                        <section class="settings-provider-group" aria-label="Sync provider settings">
                             <div class="settings-provider-group-header">
                                 <div>
                                     <p class="eyebrow">Watch state</p>
@@ -727,7 +712,7 @@
                                     @(_isRequestingSimklPin ? "Starting SIMKL..." : SimklConnectButtonText)
                                 </button>
 
-                                @if (_simklConnection is { Pin: { Success: true } simklPinCode })
+                                @if (_simklPinCode is { Success: true } simklPinCode)
                                 {
                                     <div class="simkl-pin-panel"
                                          aria-label="SIMKL authorization code"

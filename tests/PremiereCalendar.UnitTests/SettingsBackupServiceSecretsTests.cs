@@ -145,31 +145,6 @@ public sealed class SettingsBackupServiceSecretsTests
         Assert.Equal("sonarr-key-new", store.Current.Sonarr.ApiKey);
     }
 
-    [Theory]
-    [InlineData("simkl-id-new", "", "simkl-id-old", "simkl-id-new")]
-    [InlineData("simkl-id-new", "", "", "simkl-id-new")]
-    [InlineData("", "simkl-token-new", "simkl-id-old", "simkl-id-old")]
-    public async Task ImportNeverStoresASimklTokenWithAnotherClientId(string importedId, string importedToken, string savedId, string expectedId)
-    {
-        var backupSettings = SettingsWithSecrets("-new");
-        backupSettings.Sources.Simkl.ClientId = importedId;
-        backupSettings.Sources.Simkl.AccessToken = importedToken;
-        var json = await new SettingsBackupService(
-                new FakeSettingsStore(backupSettings), new FakeStateStore(), TimeProvider.System)
-            .ExportAsync(includeSecrets: true, CancellationToken.None);
-        var saved = SettingsWithSecrets("-old");
-        saved.Sources.Simkl.ClientId = savedId;
-        if (importedToken.Length > 0) saved.Sources.Simkl.AccessToken = "";
-        var store = new FakeSettingsStore(saved);
-
-        var notices = await new SettingsBackupService(store, new FakeStateStore(), TimeProvider.System)
-            .ImportAsync(json, CancellationToken.None);
-
-        Assert.Equal(expectedId, store.Current.Sources.Simkl.ClientId);
-        Assert.Equal("", store.Current.Sources.Simkl.AccessToken);
-        Assert.Contains("Connect SIMKL again", Assert.Single(notices));
-    }
-
     [Fact]
     public async Task ImportWithSameArrUrlIgnoringCaseAndTrailingSlashKeepsTheStoredKey()
     {
@@ -334,7 +309,6 @@ public sealed class SettingsBackupServiceSecretsTests
     {
         var backupSettings = SettingsWithSecrets("-new");
         backupSettings.Sources.Omdb.ApiKey = "";
-        backupSettings.Sources.Simkl.ClientId = "simkl-id-old";
         backupSettings.Sources.Simkl.AccessToken = "  ";
         var json = await new SettingsBackupService(
                 new FakeSettingsStore(backupSettings), new FakeStateStore(), TimeProvider.System)
