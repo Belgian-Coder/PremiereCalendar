@@ -75,8 +75,8 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
             var state = await _ratingsStore.GetStateAsync(cancellationToken);
             if (state.LastImportedUtc is not { } lastImported)
             {
-                // The import at the start failed or is still running.
-                return _options.CurrentValue.RefreshOnStartup ? minimum : interval;
+                // Nothing was imported yet: the first import failed or still runs, or it was never asked for.
+                return _options.CurrentValue.RefreshOnStartup || !string.IsNullOrWhiteSpace(state.LastError) ? minimum : interval;
             }
 
             var remaining = lastImported + interval - _timeProvider.GetUtcNow();

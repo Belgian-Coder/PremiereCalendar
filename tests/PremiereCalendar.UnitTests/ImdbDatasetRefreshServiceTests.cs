@@ -15,10 +15,11 @@ public sealed class ImdbDatasetRefreshServiceTests
     [InlineData(-48, 24)]   // clock moved back: not later than the interval
     [InlineData(null, 24)]  // never imported, and not asked to import at the start
     [InlineData(null, 1, true)] // the first import, at the start, failed
-    public async Task WaitsUntilTheNextImportIsDue(int? ageHours, int expectedHours, bool refreshOnStartup = false)
+    [InlineData(null, 1, false, "Download failed with 404.")]
+    public async Task WaitsUntilTheNextImportIsDue(int? ageHours, int expectedHours, bool refreshOnStartup = false, string? lastError = null)
     {
         var clock = new RecordingClock();
-        var service = Service(ageHours, new CountingImporter(), clock, refreshOnStartup);
+        var service = Service(ageHours, new CountingImporter(), clock, refreshOnStartup, lastError);
 
         await service.StartAsync(CancellationToken.None);
         var wait = await clock.FirstWait.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -40,8 +41,8 @@ public sealed class ImdbDatasetRefreshServiceTests
         Assert.Equal(expectedImports, importer.Count);
     }
 
-    private static ImdbDatasetRefreshService Service(int? ageHours, IImdbDatasetImporter importer, TimeProvider clock, bool refreshOnStartup = false)
-        => new(importer, new StateStore(ageHours is { } age ? Now.AddHours(-age) : null),
+    private static ImdbDatasetRefreshService Service(int? ageHours, IImdbDatasetImporter importer, TimeProvider clock, bool refreshOnStartup = false, string? lastError = null)
+        => new(importer, new StateStore(ageHours is { } age ? Now.AddHours(-age) : null, lastError),
             new Monitor(new() { RefreshOnStartup = refreshOnStartup, StartupDelaySeconds = 0 }), clock, NullLogger<ImdbDatasetRefreshService>.Instance);
 
     private sealed class RecordingClock : TimeProvider
@@ -65,10 +66,10 @@ public sealed class ImdbDatasetRefreshServiceTests
         }
     }
 
-    private sealed class StateStore(DateTimeOffset? lastImportedUtc) : IImdbRatingsStore
+    private sealed class StateStore(DateTimeOffset? lastImportedUtc, string? lastError) : IImdbRatingsStore
     {
         public Task<ImdbDatasetState> GetStateAsync(CancellationToken cancellationToken)
-            => Task.FromResult(new ImdbDatasetState(lastImportedUtc, 1, null));
+            => Task.FromResult(new ImdbDatasetState(lastImportedUtc, 1, lastError));
         public Task<ImdbRatingRecord?> GetByImdbIdAsync(string imdbId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task ReplaceAllAsync(IEnumerable<ImdbRatingRecord> ratings, DateTimeOffset importedAtUtc, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task SaveStateAsync(ImdbDatasetState state, CancellationToken cancellationToken) => throw new NotSupportedException();
