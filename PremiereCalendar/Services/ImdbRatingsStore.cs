@@ -156,7 +156,7 @@ public sealed class ImdbRatingsStore : IImdbRatingsStore
 
         // COPY streams through Npgsql's bounded buffer without a round trip per
         // rating. Keep the live tables untouched until the complete input is valid.
-        var count = 0;
+        var sequence = 0;
         await using (var copy = await connection.BeginBinaryImportAsync(
             "COPY ImdbRatingsImport (Sequence, ImdbId, AverageRating, VoteCount) FROM STDIN (FORMAT BINARY)", cancellationToken))
         {
@@ -165,11 +165,11 @@ public sealed class ImdbRatingsStore : IImdbRatingsStore
                 cancellationToken.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(rating.ImdbId)) continue;
                 await copy.StartRowAsync(cancellationToken);
-                await copy.WriteAsync(count, NpgsqlDbType.Integer, cancellationToken);
+                await copy.WriteAsync(sequence, NpgsqlDbType.Integer, cancellationToken);
                 await copy.WriteAsync(NormalizeImdbId(rating.ImdbId), NpgsqlDbType.Text, cancellationToken);
                 await copy.WriteAsync(rating.AverageRating, NpgsqlDbType.Double, cancellationToken);
                 await copy.WriteAsync(rating.VoteCount, NpgsqlDbType.Integer, cancellationToken);
-                count++;
+                sequence++;
             }
             await copy.CompleteAsync(cancellationToken);
         }
@@ -181,16 +181,17 @@ public sealed class ImdbRatingsStore : IImdbRatingsStore
         publish.CommandTimeout = 600;
         // DELETE preserves MVCC snapshots; TRUNCATE would block readers. The last
         // occurrence of a normalized ID wins.
+        publish.CommandText = "DELETE FROM ImdbRatings";
+        await publish.ExecuteNonQueryAsync(cancellationToken);
         publish.CommandText = """
-            DELETE FROM ImdbRatings;
             INSERT INTO ImdbRatings (ImdbId, AverageRating, VoteCount, ImportedAtUtc)
             SELECT DISTINCT ON (ImdbId) ImdbId, AverageRating, VoteCount, @importedAtUtc
             FROM ImdbRatingsImport
             ORDER BY ImdbId, Sequence DESC
             """;
         DatabaseParameters.Add(publish, "@importedAtUtc", importedAtUtc.ToString("O", CultureInfo.InvariantCulture));
-        await publish.ExecuteNonQueryAsync(cancellationToken);
-        return count;
+        // The number of saved ratings, without repeated rows: the next import is compared with it.
+        return await publish.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static ImdbRatingRecord ReadRating(DbDataReader reader)

@@ -157,7 +157,7 @@ public sealed class ImdbRatingsStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task ImdbRatingsStore_DuplicatesKeepLastValueAndAcceptedRowCount()
+    public async Task ImdbRatingsStore_DuplicatesKeepLastValueAndCountOnce()
     {
         var store = CreateStore();
         var importedAt = DateTimeOffset.Parse("2026-05-09T10:00:00Z");
@@ -170,7 +170,7 @@ public sealed class ImdbRatingsStoreTests : IDisposable
 
         Assert.Equal(new ImdbRatingRecord("tt0000001", 8.5, 20, importedAt),
             await store.GetByImdbIdAsync("TT0000001", CancellationToken.None));
-        Assert.Equal(2, (await store.GetStateAsync(CancellationToken.None)).RatingCount);
+        Assert.Equal(1, (await store.GetStateAsync(CancellationToken.None)).RatingCount);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public sealed class ImdbRatingsStoreTests : IDisposable
             yield return new("TT0000007", 99.5, 777, importedAt.AddDays(-1));
         }
 
-        Assert.Equal(rows + 1, await store.ReplaceAllStreamingAsync(Many(), importedAt, CancellationToken.None));
+        Assert.Equal(rows, await store.ReplaceAllStreamingAsync(Many(), importedAt, CancellationToken.None));
 
         Assert.Equal(rows - 1, (await store.GetByImdbIdAsync("tt0002999", CancellationToken.None))!.VoteCount);
         Assert.Equal(new ImdbRatingRecord("tt0000007", 99.5, 777, importedAt),
@@ -202,7 +202,7 @@ public sealed class ImdbRatingsStoreTests : IDisposable
         Assert.Equal(123.4, fractional.AverageRating);
         Assert.Equal(1234, fractional.VoteCount);
         Assert.Equal(importedAt, fractional.ImportedAtUtc);
-        Assert.Equal(rows + 1, (await store.GetStateAsync(CancellationToken.None)).RatingCount);
+        Assert.Equal(rows, (await store.GetStateAsync(CancellationToken.None)).RatingCount);
     }
 
     private static async IAsyncEnumerable<ImdbRatingRecord> PausedRatings(

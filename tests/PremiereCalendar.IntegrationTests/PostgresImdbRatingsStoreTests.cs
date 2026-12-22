@@ -59,7 +59,7 @@ public sealed class PostgresImdbRatingsStoreTests : IDisposable
             await import.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         }
 
-        Assert.Equal(5002, await import);
+        Assert.Equal(5001, await import);
         Assert.Null(await store.GetByImdbIdAsync("tt-original", CancellationToken.None));
         Assert.Equal(new ImdbRatingRecord("tt-new", 9.5, 999, newImport),
             await store.GetByImdbIdAsync("tt-new", CancellationToken.None));
@@ -67,7 +67,7 @@ public sealed class PostgresImdbRatingsStoreTests : IDisposable
         var batch = await store.GetByImdbIdsAsync(ids, CancellationToken.None);
         Assert.Equal(5000, batch.Count);
         Assert.All(batch.Values, rating => Assert.Equal(newImport, rating.ImportedAtUtc));
-        Assert.Equal(new ImdbDatasetState(newImport, 5002, null), await store.GetStateAsync(CancellationToken.None));
+        Assert.Equal(new ImdbDatasetState(newImport, 5001, null), await store.GetStateAsync(CancellationToken.None));
     }
 
     [Fact]
