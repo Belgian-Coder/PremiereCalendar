@@ -28,13 +28,17 @@
     </div>
 }
 
-@foreach (var field in _serverConflicts.Order().ToArray())
+@foreach (var field in _changedElsewhere.Keys.Order().ToArray())
 {
-    var name = ServerName(field);
-    <div class="settings-help update-result failed" role="alert" data-testid="server-conflict">
-        <span>@name was changed on another page and is now @SavedServerUrl(field). Your @name changes on this page are not saved.</span>
-        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => SaveAsync(field)">Save my @name settings</button>
-        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => UseSavedServer(field)">Drop my @name changes</button>
+    var name = SectionName(field);
+    var edited = HasSectionEdits(field);
+    <div class="settings-help update-result failed" role="alert" data-testid="server-conflict" @key="field">
+        <span>@ChangedElsewhereText(field)</span>
+        @if (edited)
+        {
+            <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => SaveAsync(field)">Save my @name settings</button>
+        }
+        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => ShowSavedSectionAsync(field)">@(edited ? $"Drop my {name} changes" : $"Show saved {name} settings")</button>
     </div>
 }
 
@@ -722,7 +726,7 @@
                                     @(_isRequestingSimklPin ? "Starting SIMKL..." : SimklConnectButtonText)
                                 </button>
 
-                                @if (_simklPinCode is { Success: true } simklPinCode)
+                                @if (_simklConnection is { Pin: { Success: true } simklPinCode })
                                 {
                                     <div class="simkl-pin-panel"
                                          aria-label="SIMKL authorization code"
