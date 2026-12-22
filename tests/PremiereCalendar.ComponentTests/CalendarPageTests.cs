@@ -497,6 +497,21 @@ public sealed partial class CalendarPageTests : BunitContext
     }
 
     [Fact]
+    public void CalendarPage_OpeningFiltersTriesAMissingFilterListAgain()
+    {
+        var catalog = new IncompleteFilterCatalogService();
+        Services.AddSingleton<IPremiereService>(new FakePremiereService());
+        Services.AddSingleton<IFilterCatalogService>(catalog);
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        component.WaitForElement("[data-testid='premiere-card']");
+        Assert.Equal(1, catalog.Calls);
+
+        component.Find("button[title='Open filters']").Click();
+
+        component.WaitForAssertion(() => Assert.Equal(2, catalog.Calls));
+    }
+
+    [Fact]
     public void CalendarPage_FilterCatalogFailureLogsWarning()
     {
         var loggerProvider = new CollectingLoggerProvider();
@@ -3884,6 +3899,17 @@ public sealed partial class CalendarPageTests : BunitContext
                 DateTimeOffset.Parse("2026-05-10T10:00:00Z"));
             var group = new ViewSyncGroup("group-a", "Shared", DateTimeOffset.Parse("2026-05-10T10:00:00Z"));
             return new ViewSyncOverview(device, [group], [device], GroupState);
+        }
+    }
+
+    private sealed class IncompleteFilterCatalogService : IFilterCatalogService
+    {
+        public int Calls { get; private set; }
+
+        public Task<FilterCatalog> GetCatalogAsync(CancellationToken cancellationToken, bool forceRefresh = false)
+        {
+            Calls++;
+            return Task.FromResult(new FilterCatalog { IsIncomplete = true });
         }
     }
 

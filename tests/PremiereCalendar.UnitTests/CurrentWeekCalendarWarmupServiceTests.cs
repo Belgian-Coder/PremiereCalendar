@@ -267,12 +267,14 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
         Assert.Equal(keys.Movies, maintenance.RequestedKeys[1]);
     }
 
-    [Fact]
-    public async Task RunOnceAsync_AWindowWithAFailedSourceDoesNotCountAsWarmed()
+    [Theory]
+    [InlineData("TVmaze", false)]
+    [InlineData(null, true)]
+    public async Task RunOnceAsync_AnIncompleteOrOldResultDoesNotCountAsWarmed(string? failedSource, bool isStaleCache)
     {
         var now = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
         var usage = new RecordingFilterUsageStore();
-        var runner = PipelineRunner(new CapturingLoadPipeline { FailedSource = "TVmaze" }, usage, now, null);
+        var runner = PipelineRunner(new CapturingLoadPipeline { FailedSource = failedSource, IsStaleCache = isStaleCache }, usage, now, null);
 
         var result = await runner.RunOnceWithResultAsync(CancellationToken.None);
 
@@ -297,14 +299,50 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
         Assert.Null((await usage.GetProfileAsync("default:series", CancellationToken.None))?.LastWarmedUtc);
     }
 
+    [Fact]
+    public async Task RunOnceAsync_AProfileThatOnlyWaitsDoesNotUseAProfileSlot()
+    {
+        var now = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
+        var usage = new RecordingFilterUsageStore();
+        var pipeline = new CapturingLoadPipeline();
+        string? series = null;
+        var runner = PipelineRunner(pipeline, usage, now, new RecordingCalendarCacheMaintenance(
+            key => key == (series ??= key) ? new CalendarCacheMetadata(now.AddMinutes(-10), 1, 8, CalendarCacheCompleteness.Partial) : null));
+
+        var result = await runner.RunOnceWithResultAsync(CancellationToken.None);
+
+        Assert.Equal(2, pipeline.ResumeStates.Count);
+        Assert.Equal(1, result.WarmedProfiles);
+    }
+
+    [Fact]
+    public async Task RunOnceAsync_AWindowThatKeepsFailingLetsEveryOtherWindowTakeATurn()
+    {
+        var start = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
+        var usage = new RecordingFilterUsageStore();
+        var attempts = new CalendarWarmupAttempts();
+        var pipeline = new CapturingLoadPipeline { IsStaleCache = true };
+
+        // Every source fails and the old saved weeks keep their age, so only the attempts tell which window is next.
+        for (var wake = 0; wake < 40; wake++)
+        {
+            var now = start.AddMinutes(15 * wake);
+            await PipelineRunner(pipeline, usage, now, new RecordingCalendarCacheMaintenance(
+                _ => new CalendarCacheMetadata(start.AddDays(-2), 1, 8, CalendarCacheCompleteness.Complete)), attempts).RunOnceAsync(CancellationToken.None);
+        }
+
+        var windows = CurrentWeekCalendarWarmupRunner.BuildWarmupWindows(new DateOnly(2026, 5, 8));
+        Assert.Equal(windows.Count * 2, pipeline.Loads.Distinct().Count());
+    }
+
     private static CurrentWeekCalendarWarmupRunner PipelineRunner(CapturingLoadPipeline pipeline, RecordingFilterUsageStore usage,
-        DateTimeOffset now, ICalendarCacheMaintenance? maintenance) => new(
+        DateTimeOffset now, ICalendarCacheMaintenance? maintenance, CalendarWarmupAttempts? attempts = null) => new(
         new RecordingPremiereService(), usage, new CalendarLoadCoordinator(),
         Microsoft.Extensions.Options.Options.Create(new CalendarWarmupOptions
         {
             MaximumProfilesPerWake = 1, TopFilterProfileCount = 0, MaximumRemoteWindowsPerWake = maintenance is null ? int.MaxValue : 2
         }),
-        new TestTimeProvider(now), NullLogger<CurrentWeekCalendarWarmupRunner>.Instance, cacheMaintenance: maintenance, loadPipeline: pipeline);
+        new TestTimeProvider(now), NullLogger<CurrentWeekCalendarWarmupRunner>.Instance, cacheMaintenance: maintenance, loadPipeline: pipeline, attempts: attempts);
 
     [Fact]
     public async Task RunOnceAsync_AllPageRefreshesWhenOneSharedMediaCacheIsMissing()
@@ -489,7 +527,9 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
     private sealed class CapturingLoadPipeline : IPremiereLoadPipeline
     {
         public List<ProviderWorkResumeState?> ResumeStates { get; } = [];
+        public List<(DateOnly Start, DateOnly End, bool Movies)> Loads { get; } = [];
         public string? FailedSource { get; init; }
+        public bool IsStaleCache { get; init; }
 
         public async IAsyncEnumerable<PremiereLoadProgress> StreamCoreAsync(
             DateOnly start,
@@ -500,6 +540,7 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             ResumeStates.Add(resumeState);
+            Loads.Add((start, end, filters?.ShowMovies == true));
             if (ResumeStates.Count == 1 && resumeState?.CompletedSources is IDictionary<string, IReadOnlyList<PremiereItem>> completedSources)
             {
                 completedSources["first-window"] = [];
@@ -507,7 +548,7 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
             await Task.CompletedTask;
             yield return new PremiereLoadProgress("Complete", 0, 0, [], IsFinal: true)
             {
-                HasSourceErrors = FailedSource is not null, FailedSourceNames = FailedSource is null ? [] : [FailedSource]
+                IsStaleCache = IsStaleCache, HasSourceErrors = FailedSource is not null, FailedSourceNames = FailedSource is null ? [] : [FailedSource]
             };
         }
     }

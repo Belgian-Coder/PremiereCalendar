@@ -57,7 +57,8 @@ public sealed class TmdbFilterCatalogService : IFilterCatalogService
             MovieProviders = await movieProviders,
             SeriesProviders = await seriesProviders,
             MovieCertifications = await movieCertifications,
-            SeriesCertifications = await seriesCertifications
+            SeriesCertifications = await seriesCertifications,
+            IsIncomplete = !failures.IsEmpty
         };
 
         // An incomplete catalog is not kept, so the next request tries the missing lists again.

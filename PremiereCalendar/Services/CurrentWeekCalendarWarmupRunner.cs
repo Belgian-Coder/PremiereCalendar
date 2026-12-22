@@ -16,6 +16,7 @@ public sealed class CurrentWeekCalendarWarmupRunner
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<CurrentWeekCalendarWarmupRunner> _logger;
     private readonly IPremiereLoadPipeline? _loadPipeline;
+    private readonly CalendarWarmupAttempts _attempts;
 
     public CurrentWeekCalendarWarmupRunner(
         IPremiereService premiereService,
@@ -26,7 +27,8 @@ public sealed class CurrentWeekCalendarWarmupRunner
         ILogger<CurrentWeekCalendarWarmupRunner> logger,
         IOptions<CalendarCacheOptions>? cacheOptions = null,
         ICalendarCacheMaintenance? cacheMaintenance = null,
-        IPremiereLoadPipeline? loadPipeline = null)
+        IPremiereLoadPipeline? loadPipeline = null,
+        CalendarWarmupAttempts? attempts = null)
     {
         _premiereService = premiereService;
         _usageStore = usageStore;
@@ -37,6 +39,7 @@ public sealed class CurrentWeekCalendarWarmupRunner
         _timeProvider = timeProvider;
         _logger = logger;
         _loadPipeline = loadPipeline;
+        _attempts = attempts ?? new CalendarWarmupAttempts();
     }
 
     public async Task RunOnceAsync(
@@ -126,6 +129,7 @@ public sealed class CurrentWeekCalendarWarmupRunner
             var failures = new List<string>();
             CalendarFilters? lastFilters = null;
             var completedAllWindows = true;
+            var windowsStartedBefore = remoteWindowsStarted;
 
             foreach (var window in windows)
             {
@@ -144,7 +148,7 @@ public sealed class CurrentWeekCalendarWarmupRunner
                     continue;
                 }
 
-                if (state == WarmupWindowState.RecentlyIncomplete)
+                if (state == WarmupWindowState.RecentlyIncomplete || _attempts.MustWait(profile.ProfileKey, window, nowUtc, minimumRefreshAge))
                 {
                     // A source that keeps failing must not use up every wake; the later windows get their turn first.
                     completedAllWindows = false;
@@ -161,6 +165,7 @@ public sealed class CurrentWeekCalendarWarmupRunner
                 }
 
                 remoteWindowsStarted++;
+                var failuresBefore = failures.Count;
                 var windowBudget = TimeSpan.FromSeconds(Math.Max(1, _options.WindowBudgetSeconds));
                 using var windowTimeout = new CancellationTokenSource(windowBudget);
                 using var windowCancellation = CancellationTokenSource.CreateLinkedTokenSource(runToken, windowTimeout.Token);
@@ -203,6 +208,8 @@ public sealed class CurrentWeekCalendarWarmupRunner
                         window.End);
                     failures.Add($"{window.Start:yyyy-MM-dd}-{window.End:yyyy-MM-dd}: {ex.Message}");
                 }
+
+                _attempts.Record(profile.ProfileKey, window, nowUtc, completed: failures.Count == failuresBefore);
             }
 
             var trackingFilters = lastFilters ?? RehydrateFilters(profile.Filters, profile.PageMode, today, today);
@@ -231,7 +238,8 @@ public sealed class CurrentWeekCalendarWarmupRunner
                     runToken);
             }
 
-            warmedProfiles++;
+            // A profile that only waits for its next turn does not take the place of a profile that has work.
+            if (completedAllWindows || failures.Count > 0 || remoteWindowsStarted > windowsStartedBefore) warmedProfiles++;
         }
 
         return new CalendarWarmupRunResult(Skipped: false, warmedProfiles, failedProfiles);
@@ -276,7 +284,12 @@ public sealed class CurrentWeekCalendarWarmupRunner
         }
 
         if (final is null) return ([], "the load ended without a final result");
-        if (!final.HasSourceErrors) return (final.Items, null);
+        if (!final.HasSourceErrors)
+        {
+            // When every source fails, the load answers with the old saved week and without source errors.
+            return (final.Items, final.IsStaleCache ? "only an older saved result was available" : null);
+        }
+
         return (final.Items, final.FailedSourceNames.Count > 0
             ? $"not every source answered ({string.Join(", ", final.FailedSourceNames)})"
             : "not every source answered");

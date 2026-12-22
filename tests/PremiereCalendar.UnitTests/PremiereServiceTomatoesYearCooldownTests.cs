@@ -151,6 +151,22 @@ public sealed partial class PremiereServiceTests
                 wikidataId: recoveredRatings.WikidataId, title: recoveredRatings.Title, year: 2025)));
     }
 
+    [Fact]
+    public async Task AnOmdbCooldownIsNotSkippedWhenRottenTomatoesIsOff()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var coordinator = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock);
+        var row = Assert.Single(await CreateService(ItemCacheMovie(date), omdb: new FakeOmdbClient { ThrowOnGet = true }, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: new CalendarFilters { ShowSeries = false }));
+
+        var identity = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 901);
+        var session = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken);
+        await session.PrepareAsync([identity], null, TestContext.Current.CancellationToken);
+
+        Assert.False(session.RatingsRefreshNeeded(identity, row));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

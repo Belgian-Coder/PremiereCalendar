@@ -260,10 +260,10 @@ public sealed record MediaDiscoveryCriteria
                 .ToArray(),
             TvStatusIds = filters.TvStatuses.Select(TvStatusId).Where(id => id >= 0).Distinct().Order().ToArray(),
             TvTypeIds = filters.TvTypes.Select(TvTypeId).Where(id => id >= 0).Distinct().Order().ToArray(),
-            UnknownSelections = filters.MonetizationTypes.Where(value => !IsMonetizationType(value)).Select(value => $"availability={value}")
-                .Concat(filters.TvStatuses.Where(value => TvStatusId(value) < 0).Select(value => $"status={value}"))
-                .Concat(filters.TvTypes.Where(value => TvTypeId(value) < 0).Select(value => $"type={value}"))
-                .Select(value => value.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            UnknownSelections = filters.MonetizationTypes.Where(value => !IsMonetizationType(value)).Select(value => $"availability={value.Trim()}")
+                .Concat(filters.TvStatuses.Where(value => TvStatusId(value) < 0).Select(value => $"status={value.Trim()}"))
+                .Concat(filters.TvTypes.Where(value => TvTypeId(value) < 0).Select(value => $"type={value.Trim()}"))
+                .Select(value => value.ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             RuntimeMinMinutes = Math.Clamp(Math.Min(filters.RuntimeMinMinutes, filters.RuntimeMaxMinutes), 0, 360),
             RuntimeMaxMinutes = Math.Clamp(Math.Max(filters.RuntimeMinMinutes, filters.RuntimeMaxMinutes), 0, 360),
             KeywordText = filters.KeywordText.Trim(),
@@ -300,7 +300,8 @@ public sealed record MediaDiscoveryCriteria
             key += $",cert-selections:{Join(MovieCertificationSelections)}";
         // TMDb ignores a value it does not know, but the page filters on it. Without its own key the empty
         // result of such an address would be cached as the week without that filter.
-        return UnknownSelections.Length > 0 ? key + $",unknown:{Join(UnknownSelections)}" : key;
+        var unknown = UnknownSelections.Where(value => mediaType == PremiereMediaType.Series || value.StartsWith("availability=", StringComparison.Ordinal)).ToArray();
+        return unknown.Length > 0 ? key + $",unknown:{Join(unknown)}" : key;
     }
 
     private static string[] ResolveMovieCertificationValues(IEnumerable<string> certifications, string certificationCountry)

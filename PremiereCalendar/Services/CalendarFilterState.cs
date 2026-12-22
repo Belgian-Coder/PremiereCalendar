@@ -156,6 +156,11 @@ public static class CalendarFilterState
             .Order()
             .ToList();
         filters.WatchRegion = filters.WatchRegion.Trim().ToUpperInvariant();
+        // An address may use the British spelling. The filter panel only has a checkbox for the spelling of TMDb.
+        filters.TvStatuses = filters.TvStatuses
+            .Select(status => string.Equals(status.Trim(), "cancelled", StringComparison.OrdinalIgnoreCase) ? "Canceled" : status)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static (int Min, int Max) NormalizeRange(int min, int max, int floor, int ceiling)
