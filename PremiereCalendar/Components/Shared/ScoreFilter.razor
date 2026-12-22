@@ -15,6 +15,7 @@
                min="0"
                max="10"
                step="0.1"
+               aria-describedby="@(ScaleHint is null ? null : ScaleHintId)"
                @bind="Filters.MinScore"
                @bind:after="NotifyChanged" />
     </label>
@@ -25,9 +26,15 @@
                min="0"
                max="10"
                step="0.1"
+               aria-describedby="@(ScaleHint is null ? null : ScaleHintId)"
                @bind="Filters.MaxScore"
                @bind:after="NotifyChanged" />
     </label>
+
+    @if (ScaleHint is not null)
+    {
+        <p class="filter-hint" id="@ScaleHintId">@ScaleHint</p>
+    }
 </div>
 
 @code {
@@ -36,6 +43,16 @@
 
     [Parameter]
     public EventCallback OnFiltersChanged { get; set; }
+
+    private const string ScaleHintId = "score-filter-scale";
+
+    // The cards show these two sources on another scale than the fields take.
+    private string? ScaleHint => Filters.ScoreSource switch
+    {
+        ScoreSource.RottenTomatoes => "0 to 10: 7 means 70%.",
+        ScoreSource.Metacritic => "0 to 10: 7 means 70/100.",
+        _ => null
+    };
 
     private Task NotifyChanged()
     {

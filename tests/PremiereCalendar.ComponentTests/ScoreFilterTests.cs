@@ -35,4 +35,19 @@ public sealed class ScoreFilterTests : BunitContext
 
         Assert.Equal(8.5, filters.MaxScore);
     }
+
+    [Theory]
+    [InlineData(ScoreSource.RottenTomatoes, "0 to 10: 7 means 70%.")]
+    [InlineData(ScoreSource.Metacritic, "0 to 10: 7 means 70/100.")]
+    public void ScaleHint_IsShownAndDescribesBothFields(ScoreSource source, string expected)
+    {
+        var component = Render<ScoreFilter>(parameters => parameters
+            .Add(x => x.Filters, new CalendarFilters { ScoreSource = ScoreSource.Tmdb }));
+        Assert.All(component.FindAll("input[type='number']"), input => Assert.False(input.HasAttribute("aria-describedby")));
+
+        component.Find("select").Change(source.ToString());
+
+        var inputs = component.FindAll("input[type='number']");
+        Assert.All(inputs, input => Assert.Equal(expected, component.Find($"#{input.GetAttribute("aria-describedby")}").TextContent.Trim()));
+    }
 }
