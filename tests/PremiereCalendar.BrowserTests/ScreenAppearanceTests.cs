@@ -12,6 +12,22 @@ namespace PremiereCalendar.BrowserTests;
 [Collection(BrowserAppCollection.Name)]
 public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOutputHelper output) : PlaywrightTest
 {
+    // A finger needs 44 by 44 pixels. The buttons of the bars look smaller, so this asks the page what a tap hits.
+    private const string SmallTouchTargets = """
+        (() => {
+            const problems = [];
+            window.scrollTo(0, 0);
+            for (const element of document.querySelectorAll('.top-nav .nav-link, .settings-link, .theme-toggle, .calendar-command-actions .compact-command')) {
+                const box = element.getBoundingClientRect();
+                if (box.width === 0) continue;
+                const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+                const missed = [[0, -21], [0, 21], [-21, 0], [21, 0]].filter(([dx, dy]) => !element.contains(document.elementFromPoint(x + dx, y + dy)));
+                if (missed.length > 0) problems.push(`${element.getAttribute('aria-label') ?? element.textContent.trim()} misses ${JSON.stringify(missed)}`);
+            }
+            return problems;
+        })()
+        """;
+
     [Fact]
     public async Task Main_screens_are_readable_and_fit_the_window()
     {
@@ -78,6 +94,7 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
                     element.scrollHeight > element.clientHeight + 1 && parseFloat(getComputedStyle(element).paddingBottom) > 0).length
                 """);
             if (clipped > 0) problems.Add($"{device} {theme} {screen}: {clipped} descriptions show part of a cut-off line.");
+            if (phone && screen is "all" or "settings") problems.AddRange((await page.EvaluateAsync<string[]>(SmallTouchTargets)).Select(target => $"{device} {theme} {screen}: too small to tap: {target}"));
             // Every card uses the same markup, so the scan covers the first ones only; all of them take four times as long.
             await page.EvaluateAsync("document.querySelectorAll('[data-testid=\"premiere-card\"]').forEach((card, index) => card.toggleAttribute('data-scan-skipped', index >= 6))");
             var axe = await page.RunAxe(new Deque.AxeCore.Commons.AxeRunContext { Exclude = [new("[data-scan-skipped]")] },

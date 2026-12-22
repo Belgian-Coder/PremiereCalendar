@@ -343,10 +343,6 @@ html[data-density="comfortable"] .premiere-card {
     font-weight: 800;
 }
 
-.command-palette-label-short {
-    display: none;
-}
-
 .data-freshness-card {
     display: flex;
     flex-wrap: wrap;
@@ -3455,6 +3451,17 @@ html[data-theme="dark"] .unverified-day-separator small {
         min-width: 0;
     }
 
+    /* The buttons stay low, but a finger gets at least 44 by 44 pixels. */
+    .calendar-command-actions .compact-command {
+        position: relative;
+    }
+
+    .calendar-command-actions .compact-command::after {
+        content: "";
+        position: absolute;
+        inset: -8px 0;
+    }
+
     .top-nav .nav-link {
         min-height: 1.75rem;
         padding: 0.22rem 0.42rem;
@@ -3547,7 +3554,7 @@ html[data-theme="dark"] .unverified-day-separator small {
     .command-week-nav {
         order: 1;
         display: grid;
-        grid-template-columns: 2.35rem minmax(4.75rem, auto) 2.35rem;
+        grid-template-columns: 44px minmax(4.75rem, auto) 44px;
         gap: 0.32rem;
         min-width: 0;
     }
@@ -3674,14 +3681,6 @@ html[data-theme="dark"] .unverified-day-separator small {
         flex: 1 1 6.75rem;
         width: auto;
         max-width: none;
-    }
-
-    .command-palette-label-full {
-        display: none;
-    }
-
-    .command-palette-label-short {
-        display: inline;
     }
 
     .filter-footer-summary {

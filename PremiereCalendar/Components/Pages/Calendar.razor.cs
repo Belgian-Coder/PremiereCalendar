@@ -1655,21 +1655,19 @@ public partial class Calendar
 
     private string CacheFreshnessText(CacheFreshnessEntry entry)
     {
-        return _cacheFreshnessChecking ? "Checking cache…" : CacheFreshnessBaseText(entry);
+        return _cacheFreshnessChecking ? "checking…" : CacheFreshnessBaseText(entry);
     }
 
     private static string CacheFreshnessBaseText(CacheFreshnessEntry entry)
     {
         if (entry.Metadata is not { } metadata)
         {
-            return "not cached yet";
+            return "not updated yet";
         }
 
         var local = metadata.CachedAtUtc.ToLocalTime();
-        var completeness = metadata.Completeness == CalendarCacheCompleteness.Partial
-            ? "partial"
-            : "complete";
-        return $"{local:dd MMM HH:mm} · {metadata.ItemCount.ToString(CultureInfo.InvariantCulture)} items · {completeness}";
+        var notComplete = metadata.Completeness == CalendarCacheCompleteness.Partial ? " · not complete" : "";
+        return $"updated {local:dd MMM HH:mm} · {metadata.ItemCount.ToString(CultureInfo.InvariantCulture)} titles{notComplete}";
     }
 
     private void AddLoadBudgetProgressEntry(int budgetSeconds)
