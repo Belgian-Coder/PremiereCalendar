@@ -168,82 +168,91 @@ public partial class Settings
         return ArrUrlChanged(field) ? "" : StoredSecret(field);
     }
 
-    /// <summary>
-    /// The stored settings with the edits of this page: changed fields, typed secrets and cleared secrets. Everything else
-    /// stays as it is stored now, because another open page or the SIMKL check can have changed it.
-    /// </summary>
-    private IntegrationSettings MergeWithStored(IntegrationSettings page, IntegrationSettings stored, List<string> notices)
+    /// <summary>Everything that waits on this page at one moment, so that a save never mixes older and newer input.</summary>
+    private sealed record PendingEdits(
+        IntegrationSettings Page,
+        Dictionary<SecretField, string> Drafts,
+        HashSet<SecretField> Cleared,
+        string? ReturnedTokenClientId)
     {
-        var next = IntegrationSettingsMerge.Apply(page, _loaded, stored);
-        foreach (var field in Enum.GetValues<SecretField>())
+        public bool Has(SecretField field) => Drafts.ContainsKey(field) || Cleared.Contains(field);
+
+        public string Resolve(SecretField field, string stored) =>
+            Drafts.TryGetValue(field, out var draft) ? draft.Trim() : Cleared.Contains(field) ? "" : stored;
+    }
+
+    private PendingEdits TakePendingEdits() => new(
+        IntegrationSettingsStore.CloneSettings(_settings),
+        _secretDrafts.Where(entry => HasSecretDraft(entry.Key)).ToDictionary(),
+        [.. _clearedSecrets],
+        _unsavedSimklTokenClientId);
+
+    private static readonly SecretField[] SimklKeys =
+        [SecretField.SimklClientId, SecretField.SimklClientSecret, SecretField.SimklAccessToken];
+
+    /// <summary>
+    /// The stored settings with the edits of this page. What this page did not edit stays as it is stored now, because
+    /// another open page or the SIMKL check can have changed it. Values that belong together are never mixed: when a server
+    /// or the SIMKL keys were changed both here and elsewhere, the stored ones stay.
+    /// </summary>
+    private IntegrationSettings MergeWithStored(PendingEdits edits, IntegrationSettings stored, HashSet<SecretField> conflicts, List<string> notices)
+    {
+        NormalizeSettings(stored);
+        var next = IntegrationSettingsMerge.Apply(edits.Page, _loaded, stored);
+        foreach (var field in Enum.GetValues<SecretField>()) StoreSecret(next, field, edits.Resolve(field, StoredSecret(stored, field)));
+
+        next.Sonarr = MergeServer(SecretField.SonarrApiKey, "Sonarr", edits.Page.Sonarr, _loaded.Sonarr, stored.Sonarr,
+            edits.Page.Sonarr.BaseUrl, stored.Sonarr.BaseUrl, key => edits.Page.Sonarr with { ApiKey = key });
+        next.Radarr = MergeServer(SecretField.RadarrApiKey, "Radarr", edits.Page.Radarr, _loaded.Radarr, stored.Radarr,
+            edits.Page.Radarr.BaseUrl, stored.Radarr.BaseUrl, key => edits.Page.Radarr with { ApiKey = key });
+
+        if (SimklKeys.Any(edits.Has) && !SameSimklKeys(stored.Sources.Simkl, _loaded.Sources.Simkl))
         {
-            StoreSecret(next, field, HasSecretDraft(field) ? _secretDrafts[field].Trim()
-                : _clearedSecrets.Contains(field) ? ""
-                : StoredSecret(stored, field));
+            foreach (var field in SimklKeys) StoreSecret(next, field, StoredSecret(stored, field));
+            notices.Add("The SIMKL keys were changed on another page, so the SIMKL keys changed here were not saved. Enter them again if you still need them.");
+        }
+        else
+        {
+            DropSimklTokenOfOtherClient(edits, next.Sources.Simkl, stored.Sources.Simkl, notices);
         }
 
-        // A server's address, key and choices belong together. When another page moved to a new server, this page replaces
-        // that as a whole if it has a URL or key of its own, and otherwise leaves it alone.
-        if (!SecretHostBinding.SameBaseUrl(stored.Sonarr.BaseUrl, _loaded.Sonarr.BaseUrl))
-        {
-            var key = next.Sonarr.ApiKey;
-            var own = HasSecretDraft(SecretField.SonarrApiKey) || !SecretHostBinding.SameBaseUrl(page.Sonarr.BaseUrl, _loaded.Sonarr.BaseUrl);
-            if (!own && !IntegrationSettingsMerge.Same(page.Sonarr, _loaded.Sonarr)) notices.Add(MovedNotice("Sonarr"));
-            next.Sonarr = own ? page.Sonarr with { ApiKey = key } : stored.Sonarr;
-        }
-
-        if (!SecretHostBinding.SameBaseUrl(stored.Radarr.BaseUrl, _loaded.Radarr.BaseUrl))
-        {
-            var key = next.Radarr.ApiKey;
-            var own = HasSecretDraft(SecretField.RadarrApiKey) || !SecretHostBinding.SameBaseUrl(page.Radarr.BaseUrl, _loaded.Radarr.BaseUrl);
-            if (!own && !IntegrationSettingsMerge.Same(page.Radarr, _loaded.Radarr)) notices.Add(MovedNotice("Radarr"));
-            next.Radarr = own ? page.Radarr with { ApiKey = key } : stored.Radarr;
-        }
-
-        DropKeyOfOtherUrl(SecretField.SonarrApiKey, "Sonarr", stored.Sonarr.BaseUrl, next.Sonarr.BaseUrl);
-        DropKeyOfOtherUrl(SecretField.RadarrApiKey, "Radarr", stored.Radarr.BaseUrl, next.Radarr.BaseUrl);
-        DropSimklTokenOfOtherClient(next.Sources.Simkl, stored.Sources.Simkl, notices);
         NormalizeSettings(next);
         return next;
 
-        static string MovedNotice(string name) =>
-            $"The {name} URL was changed on another page, so the {name} changes made here were not saved. Check them and save again.";
-
-        void DropKeyOfOtherUrl(SecretField field, string name, string storedUrl, string nextUrl)
+        // A server's address, key and choices belong together, so they are saved together or not at all.
+        T MergeServer<T>(SecretField field, string name, T page, T loaded, T storedServer, string pageUrl, string storedUrl, Func<string, T> withKey)
         {
-            if (HasSecretDraft(field) || SecretHostBinding.SameBaseUrl(storedUrl, nextUrl)) return;
-            if (!string.IsNullOrWhiteSpace(StoredSecret(next, field)))
+            if (!edits.Has(field) && IntegrationSettingsMerge.Same(page, loaded)) return storedServer;
+            if (!IntegrationSettingsMerge.Same(storedServer, loaded))
             {
-                notices.Add($"The {name} URL changed, so its saved API key was removed. Enter the API key again.");
+                conflicts.Add(field);
+                notices.Add($"{name} was changed on another page, so your {name} changes are not saved yet. Save again to use what this page shows, or reload the page to drop your changes.");
+                return storedServer;
             }
 
-            StoreSecret(next, field, "");
+            // A saved key never follows a changed URL.
+            var key = StoredSecret(stored, field);
+            if (!edits.Has(field) && !SecretHostBinding.SameBaseUrl(pageUrl, storedUrl))
+            {
+                if (key.Length > 0) notices.Add($"The {name} URL changed, so its saved API key was removed. Enter the API key again.");
+                key = "";
+            }
+
+            return withKey(edits.Resolve(field, key));
         }
     }
 
-    /// <summary>An access token only works with the client ID it was made for.</summary>
-    private void DropSimklTokenOfOtherClient(SimklSourceSettings next, SimklSourceSettings stored, List<string> notices)
-    {
-        const string reason = "The SIMKL client ID changed, so ";
-        var newToken = HasSecretDraft(SecretField.SimklAccessToken);
-        if (newToken)
-        {
-            var madeFor = _unsavedSimklTokenClientId
-                ?? (HasSecretDraft(SecretField.SimklClientId) ? next.ClientId : _loaded.Sources.Simkl.ClientId);
-            if (madeFor == next.ClientId) return;
-            next.AccessToken = _clearedSecrets.Contains(SecretField.SimklAccessToken) ? "" : stored.AccessToken;
-        }
+    private static bool SameSimklKeys(SimklSourceSettings left, SimklSourceSettings right) =>
+        (left.ClientId, left.ClientSecret, left.AccessToken) == (right.ClientId, right.ClientSecret, right.AccessToken);
 
-        var removed = next.AccessToken.Length > 0 && stored.ClientId.Length > 0 && stored.ClientId != next.ClientId;
-        if (removed) next.AccessToken = "";
-        if (newToken)
-        {
-            notices.Add($"{reason}the new access token was not saved.{(next.AccessToken.Length == 0 ? " Connect SIMKL again." : "")}");
-        }
-        else if (removed)
-        {
-            notices.Add($"{reason}its access token was removed. Connect SIMKL again.");
-        }
+    /// <summary>An access token only works with the client ID it was made for.</summary>
+    private static void DropSimklTokenOfOtherClient(PendingEdits edits, SimklSourceSettings next, SimklSourceSettings stored, List<string> notices)
+    {
+        var typed = edits.Drafts.ContainsKey(SecretField.SimklAccessToken);
+        var clientId = typed ? edits.ReturnedTokenClientId ?? next.ClientId : stored.ClientId;
+        if (clientId == next.ClientId || next.AccessToken.Length == 0) return;
+        next.AccessToken = "";
+        notices.Add("The SIMKL client ID changed, so its access token was removed. Connect SIMKL again.");
     }
 
     /// <summary>Saves the edits of this page; they only leave the pending state once the save succeeded.</summary>
@@ -254,41 +263,39 @@ public partial class Settings
         try
         {
             var notices = new List<string>();
-            Dictionary<SecretField, string> drafts = [];
-            SecretField[] cleared = [];
+            var conflicts = new HashSet<SecretField>();
             NormalizeSettings();
-            var page = IntegrationSettingsStore.CloneSettings(_settings);
-            var saved = await SettingsStore.UpdateAsync(stored =>
-            {
-                drafts = new(_secretDrafts);
-                cleared = [.. _clearedSecrets];
-                return MergeWithStored(page, stored, notices);
-            }, cancellationToken);
+            var edits = TakePendingEdits();
+            var saved = await SettingsStore.UpdateAsync(stored => MergeWithStored(edits, stored, conflicts, notices), cancellationToken);
 
             // Something changed on the page while the save ran is newer than what was saved, so it stays pending.
-            foreach (var field in cleared)
+            foreach (var field in Enum.GetValues<SecretField>().Except(conflicts))
             {
-                if (_secretDrafts.GetValueOrDefault(field) == drafts.GetValueOrDefault(field)) _clearedSecrets.Remove(field);
-            }
-
-            foreach (var (field, draft) in drafts)
-            {
-                if (_secretDrafts.GetValueOrDefault(field) == draft) _secretDrafts.Remove(field);
+                var draft = _secretDrafts.GetValueOrDefault(field);
+                if (draft != edits.Drafts.GetValueOrDefault(field)) continue;
+                _secretDrafts.Remove(field);
+                if (edits.Cleared.Contains(field)) _clearedSecrets.Remove(field);
             }
 
             NormalizeSettings();
-            var shown = IntegrationSettingsMerge.Apply(_settings, page, saved);
+            var shown = IntegrationSettingsMerge.Apply(_settings, edits.Page, saved);
             _loaded = IntegrationSettingsStore.CloneSettings(saved);
-            if (!SecretHostBinding.SameBaseUrl(page.Sonarr.BaseUrl, saved.Sonarr.BaseUrl)) _sonarrOptions = new([], []);
-            if (!SecretHostBinding.SameBaseUrl(page.Radarr.BaseUrl, saved.Radarr.BaseUrl)) _radarrOptions = new([], []);
+            if (!SecretHostBinding.SameBaseUrl(edits.Page.Sonarr.BaseUrl, saved.Sonarr.BaseUrl)) _sonarrOptions = new([], []);
+            if (!SecretHostBinding.SameBaseUrl(edits.Page.Radarr.BaseUrl, saved.Radarr.BaseUrl)) _radarrOptions = new([], []);
 
-            // The form keeps its model object, so the page does not rebuild and lose the focus.
-            _settings.Sonarr = shown.Sonarr;
-            _settings.Radarr = shown.Radarr;
+            // The form keeps its model object, so the page does not rebuild and lose the focus. A server that was not saved
+            // keeps showing the edits of this page.
+            if (!conflicts.Contains(SecretField.SonarrApiKey)) _settings.Sonarr = shown.Sonarr;
+            if (!conflicts.Contains(SecretField.RadarrApiKey)) _settings.Radarr = shown.Radarr;
             _settings.Sources = shown.Sources;
-            foreach (var field in _clearedSecrets) StoreSecret(_settings, field, "");
+            foreach (var field in Enum.GetValues<SecretField>())
+            {
+                StoreSecret(_settings, field, _clearedSecrets.Contains(field) ? "" : StoredSecret(saved, field));
+            }
+
             HydrateDerivedSettingsFields();
             if (!_secretDrafts.ContainsKey(SecretField.SimklAccessToken)) ForgetUnsavedSimklToken();
+            _isDirty = _secretDrafts.Count > 0 || _clearedSecrets.Count > 0 || !IntegrationSettingsMerge.Same(_settings, _loaded);
             return notices;
         }
         finally
@@ -357,13 +364,15 @@ public partial class Settings
             args => OnSecretChanged(field, args.Value?.ToString())));
         builder.CloseElement();
 
-        if (hasStored && !hasDraft && ArrUrlChanged(field))
+        if ((hasStored || hasDraft) && ArrUrlChanged(field))
         {
             builder.OpenElement(19, "small");
             builder.AddAttribute(20, "class", "settings-help");
             builder.AddAttribute(21, "role", "status");
             builder.AddAttribute(22, "data-testid", $"secret-url-hint-{field}");
-            builder.AddContent(23, "URL changed \u2013 enter the API key again.");
+            builder.AddContent(23, hasDraft
+                ? "URL changed \u2013 the API key typed here goes to the new URL."
+                : "URL changed \u2013 enter the API key again.");
             builder.CloseElement();
         }
 
@@ -1107,13 +1116,13 @@ public partial class Settings
         try
         {
             // SIMKL does not return this token again, so leaving the page or stopping the check must not cancel this save.
-            // A client ID or token that was saved while SIMKL answered is newer than this token.
+            // Keys that were changed or saved while SIMKL answered are newer than this token.
             var unchanged = false;
             var sameClient = false;
             await SettingsStore.UpdateAsync(persisted =>
             {
                 sameClient = persisted.Sources.Simkl.ClientId == before.ClientId;
-                unchanged = sameClient && persisted.Sources.Simkl.AccessToken == before.AccessToken;
+                unchanged = edits == _simklTokenEdits && SameSimklKeys(persisted.Sources.Simkl, before);
                 return !unchanged ? persisted : persisted with
                 {
                     Sources = persisted.Sources with
@@ -1139,8 +1148,12 @@ public partial class Settings
                 _secretDrafts.Remove(SecretField.SimklAccessToken);
                 _clearedSecrets.Remove(SecretField.SimklAccessToken);
                 ForgetUnsavedSimklToken();
+            }
+
+            if (SameSimklKeys(_loaded.Sources.Simkl, before)) _loaded.Sources.Simkl.AccessToken = token;
+            if (!_secretDrafts.ContainsKey(SecretField.SimklAccessToken) && !_clearedSecrets.Contains(SecretField.SimklAccessToken))
+            {
                 _settings.Sources.Simkl.AccessToken = token;
-                _loaded.Sources.Simkl.AccessToken = token;
             }
         }
         catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
@@ -1318,7 +1331,6 @@ public partial class Settings
         try
         {
             var notices = await PersistSettingsAsync();
-            _isDirty = _secretDrafts.Count > 0 || _clearedSecrets.Count > 0 || !IntegrationSettingsMerge.Same(_settings, _loaded);
             foreach (var notice in notices)
             {
                 AddKeyNotice(notice);

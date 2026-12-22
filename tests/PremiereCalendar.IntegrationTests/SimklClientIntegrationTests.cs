@@ -83,6 +83,18 @@ public sealed class SimklClientIntegrationTests
         Assert.Equal(expected, result.Status);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, SimklPinStatus.Failed)]
+    [InlineData(null, SimklPinStatus.Pending)]
+    public async Task CheckPinCodeAsync_KnowsWhetherAThrownErrorIsTemporary(HttpStatusCode? status, SimklPinStatus expected)
+    {
+        var handler = new StubHttpMessageHandler(_ => throw new HttpRequestException("blocked", null, status));
+
+        var result = await CreateClient(handler, new FakeSimklSyncStateStore()).CheckPinCodeAsync("ABCD-EFGH", CancellationToken.None);
+
+        Assert.Equal(expected, result.Status);
+    }
+
     [Fact]
     public async Task CheckPinCodeAsync_ReturnsPendingWhenAuthorizationIsNotComplete()
     {

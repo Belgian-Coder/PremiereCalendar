@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections;
 using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
@@ -302,6 +303,8 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
     {
         var isHeader = true;
         var count = 0;
+        // One bit for each title number (16 MB), so a repeated row does not hide a missing one.
+        var seen = new BitArray(1 << 27);
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             if (isHeader)
@@ -315,7 +318,13 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
                 continue;
             }
 
-            count++;
+            if (int.TryParse(record.ImdbId.AsSpan(Math.Min(2, record.ImdbId.Length)), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                && number < seen.Length && !seen[number])
+            {
+                seen[number] = true;
+                count++;
+            }
+
             yield return record;
         }
 

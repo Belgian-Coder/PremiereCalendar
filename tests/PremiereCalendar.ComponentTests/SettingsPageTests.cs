@@ -462,7 +462,7 @@ public sealed class SettingsPageTests : BunitContext
 
         component.Find("input[aria-label='Radarr API key']").Change("typed-radarr-key");
         component.WaitForAssertion(() =>
-            Assert.Empty(component.FindAll("[data-testid='secret-url-hint-RadarrApiKey']")));
+            Assert.Contains("goes to the new URL", component.Find("[data-testid='secret-url-hint-RadarrApiKey']").TextContent));
 
         component.Find("input[aria-label='Radarr API key']").Change("");
         component.Find("input[aria-label='Radarr URL']").Change("http://radarr.test");
@@ -1199,18 +1199,73 @@ public sealed class SettingsPageTests : BunitContext
         Assert.Equal("http://new:8989", component.Find("input[aria-label='Sonarr URL']").GetAttribute("value"));
     }
 
+    [Theory]
+    [InlineData(true, "typed-key")]
+    [InlineData(false, "")]
+    public async Task SettingsPage_KeepsServerEditsPendingWhenAnotherPageChangedThatServer(bool type, string expectedKey)
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        store.Settings.Sonarr = new() { BaseUrl = "http://old:8989", ApiKey = "old-key", TagOnAdd = "import" };
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("input[aria-label='Sonarr tag on add']").Change("mine");
+        if (type) component.Find("input[aria-label='Sonarr API key']").Change("typed-key");
+        else component.Find("button[aria-label='Clear Sonarr API key']").Click();
+        component.Find("input[aria-label='OMDb API key']").Change("omdb");
+        store.Settings.Sonarr = new() { BaseUrl = "http://new:8989", ApiKey = "new-key", TagOnAdd = "phone" };
+
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("omdb", store.Settings.Sources.Omdb.ApiKey);
+        Assert.Equal(("http://new:8989", "new-key", "phone"),
+            (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey, store.Settings.Sonarr.TagOnAdd));
+        Assert.Contains("your Sonarr changes are not saved yet", component.Markup);
+        Assert.Contains("Unsaved changes", component.Markup);
+
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal(("http://old:8989", expectedKey, "mine"),
+            (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey, store.Settings.Sonarr.TagOnAdd));
+        Assert.DoesNotContain("Unsaved changes", component.Markup);
+    }
+
     [Fact]
-    public async Task SettingsPage_ATypedKeyIsNeverSavedWithTheServerOfAnotherPage()
+    public async Task SettingsPage_ANewServerNeverGetsChoicesThatAnotherPageMadeForTheOldOne()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        store.Settings.Sonarr = new() { BaseUrl = "http://old:8989", ApiKey = "old-key", RootFolderPath = "/tv", QualityProfileId = 1 };
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        store.Settings.Sonarr.RootFolderPath = "/kids";
+        store.Settings.Sonarr.QualityProfileId = 5;
+        component.Find("input[aria-label='Sonarr URL']").Change("http://new:8989");
+        component.Find("input[aria-label='Sonarr API key']").Change("new-key");
+        Assert.Contains("the API key typed here goes to the new URL", component.Markup);
+
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+        Assert.Equal("http://old:8989", store.Settings.Sonarr.BaseUrl);
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal(("http://new:8989", "new-key", "/tv", 1),
+            (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey, store.Settings.Sonarr.RootFolderPath, store.Settings.Sonarr.QualityProfileId));
+    }
+
+    [Fact]
+    public async Task SettingsPage_InputMadeWhileASaveWaitsIsNotMixedWithIt()
     {
         var (store, _, _) = RegisterSimklAuthorization();
         store.Settings.Sonarr = new() { BaseUrl = "http://old:8989", ApiKey = "old-key" };
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
-        component.Find("input[aria-label='Sonarr API key']").Change("typed-for-old");
-        store.Settings.Sonarr = new() { BaseUrl = "http://new:8989", ApiKey = "new-key" };
+        store.UpdateRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var save = component.Find("button[title='Save integration settings']").ClickAsync(new());
+        component.Find("input[aria-label='Sonarr URL']").Change("http://new:8989");
+        component.Find("input[aria-label='Sonarr API key']").Change("new-key");
+        store.UpdateRelease.SetResult();
+        await save;
 
+        Assert.Equal(("http://old:8989", "old-key"), (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey));
+        store.UpdateRelease = null;
         await component.Find("button[title='Save integration settings']").ClickAsync(new());
 
-        Assert.Equal(("http://old:8989", "typed-for-old"), (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey));
+        Assert.Equal(("http://new:8989", "new-key"), (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey));
     }
 
     [Fact]
@@ -1226,8 +1281,36 @@ public sealed class SettingsPageTests : BunitContext
 
         Assert.Equal("new-client-id", store.Settings.Sources.Simkl.ClientId);
         Assert.Equal("token-of-the-new-client", store.Settings.Sources.Simkl.AccessToken);
-        Assert.Contains("the new access token was not saved", component.Markup);
-        Assert.DoesNotContain("Connect SIMKL again", component.Markup);
+        Assert.Contains("The SIMKL keys were changed on another page", component.Markup);
+        Assert.DoesNotContain("Unsaved changes", component.Markup);
+    }
+
+    [Fact]
+    public async Task SettingsPage_AReturnedTokenDoesNotUndoATypedTokenThatWasClearedAndSaved()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        component.Find("input[aria-label='SIMKL access token']").Change("typed-token");
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+        component.Find("button[aria-label='Clear SIMKL access token']").Click();
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "returned-token"));
+        await manual;
+
+        Assert.Equal("", store.Settings.Sources.Simkl.AccessToken);
+    }
+
+    [Fact]
+    public void SettingsPage_ConnectingSimklSavesEditsAndShowsThemAsSaved()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("input[aria-label='OMDb API key']").Change("omdb");
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+
+        Assert.Equal("omdb", store.Settings.Sources.Omdb.ApiKey);
+        Assert.DoesNotContain("Unsaved changes", component.Markup);
     }
 
     [Fact]
@@ -1844,6 +1927,19 @@ public sealed class SettingsPageTests : BunitContext
         public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
         {
             return Task.FromResult(Clone(Settings));
+        }
+
+        public TaskCompletionSource? UpdateRelease { get; set; }
+
+        public async Task<IntegrationSettings> UpdateAsync(
+            Func<IntegrationSettings, IntegrationSettings> change,
+            CancellationToken cancellationToken = default)
+        {
+            if (UpdateRelease is { } release) await release.Task;
+            var current = Clone(Settings);
+            var updated = change(current);
+            if (!ReferenceEquals(updated, current)) await SaveAsync(updated, cancellationToken);
+            return updated;
         }
 
         public async Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)

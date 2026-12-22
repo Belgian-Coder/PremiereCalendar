@@ -227,16 +227,17 @@ public sealed class SettingsBackupService
         var importedSonarr = imported.Sonarr ?? new SonarrIntegrationSettings();
         var importedRadarr = imported.Radarr ?? new RadarrIntegrationSettings();
 
-        // A SIMKL token only works with the client ID it was made for, so a saved token never moves to an imported client ID.
-        var simklClientId = KeepOrReplace(sources.Simkl?.ClientId, currentSimkl.ClientId, useImportedSecrets);
-        var keptSimklToken = currentSimkl.AccessToken;
-        if (!string.IsNullOrWhiteSpace(currentSimkl.ClientId) && simklClientId.Trim() != currentSimkl.ClientId.Trim())
+        // A SIMKL token only works with the client ID it was made for, so neither the saved nor the imported token is ever
+        // stored with another client ID.
+        var savedSimklId = (currentSimkl.ClientId ?? "").Trim();
+        var simklClientId = KeepOrReplace(sources.Simkl?.ClientId, savedSimklId, useImportedSecrets).Trim();
+        var savedSimklToken = simklClientId == savedSimklId ? currentSimkl.AccessToken : "";
+        var importedSimklToken = simklClientId == (sources.Simkl?.ClientId ?? "").Trim() ? sources.Simkl?.AccessToken : "";
+        var simklToken = KeepOrReplace(importedSimklToken, savedSimklToken, useImportedSecrets);
+        if (string.IsNullOrWhiteSpace(simklToken)
+            && !(string.IsNullOrWhiteSpace(currentSimkl.AccessToken) && (!useImportedSecrets || string.IsNullOrWhiteSpace(sources.Simkl?.AccessToken))))
         {
-            keptSimklToken = "";
-            if (!string.IsNullOrWhiteSpace(currentSimkl.AccessToken) && string.IsNullOrWhiteSpace(sources.Simkl?.AccessToken))
-            {
-                notices.Add("The imported SIMKL client ID differs from the saved one, so the saved access token was removed. Connect SIMKL again.");
-            }
+            notices.Add("The SIMKL client ID of the backup and the access token do not belong together, so no access token was kept. Connect SIMKL again.");
         }
 
         return imported with
@@ -281,7 +282,7 @@ public sealed class SettingsBackupService
                 {
                     ClientId = simklClientId,
                     ClientSecret = KeepOrReplace(sources.Simkl?.ClientSecret, currentSimkl.ClientSecret, useImportedSecrets),
-                    AccessToken = KeepOrReplace(sources.Simkl?.AccessToken, keptSimklToken, useImportedSecrets)
+                    AccessToken = simklToken
                 }
             }
         };

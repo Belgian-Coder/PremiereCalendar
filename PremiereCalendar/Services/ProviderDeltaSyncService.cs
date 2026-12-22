@@ -273,7 +273,8 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         // The interval applies only once today was read: after catching up an earlier day the next cycle continues at once.
         if (prior is not null && nowUtc >= prior.LastCheckedUtc && prior.LastCheckedUtc.TimeOfDay != TimeSpan.Zero
             && nowUtc - prior.LastCheckedUtc < TimeSpan.FromMinutes(Math.Clamp(_options.CurrentValue.TmdbIntervalMinutes, 1, 1_440))) return;
-        var maximumDays = Math.Clamp(_options.CurrentValue.TmdbLookbackDays, 1, 14);
+        // TMDb answers at most 14 days, and an item's change history is asked one day further than the change list.
+        var maximumDays = Math.Clamp(_options.CurrentValue.TmdbLookbackDays, 1, 13);
         var minimum = end.AddDays(-(maximumDays - 1));
         var start = prior is null
             ? end.AddDays(-(Math.Clamp(_options.CurrentValue.InitialLookbackDays, 1, maximumDays) - 1))

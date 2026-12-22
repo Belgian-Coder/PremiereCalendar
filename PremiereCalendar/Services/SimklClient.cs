@@ -807,11 +807,13 @@ public sealed class SimklClient : ISimklClient
             using var response = await _httpClient.SendAsync(request, cancellationToken);
             return response.IsSuccessStatusCode
                 ? (await response.Content.ReadAsStringAsync(cancellationToken), false)
-                : (null, (int)response.StatusCode is 408 or 429 or >= 500);
+                : (null, IsTemporary(response.StatusCode));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (null, true); }
         catch (OperationCanceledException) { throw; }
-        catch (HttpRequestException) { return (null, true); }
+        catch (HttpRequestException ex) { return (null, ex.StatusCode is not { } status || IsTemporary(status)); }
+
+        static bool IsTemporary(HttpStatusCode status) => (int)status is 408 or 429 or >= 500;
     }
 
     /// <summary>
