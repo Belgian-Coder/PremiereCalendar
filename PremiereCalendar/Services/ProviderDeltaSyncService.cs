@@ -301,9 +301,9 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         start = session.Start;
         end = session.End;
         gap = session.CoverageGap;
-        // TMDb leaves the end day itself out of an item's change history. Normally the first window of the next day covers
-        // it, but a caught-up day is not read again, so ask for its history up to the day after.
-        var historyEnd = session.StartedUtc == DayAfter(end) ? end.AddDays(1) : end;
+        // TMDb leaves the end day itself out of an item's change history, unlike the change list. Ask for one day more, or
+        // the edits of the last day (most cycles read only today) are never seen.
+        var historyEnd = end.AddDays(1);
         var watermark = end.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var histories = new System.Collections.Concurrent.ConcurrentDictionary<int, DateTimeOffset?>(session.Histories);
         var pending = session.KnownIds.Where(id => !histories.ContainsKey(id)).ToArray();

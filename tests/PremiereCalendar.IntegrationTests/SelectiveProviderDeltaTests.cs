@@ -109,6 +109,24 @@ public sealed class SelectiveProviderDeltaTests
     }
 
     [Fact]
+    public async Task AnEditMadeTodayInvalidatesTheCachedTitleInTheSameCycle()
+    {
+        // Like TMDb, an item history leaves out the end day: an edit of 16 May is only listed up to 17 May.
+        var handler = new StubHttpMessageHandler(request => StubHttpMessageHandler.Json(request.RequestUri!.AbsolutePath switch
+        {
+            "/3/movie/changes" => """{"page":1,"total_pages":1,"results":[{"id":42}]}""",
+            "/3/tv/changes" => """{"page":1,"total_pages":1,"results":[]}""",
+            _ => request.RequestUri.Query.Contains("end_date=2026-05-17")
+                ? """{"changes":[{"key":"overview","items":[{"time":"2026-05-16 10:00:00 UTC"}]}]}""" : """{"changes":[]}"""
+        }));
+        var state = new StateStore(); // Today was read before, so the window holds only today.
+        await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddHours(-2), null, "old", 0, null), TestContext.Current.CancellationToken);
+        var items = new ItemStore { Known = [42] };
+        await Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state, items).RunOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(DateTimeOffset.Parse("2026-05-16T10:00:00Z"), items.Invalidated[42]);
+        Assert.Single(handler.Requests, request => request.Uri.Query.Contains("start_date=2026-05-16&end_date=2026-05-16") && request.Uri.AbsolutePath == "/3/movie/changes");
+    }
+    [Fact]
     public async Task EveryCycleReadsAFreshChangeList()
     {
         var id = 0;
