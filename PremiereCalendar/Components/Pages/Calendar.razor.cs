@@ -234,7 +234,10 @@ public partial class Calendar
 
         _hasRendered = true;
         await InitializeViewSyncAsync();
-        if (await ApplyLatestSyncedUrlIfNeededAsync(Navigation.Uri))
+        var location = Navigation.Uri;
+        if (await ApplyLatestSyncedUrlIfNeededAsync(location)
+            // The user opened another page meanwhile, and that page follows the group by itself.
+            || ResolvePageMode(Navigation.Uri) != ResolvePageMode(location))
         {
             // The load follows from the location handler, which never loads the filter catalog.
             StartFilterCatalogLoadInBackground();
@@ -807,10 +810,10 @@ public partial class Calendar
                     _queuedViewSyncState = null;
                 }
 
-                // A menu link opens another page without filters. As on a first visit, that page follows the group.
-                // Publishing the bare link would replace the view of everyone else.
+                // Only a menu link has no query at all; the page itself always names the week. As on a first visit, the
+                // page then follows the group. Publishing the bare link would replace the view of everyone else.
                 if (!suppressViewSyncPublish
-                    && ResolvePageMode(args.Location) != _pageMode
+                    && (!HasAnyQuery(args.Location) || ResolvePageMode(args.Location) != _pageMode)
                     && !HasMeaningfulFilterQuery(args.Location)
                     && await ApplyLatestSyncedUrlIfNeededAsync(args.Location))
                 {

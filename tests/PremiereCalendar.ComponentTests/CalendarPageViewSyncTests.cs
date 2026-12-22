@@ -21,6 +21,46 @@ public sealed partial class CalendarPageTests
     }
 
     [Fact]
+    public void ViewSync_TheMenuLinkOfTheOpenPageKeepsTheViewOfTheGroup()
+    {
+        JSInterop.Setup<string?>("premiereFilterStorage.get", "premiere-calendar:filters:v2:series").SetResult("seriesLang=fr");
+        const string view = "/series?week=2026-05-11&day=2026-05-12&seriesLang=nl";
+        var (component, navigation) = RenderSynced(view);
+        _viewSyncService.SetGroupState(StateOf("series", view, 10));
+
+        component.InvokeAsync(() => navigation.NavigateTo("/series"));
+
+        component.WaitForAssertion(() => Assert.EndsWith(view, navigation.Uri, StringComparison.Ordinal));
+        Assert.Empty(_viewSyncService.PublishedUrls);
+    }
+
+    [Fact]
+    public void ViewSync_AMenuLinkDuringTheFirstLoadDoesNotReplaceTheViewOfThatPage()
+    {
+        JSInterop.Setup<string?>("premiereFilterStorage.get", "premiere-calendar:filters:v2:movies").SetResult("movieLang=fr");
+        const string movies = "/movies?week=2026-05-11&day=2026-05-12&movieLang=nl";
+        _viewSyncService.SetGroupState(StateOf("movies", movies, 10));
+        var firstRead = _viewSyncService.LatestStateGate = new TaskCompletionSource();
+        Services.AddSingleton<IPremiereService>(new FakePremiereService());
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/series");
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        component.WaitForAssertion(() => Assert.Null(_viewSyncService.LatestStateGate));
+
+        // Both happen in one turn of the page, so its own answer to the click comes after the first read.
+        component.InvokeAsync(() =>
+        {
+            navigation.NavigateTo("/movies");
+            firstRead.SetResult();
+        });
+
+        component.WaitForAssertion(() => Assert.EndsWith(movies, navigation.Uri, StringComparison.Ordinal));
+        component.InvokeAsync(() => { }).GetAwaiter().GetResult();
+        Assert.EndsWith(movies, navigation.Uri, StringComparison.Ordinal);
+        Assert.Empty(_viewSyncService.PublishedUrls);
+    }
+
+    [Fact]
     public void ViewSync_AMenuLinkStillOpensThePageWhenTheGroupCannotBeRead()
     {
         var (component, navigation) = RenderSynced("/?week=2026-05-04&day=2026-05-05");

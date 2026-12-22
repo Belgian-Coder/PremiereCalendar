@@ -3876,7 +3876,21 @@ public sealed partial class CalendarPageTests : BunitContext
             return Task.FromResult(GroupState);
         }
 
-        public Task<ViewSyncGroupState?> GetLatestStateForDeviceAsync(string deviceId, string? routeKey, CancellationToken cancellationToken)
+        /// <summary>Holds the next reading of the group's view until it is completed.</summary>
+        public TaskCompletionSource? LatestStateGate { get; set; }
+
+        public async Task<ViewSyncGroupState?> GetLatestStateForDeviceAsync(string deviceId, string? routeKey, CancellationToken cancellationToken)
+        {
+            if (LatestStateGate is { } gate)
+            {
+                LatestStateGate = null;
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+
+            return await ReadLatestStateAsync(routeKey);
+        }
+
+        private Task<ViewSyncGroupState?> ReadLatestStateAsync(string? routeKey)
         {
             if (GetLatestStateException is not null) return Task.FromException<ViewSyncGroupState?>(GetLatestStateException);
             return Task.FromResult(routeKey is null
