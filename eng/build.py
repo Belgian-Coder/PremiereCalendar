@@ -91,7 +91,7 @@ def run_client(command: list[str], root: Path, name: str) -> tuple[str, str]:
             if line.startswith('{"waitingForLoad"'):
                 print(f"{name:24} WAITING every allowed machine is overloaded; waiting for one to calm down (Ctrl+C cancels, nothing started yet)", flush=True)
             if line.startswith('{"waitingForFasterHost"'):
-                print(f"{name:24} WAITING a faster machine is busy for a moment; waiting up to 15 minutes (Ctrl+C cancels, nothing started yet)", flush=True)
+                print(f"{name:24} WAITING a faster machine is busy for a moment; waiting for it; this slow machine starts after 15 minutes only when it has room (Ctrl+C cancels, nothing started yet)", flush=True)
             if line.startswith('{"queued"'):
                 print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
 

@@ -43,7 +43,9 @@ LOAD_LIMITS = {"cpu": 70.0, "freeGiB": 8.0}
 # for one to calm down before starting on the least loaded one anyway.
 LOAD_WAIT_SECONDS = 1800
 # The workstation VM is by far the slowest executor (19 minutes instead of 2 for the same
-# suite), so "auto" first waits this long for a faster host that is only busy for now.
+# suite), so "auto" first waits FASTER_WAIT_SECONDS for a faster host that is only busy for now.
+# While the slowest host is over LOAD_LIMITS itself, it waits on until the queue limit: a build
+# there once took 95 minutes instead of 14 and held the only build slot of that host.
 SLOWEST_HOST = "windows11-vm"
 PINNED_MODES = ("validate", "package")
 CLIENT_SOURCE = None  # set when a request starts, so an edit made while it waits cannot reach the executor
@@ -115,6 +117,10 @@ class HostLoaded(Exception):
 
 class FasterHostBusy(HostLoaded):
     """Only the slowest host is free; a faster one is reachable but loaded or busy for now."""
+
+    def __init__(self, message, slowest_overloaded=False):
+        super().__init__(message)
+        self.slowest_overloaded = slowest_overloaded
 
 
 def busy_refusal(message):
@@ -1415,7 +1421,8 @@ def overloaded(load):
 
 
 def faster_wait_active(args):
-    return load_wait_active(args) and not getattr(args, "faster_wait_over", False)
+    # Not tied to load_wait_over: after that wait, a loaded faster host may start, the slowest still comes last.
+    return (getattr(args, "load_wait_seconds", 0) or 0) > 0 and not getattr(args, "faster_wait_over", False)
 
 
 def load_wait_active(args):
@@ -1436,7 +1443,8 @@ def queued(run_once, args, label):
         try:
             return run_once()
         except FasterHostBusy as exc:
-            if time.monotonic() + QUEUE_POLL_SECONDS > faster_deadline:
+            limit = max(faster_deadline, deadline) if exc.slowest_overloaded else faster_deadline
+            if time.monotonic() + QUEUE_POLL_SECONDS > limit:
                 args.faster_wait_over = True
                 print(json.dumps({"fasterWaitOver": label, "reason": str(exc)}), file=sys.stderr)
                 continue
@@ -1477,9 +1485,9 @@ def dispatch_auto_once(root, args, plan):
             continue
         load = host_load(host, args.ssh_config)
         reachable.append((host, load))
-    # Loaded hosts move to the end, least loaded first; they are used only when no
+    # Loaded hosts move to the end, least loaded first and the slowest last; they are used only when no
     # host with spare capacity could start the request.
-    busy = sorted((x for x in reachable if overloaded(x[1])), key=lambda x: (x[1]["cpu"], -x[1]["freeGiB"]))
+    busy = sorted((x for x in reachable if overloaded(x[1])), key=lambda x: (x[0] == SLOWEST_HOST, x[1]["cpu"], -x[1]["freeGiB"]))
     if reachable and len(busy) == len(reachable) and load_wait_active(args):
         raise HostLoaded("every allowed host is over the load limit: " + json.dumps(dict(reachable)))
     order = [h for h, load in reachable if not overloaded(load)] + [h for h, _ in busy]
@@ -1491,7 +1499,8 @@ def dispatch_auto_once(root, args, plan):
         # After an unclear start on another host, trying again could run the same build twice there.
         unclear = any(a["status"] == "unavailable" for a in attempts)
         if host == SLOWEST_HOST and waiting and not unclear and faster_wait_active(args):
-            raise FasterHostBusy(f"{', '.join(waiting)} is only busy for now: " + json.dumps({"load": loads, "attempts": attempts}))
+            raise FasterHostBusy(f"{', '.join(waiting)} is only busy for now: " + json.dumps({"load": loads, "attempts": attempts}),
+                                 slowest_overloaded=overloaded(loads[host]))
         host_plan = resolve_plan(root, args, host_override=host)
         try:
             result = dispatch(root, args, host_plan)
