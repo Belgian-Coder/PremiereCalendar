@@ -522,8 +522,8 @@ public sealed class SettingsPageTests : BunitContext
 
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
 
-        component.WaitForElement("button[aria-label='Connect SIMKL']");
-        component.Find("button[aria-label='Connect SIMKL']").Click();
+        component.WaitForElement("button[aria-label='Reconnect SIMKL']");
+        component.Find("button[aria-label='Reconnect SIMKL']").Click();
         component.WaitForElement("button[aria-label='I authorized SIMKL - save token']");
 
         component.Find("input[aria-label='SIMKL access token']").Change("typed-token-draft");
