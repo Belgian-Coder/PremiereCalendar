@@ -1097,7 +1097,13 @@ public partial class Settings
                 }
                 catch
                 {
-                    _simklPinCode ??= usedPinCode;
+                    if (_simklPinCode is null && usedPinCode is not null && !_disposeCancellation.IsCancellationRequested)
+                    {
+                        // The automatic check may have stopped while the code was finished, so start it again for the restored code.
+                        _simklPinCode = usedPinCode;
+                        StartSimklAuthorizationPolling(usedPinCode);
+                    }
+
                     throw;
                 }
 

@@ -14,9 +14,12 @@ namespace PremiereCalendar.UnitTests;
 public sealed partial class PremiereServiceTests
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AChangedSeriesWithoutASeasonOnTmdbDoesNotMakeTheWholeWeekIncomplete(bool confirmedMissing)
+    [InlineData(true, 0, true)]
+    [InlineData(true, 0, false)]
+    [InlineData(true, 2, true)]
+    [InlineData(true, 2, false)]
+    [InlineData(false, 0, true)]
+    public async Task AChangedSeriesWithoutASeasonOnTmdbDoesNotMakeTheWholeWeekIncomplete(bool confirmedMissing, int confirmedDayOffset, bool detailsExist)
     {
         var date = new DateOnly(2026, 11, 2);
         var clock = new ItemCacheClock();
@@ -30,13 +33,14 @@ public sealed partial class PremiereServiceTests
             return tmdb;
         }
         var first = Tmdb();
-        first.SeasonOneEpisodeOneDatesById[901] = date;
+        first.SeasonOneEpisodeOneDatesById[901] = date.AddDays(confirmedDayOffset);
         await CreateService(first, itemEnrichmentCache: coordinator).GetPremieresAsync(date, date.AddDays(6), CancellationToken.None,
             filters: new CalendarFilters { ShowMovies = false });
         clock.Advance(TimeSpan.FromDays(8));
         await store.InvalidateTmdbAsync(PremiereMediaType.Series, [901], clock.GetUtcNow(), CancellationToken.None);
         var second = Tmdb();
         if (confirmedMissing) second.MissingSeasonOneIds.Add(901);
+        if (!detailsExist) second.MissingTvDetailsIds.Add(901);
 
         PremiereLoadProgress? final = null;
         await foreach (var update in CreateService(second, itemEnrichmentCache: coordinator)
@@ -45,6 +49,7 @@ public sealed partial class PremiereServiceTests
 
         // A failed request leaves the date unknown, but a season that TMDb says does not exist is an answer.
         Assert.Equal(!confirmedMissing, final!.HasSourceErrors);
+        if (confirmedMissing) Assert.Equal(date.AddDays(confirmedDayOffset), Assert.Single(final.Items).PremiereDate);
     }
 
     [Theory]

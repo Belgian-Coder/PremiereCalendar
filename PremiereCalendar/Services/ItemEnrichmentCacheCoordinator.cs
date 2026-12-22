@@ -1594,6 +1594,7 @@ internal sealed record ItemEnrichmentRefresh(ItemEnrichmentMetadata? Metadata, I
     string? FreshMovieCoreJson = null);
 internal sealed record FirstEpisodeValidation(DateOnly? Date, bool Successful)
 {
+    public bool SeasonMissing { get; init; }
     public long? BaselineMetadataRevision { get; init; }
     public DateTimeOffset? BaselineMetadataFetchedUtc { get; init; }
 }

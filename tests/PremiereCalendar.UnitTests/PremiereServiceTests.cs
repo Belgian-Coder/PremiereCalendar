@@ -4372,6 +4372,7 @@ public sealed partial class PremiereServiceTests
         public ConcurrentBag<TitleSearchCall> TitleSearchCalls { get; } = [];
         public Dictionary<int, DateOnly> SeasonOneEpisodeOneDatesById { get; } = [];
         public HashSet<int> MissingSeasonOneIds { get; } = [];
+        public HashSet<int> MissingTvDetailsIds { get; } = [];
         public ConcurrentBag<SeasonDetailCall> TvSeasonDetailCalls { get; } = [];
         private int _activeMovieDiscoveries;
         private int _maxConcurrentMovieDiscoveries;
@@ -4509,6 +4510,7 @@ public sealed partial class PremiereServiceTests
 
         private TmdbDetailsWithExtras? CreateTvDetails(int id)
         {
+            if (MissingTvDetailsIds.Contains(id)) return null;
             if (TvDetailsById.TryGetValue(id, out var details))
             {
                 return details;

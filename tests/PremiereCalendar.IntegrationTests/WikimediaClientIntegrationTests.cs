@@ -148,6 +148,18 @@ public sealed class WikimediaClientIntegrationTests
         Assert.Equal(expected, result.Value);
     }
 
+    [Fact]
+    public async Task GetRottenTomatoesIdResultAsync_KeepsTheProviderFailure()
+    {
+        var retryAt = DateTimeOffset.UtcNow.AddMinutes(10);
+        var client = CreateClient(new StubHttpMessageHandler(_ => throw new ProviderRetryAfterException("wikimedia", retryAt)));
+
+        var result = await client.GetRottenTomatoesIdResultAsync("Q123", TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(retryAt, result.Failure?.RetryAtUtc);
+    }
+
     private static WikimediaClient CreateClient(StubHttpMessageHandler handler) => new(
         new HttpClient(handler) { BaseAddress = new Uri("https://www.wikidata.org/") },
         new MemoryCache(new MemoryCacheOptions()),

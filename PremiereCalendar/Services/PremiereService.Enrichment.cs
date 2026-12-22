@@ -712,6 +712,8 @@ public sealed partial class PremiereService
                             forceRefresh || !session.MetadataFresh(identity));
                         return validation with
                         {
+                            // A removed season brings no newer date, so the last confirmed one stays.
+                            Date = validation.SeasonMissing ? cached?.Metadata?.FirstEpisodeDate : validation.Date,
                             BaselineMetadataRevision = baselineMetadataRevision,
                             BaselineMetadataFetchedUtc = baselineMetadataFetchedUtc
                         };
@@ -770,7 +772,10 @@ public sealed partial class PremiereService
         var episode = season?.Episodes.FirstOrDefault(episode =>
             episode.SeasonNumber == 1 && episode.EpisodeNumber == 1);
 
-        return new(TryParseTmdbDate(episode?.AirDate, out var airDate) ? airDate : null, successful);
+        return new(TryParseTmdbDate(episode?.AirDate, out var airDate) ? airDate : null, successful)
+        {
+            SeasonMissing = successful && season is null
+        };
     }
 
     private async Task<(TmdbSeasonDetails? Season, bool Successful)> TryGetSeasonDetailsAsync(
