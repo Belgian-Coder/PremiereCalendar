@@ -2360,7 +2360,7 @@ public sealed partial class CalendarPageTests : BunitContext
         {
             var progress = component.Find("[data-testid='query-progress']");
             Assert.Contains("Fake source one", progress.TextContent);
-            Assert.NotEmpty(progress.QuerySelectorAll("button[aria-label='Clear loaded-source filter']"));
+            Assert.NotEmpty(progress.QuerySelectorAll("button[aria-label='Clear source filter']"));
             Assert.NotEmpty(progress.QuerySelectorAll("button[data-focus-restore='calendar-heading']"));
         });
 
@@ -2371,7 +2371,7 @@ public sealed partial class CalendarPageTests : BunitContext
             var progress = component.Find("[data-testid='query-progress']");
             Assert.Empty(component.FindAll("[data-testid='query-progress-details']"));
             Assert.Contains("Fake source one", progress.TextContent);
-            Assert.NotEmpty(progress.QuerySelectorAll("button[aria-label='Clear loaded-source filter']"));
+            Assert.NotEmpty(progress.QuerySelectorAll("button[aria-label='Clear source filter']"));
         });
     }
 

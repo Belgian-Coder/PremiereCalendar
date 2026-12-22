@@ -524,12 +524,12 @@ public sealed class SettingsPageTests : BunitContext
 
         component.WaitForElement("button[aria-label='Connect SIMKL']");
         component.Find("button[aria-label='Connect SIMKL']").Click();
-        component.WaitForElement("button[aria-label='Save SIMKL token after authorization']");
+        component.WaitForElement("button[aria-label='I authorized SIMKL - save token']");
 
         component.Find("input[aria-label='SIMKL access token']").Change("typed-token-draft");
         component.Find("input[aria-label='OMDb API key']").Change("typed-omdb-key");
         component.Find("button[aria-label='Clear Fanart.tv API key']").Click();
-        component.Find("button[aria-label='Save SIMKL token after authorization']").Click();
+        component.Find("button[aria-label='I authorized SIMKL - save token']").Click();
 
         component.WaitForAssertion(() =>
         {
@@ -1048,7 +1048,7 @@ public sealed class SettingsPageTests : BunitContext
             Assert.Equal(1, simklClient.RequestPinCodeCallCount);
         });
 
-        component.Find("button[aria-label='Save SIMKL token after authorization']").Click();
+        component.Find("button[aria-label='I authorized SIMKL - save token']").Click();
 
         component.WaitForAssertion(() =>
         {
@@ -1064,7 +1064,7 @@ public sealed class SettingsPageTests : BunitContext
         var (store, simklClient, firstCheck) = RegisterSimklAuthorization();
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
         component.Find("button[aria-label='Connect SIMKL']").Click();
-        var manual = component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
 
         // The automatic check is due every second. SIMKL gives the token to one check and rejects the code for a second one.
         simklClient.PinStatusResult = new SimklPinStatusResult(SimklPinStatus.Failed, Message: "The code is no longer valid.");
@@ -1087,7 +1087,7 @@ public sealed class SettingsPageTests : BunitContext
         component.Find("button[aria-label='Connect SIMKL']").Click();
         store.FailSave = true;
         firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"));
-        await component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
+        await component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
 
         Assert.Contains("not saved yet", component.Find("[data-testid='simkl-auth-status']").TextContent);
         Assert.Contains("Unsaved changes", component.Markup);
@@ -1106,7 +1106,7 @@ public sealed class SettingsPageTests : BunitContext
         var (store, _, firstCheck) = RegisterSimklAuthorization();
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
         component.Find("button[aria-label='Connect SIMKL']").Click();
-        var manual = component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
         component.Instance.Dispose();
         firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"));
         await manual;
@@ -1368,9 +1368,9 @@ public sealed class SettingsPageTests : BunitContext
         component.Find("select[aria-label='View sync group']").Change("group-a");
 
         component.WaitForAssertion(() =>
-            Assert.Contains("Add this browser", component.Find("button[aria-label='Save view sync settings']").TextContent));
+            Assert.Contains("Add this browser", component.Find("button[aria-label='Add this browser to view sync']").TextContent));
 
-        component.Find("button[aria-label='Save view sync settings']").Click();
+        component.Find("button[aria-label='Add this browser to view sync']").Click();
 
         component.WaitForAssertion(() =>
         {

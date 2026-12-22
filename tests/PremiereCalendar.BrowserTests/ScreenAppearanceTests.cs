@@ -19,7 +19,8 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         var problems = await Task.WhenAll(
             InspectScreensAsync("desktop", ColorScheme.Dark), InspectScreensAsync("desktop", ColorScheme.Light),
             InspectScreensAsync("phone", ColorScheme.Dark), InspectScreensAsync("phone", ColorScheme.Light));
-        Assert.Empty(problems.SelectMany(variant => variant));
+        var all = problems.SelectMany(variant => variant).ToList();
+        Assert.True(all.Count == 0, string.Join(Environment.NewLine, all));
     }
 
     private async Task<List<string>> InspectScreensAsync(string device, ColorScheme theme)

@@ -324,6 +324,9 @@ public partial class Settings
         }
     }
 
+    // The accessible name starts with the visible text, so voice control finds the button by what it shows.
+    private string ViewSyncSaveButtonLabel => ViewSyncSaveButtonText + (_isSavingViewSync ? "" : ViewSyncSaveButtonText == "Add this browser" ? " to view sync" : " settings");
+
     private string SimklConnectionSummary
     {
         get

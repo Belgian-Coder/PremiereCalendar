@@ -275,7 +275,7 @@
                                                 {
                                                     <button type="button"
                                                             class="tool-button settings-secondary"
-                                                            aria-label="@($"Select view sync group {groupOverview.Group.Name}")"
+                                                            aria-label="@($"Select group {groupOverview.Group.Name} for view sync")"
                                                             @onclick="() => SelectViewSyncGroup(groupOverview.Group.GroupId)">
                                                         Select group
                                                     </button>
@@ -329,7 +329,7 @@
                         <div class="settings-action-row">
                             <button class="tool-button primary-action"
                                     type="button"
-                                    aria-label="Save view sync settings"
+                                    aria-label="@ViewSyncSaveButtonLabel"
                                     @onclick="SaveViewSyncSettingsAsync"
                                     disabled="@_isSavingViewSync">
                                 @ViewSyncSaveButtonText
@@ -708,7 +708,7 @@
                                           data-testid="simkl-auth-status">@SimklStatusText</span>
                                 </div>
 
-                                <button class="tool-button primary-action settings-secondary" type="button" aria-label="Connect SIMKL" @onclick="ConnectSimklAsync" disabled="@_isRequestingSimklPin">
+                                <button class="tool-button primary-action settings-secondary" type="button" aria-label="@SimklConnectButtonText" @onclick="ConnectSimklAsync" disabled="@_isRequestingSimklPin">
                                     @(_isRequestingSimklPin ? "Starting SIMKL..." : SimklConnectButtonText)
                                 </button>
 
@@ -726,7 +726,7 @@
                                         </div>
                                         <small class="settings-help">After you approve the app on SIMKL, this page will save the token automatically. Use the button below if it has not updated yet.</small>
                                         <a class="tool-button settings-secondary simkl-pin-link" href="@simklPinCode.VerificationUrl" target="_blank" rel="noopener">Open SIMKL authorization page</a>
-                                        <button class="tool-button settings-secondary" type="button" aria-label="Save SIMKL token after authorization" @onclick="SaveSimklTokenAfterAuthorizationAsync" disabled="@_isCheckingSimklPin">
+                                        <button class="tool-button settings-secondary" type="button" aria-label="I authorized SIMKL - save token" @onclick="SaveSimklTokenAfterAuthorizationAsync" disabled="@_isCheckingSimklPin">
                                             @(_isCheckingSimklPin ? "Checking SIMKL..." : "I authorized SIMKL - save token")
                                         </button>
                                     </div>

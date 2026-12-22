@@ -300,8 +300,8 @@ public sealed partial class CalendarPageTests
         component.WaitForAssertion(() => Assert.NotEmpty(component.FindAll(".query-progress-entry")), UiWait);
         component.FindAll(".query-progress-entry")[0].Click();
         component.WaitForAssertion(() =>
-            Assert.NotEmpty(component.FindAll("[data-testid='query-progress'] button[aria-label='Clear loaded-source filter']")), UiWait);
-        component.Find("[data-testid='query-progress'] button[aria-label='Clear loaded-source filter']").Click();
+            Assert.NotEmpty(component.FindAll("[data-testid='query-progress'] button[aria-label='Clear source filter']")), UiWait);
+        component.Find("[data-testid='query-progress'] button[aria-label='Clear source filter']").Click();
 
         // Two explicit attempts from the handler plus one queued after the render.
         component.WaitForAssertion(() => Assert.True(FocusSelectorCalls() >= 3), UiWait);
