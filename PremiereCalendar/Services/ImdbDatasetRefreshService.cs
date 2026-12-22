@@ -48,7 +48,7 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
                 var delay = TimeSpan.FromSeconds(Math.Max(0, _options.CurrentValue.StartupDelaySeconds));
                 if (delay > TimeSpan.Zero)
                 {
-                    await Task.Delay(delay, stoppingToken);
+                    await Task.Delay(delay, _timeProvider, stoppingToken);
                 }
 
                 await QueueOrImportAsync(stoppingToken);
@@ -56,13 +56,36 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
 
             while (!stoppingToken.IsCancellationRequested)
             {
-                var interval = TimeSpan.FromHours(Math.Max(1, _options.CurrentValue.RefreshIntervalHours));
-                await Task.Delay(interval, stoppingToken);
+                await Task.Delay(await NextDelayAsync(stoppingToken), _timeProvider, stoppingToken);
                 await QueueOrImportAsync(stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
+        }
+    }
+
+    // Until the last import is one interval old, so that a restart does not add a whole interval.
+    private async Task<TimeSpan> NextDelayAsync(CancellationToken cancellationToken)
+    {
+        var interval = TimeSpan.FromHours(Math.Max(1, _options.CurrentValue.RefreshIntervalHours));
+        var minimum = TimeSpan.FromHours(1);
+        try
+        {
+            var state = await _ratingsStore.GetStateAsync(cancellationToken);
+            if (state.LastImportedUtc is not { } lastImported)
+            {
+                // The import at the start failed or is still running.
+                return _options.CurrentValue.RefreshOnStartup ? minimum : interval;
+            }
+
+            var remaining = lastImported + interval - _timeProvider.GetUtcNow();
+            return remaining < minimum ? minimum : remaining > interval ? interval : remaining;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Could not read the last IMDb import time.");
+            return minimum;
         }
     }
 
@@ -103,7 +126,9 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
             var state = await _ratingsStore.GetStateAsync(cancellationToken);
             var interval = TimeSpan.FromHours(Math.Max(1, _options.CurrentValue.RefreshIntervalHours));
             if (state.LastImportedUtc is { } lastImported
-                && _timeProvider.GetUtcNow() - lastImported < interval)
+                && _timeProvider.GetUtcNow() - lastImported is var age
+                // A time in the future means the clock moved back: import again.
+                && age >= TimeSpan.Zero && age < interval)
             {
                 await RecordTimelineAsync(
                     BackgroundJobStatus.Skipped,
