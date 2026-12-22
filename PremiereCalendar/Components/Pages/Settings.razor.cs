@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.JSInterop;
 using PremiereCalendar.Models;
@@ -196,14 +197,37 @@ public partial class Settings
             _ => false
         };
 
-    /// <summary>Drops the edits of this page for one section and shows what is stored now.</summary>
-    private async Task ShowSavedSectionAsync(SecretField field)
+    /// <summary>
+    /// Starts an action that replaces settings, but only when no other one is running. Waiting would let the click decide about
+    /// something that was not on the page when it was made.
+    /// </summary>
+    private async Task<bool> TryStartReplacingAsync()
     {
-        await _saveGate.WaitAsync();
+        if (await _saveGate.WaitAsync(0)) return true;
+        ShowToast(ToastKind.Info, "Settings are being saved", "Nothing was changed by this button. Choose it again in a moment.");
+        return false;
+    }
+
+    // The second click of a double click can land on a notice that has just moved or changed.
+    private static bool IsRepeatedClick(MouseEventArgs click) => click.Detail > 1;
+
+    private async Task SaveMySectionAsync(SecretField field, IntegrationSettings shown, MouseEventArgs click)
+    {
+        if (_isSaving || IsRepeatedClick(click) || !await TryStartReplacingAsync()) return;
+        await SaveAsync(field, shown);
+    }
+
+    /// <summary>Drops the edits of this page for one section and shows what is stored now.</summary>
+    private async Task ShowSavedSectionAsync(SecretField field, MouseEventArgs click)
+    {
+        if (IsRepeatedClick(click) || !await TryStartReplacingAsync()) return;
         try
         {
+            var edits = TakePendingEdits();
             var stored = await SettingsStore.GetAsync(_disposeCancellation.Token);
-            if (!_changedElsewhere.Remove(field)) return;
+
+            // Input that is newer than the click stays; the notice then offers the choice again.
+            if (!SameSectionEdits(field, edits, TakePendingEdits()) || !_changedElsewhere.Remove(field)) return;
             NormalizeSettings(stored);
             NormalizeSettings();
             foreach (var key in Enum.GetValues<SecretField>().Where(key => SectionOf(key) == field))
@@ -308,6 +332,12 @@ public partial class Settings
         [.. _clearedSecrets],
         _unsavedSimklTokenClientId);
 
+    private static bool SameSectionEdits(SecretField section, PendingEdits left, PendingEdits right) =>
+        SameSection(section, left.Page, right.Page) && Enum.GetValues<SecretField>().Where(field => SectionOf(field) == section).All(field => SameSecretEdit(field, left, right));
+
+    private static bool SameSecretEdit(SecretField field, PendingEdits left, PendingEdits right) =>
+        left.Drafts.GetValueOrDefault(field) == right.Drafts.GetValueOrDefault(field) && left.Cleared.Contains(field) == right.Cleared.Contains(field);
+
     private static readonly SecretField[] SimklKeys =
         [SecretField.SimklClientId, SecretField.SimklClientSecret, SecretField.SimklAccessToken];
 
@@ -335,9 +365,9 @@ public partial class Settings
     /// <summary>
     /// The stored settings with the edits of this page. What this page did not edit stays as it is stored now, because
     /// another open page or the SIMKL check can have changed it. A section that another page changed stays as stored too, unless
-    /// the user chose this page's version (<paramref name="settle"/>) and it was not changed again since the notice.
+    /// the user chose this page's version (<paramref name="settle"/>) and it still is what the notice showed.
     /// </summary>
-    private IntegrationSettings MergeWithStored(PendingEdits edits, IntegrationSettings stored, SecretField? settle, Dictionary<SecretField, IntegrationSettings> changedElsewhere, List<string> notices)
+    private IntegrationSettings MergeWithStored(PendingEdits edits, IntegrationSettings stored, SecretField? settle, IntegrationSettings? shown, Dictionary<SecretField, IntegrationSettings> changedElsewhere, List<string> notices)
     {
         NormalizeSettings(stored);
         var next = IntegrationSettingsMerge.Apply(edits.Page, _loaded, stored);
@@ -346,7 +376,7 @@ public partial class Settings
         {
             var notice = StoreOwnSection(section);
             if (!SameSection(section, stored, _loaded) && !SameSection(section, stored, next)
-                && !(settle == section && _changedElsewhere.TryGetValue(section, out var seen) && SameSection(section, stored, seen)))
+                && !(settle == section && shown is not null && SameSection(section, stored, shown)))
             {
                 CopySection(section, stored, next);
                 changedElsewhere.Add(section, IntegrationSettingsStore.CloneSettings(stored));
@@ -403,19 +433,20 @@ public partial class Settings
 
     /// <summary>
     /// Saves the edits of this page; they only leave the pending state once the save succeeded. <paramref name="settle"/> is
-    /// the section for which the user chose to replace what another page saved.
+    /// the section for which the user chose to replace what another page saved, as <paramref name="shown"/> in the notice; its
+    /// button already holds the save gate.
     /// </summary>
-    private async Task<SaveOutcome> PersistSettingsAsync(SecretField? settle = null)
+    private async Task<SaveOutcome> PersistSettingsAsync(SecretField? settle = null, IntegrationSettings? shown = null)
     {
         // A SIMKL token can arrive while the page is saving; taking turns keeps the pending changes of both apart.
-        await _saveGate.WaitAsync();
+        if (settle is null) await _saveGate.WaitAsync();
         try
         {
             var notices = new List<string>();
             var changedElsewhere = new Dictionary<SecretField, IntegrationSettings>();
             NormalizeSettings();
             var edits = TakePendingEdits();
-            var saved = await SettingsStore.UpdateAsync(stored => MergeWithStored(edits, stored, settle, changedElsewhere, notices));
+            var saved = await SettingsStore.UpdateAsync(stored => MergeWithStored(edits, stored, settle, shown, changedElsewhere, notices));
 
             NormalizeSettings();
             _changedElsewhere.Clear();
@@ -434,23 +465,34 @@ public partial class Settings
             // The page keeps comparing with the version it shows, so a later save still sees what another page changed.
             var loaded = IntegrationSettingsStore.CloneSettings(saved);
             foreach (var section in changedElsewhere.Keys) CopySection(section, _loaded, loaded);
-            var shown = IntegrationSettingsMerge.Apply(_settings, edits.Page, loaded);
+            var merged = IntegrationSettingsMerge.Apply(_settings, edits.Page, loaded);
             _loaded = loaded;
 
             // The form keeps its model object, so the page does not rebuild and lose the focus.
             if (!changedElsewhere.ContainsKey(SecretField.SonarrApiKey))
             {
-                _settings.Sonarr = shown.Sonarr;
+                _settings.Sonarr = merged.Sonarr;
+                _autoFilledSonarr = null;
+            }
+            else if (_autoFilledSonarr is not null && !HasSectionEdits(SecretField.SonarrApiKey))
+            {
+                // Another page chose, so the automatic choice of this page is not an unsaved change.
+                _settings.Sonarr = _loaded.Sonarr with { };
                 _autoFilledSonarr = null;
             }
 
             if (!changedElsewhere.ContainsKey(SecretField.RadarrApiKey))
             {
-                _settings.Radarr = shown.Radarr;
+                _settings.Radarr = merged.Radarr;
+                _autoFilledRadarr = null;
+            }
+            else if (_autoFilledRadarr is not null && !HasSectionEdits(SecretField.RadarrApiKey))
+            {
+                _settings.Radarr = _loaded.Radarr with { };
                 _autoFilledRadarr = null;
             }
 
-            _settings.Sources = shown.Sources;
+            _settings.Sources = merged.Sources;
             foreach (var field in Enum.GetValues<SecretField>())
             {
                 StoreSecret(_settings, field, _clearedSecrets.Contains(field) ? "" : StoredSecret(_loaded, field));
@@ -545,7 +587,8 @@ public partial class Settings
             }));
         builder.CloseElement();
 
-        if ((hasStored || hasDraft) && ArrUrlChanged(field))
+        var isServer = field is SecretField.SonarrApiKey or SecretField.RadarrApiKey;
+        if ((hasStored || hasDraft) && ArrUrlChanged(field) || isServer && hasDraft && ServerUrl(field).Length == 0)
         {
             builder.OpenElement(19, "small");
             builder.AddAttribute(20, "class", "settings-help");
@@ -893,12 +936,16 @@ public partial class Settings
 
     private async Task ImportBackupAsync()
     {
-        // A save that is still running must not mix its edits with the imported settings.
-        await _saveGate.WaitAsync();
+        if (!await TryStartReplacingAsync()) return;
         try
         {
+            NormalizeSettings();
+            var edits = TakePendingEdits();
             var importNotices = await SettingsBackupService.ImportAsync(_backupJson, _disposeCancellation.Token);
             var imported = await SettingsStore.GetAsync(_disposeCancellation.Token);
+            NormalizeSettings();
+            var newer = TakePendingEdits();
+            var changedMeanwhile = !IntegrationSettingsMerge.Same(edits.Page, newer.Page) || Enum.GetValues<SecretField>().Any(field => !SameSecretEdit(field, edits, newer));
             _secretDrafts.Clear();
             _clearedSecrets.Clear();
             _changedElsewhere.Clear();
@@ -907,6 +954,8 @@ public partial class Settings
             ForgetUnsavedSimklToken();
             StopSimklConnection(null);
             foreach (var section in Sections) StartNewVersion(section);
+            (_sonarrOptions, _radarrOptions) = (new([], []), new([], []));
+            (_autoFilledSonarr, _autoFilledRadarr) = (null, null);
             ShowLoadedSettings(imported);
             _isDirty = false;
             await RefreshLocalStatusAsync();
@@ -915,6 +964,8 @@ public partial class Settings
             {
                 AddKeyNotice(notice);
             }
+
+            if (changedMeanwhile) AddKeyNotice("The backup replaced what you changed on this page while it was imported. Enter it again if you still need it.");
         }
         catch (Exception ex)
         {
@@ -1258,11 +1309,10 @@ public partial class Settings
             await PersistSettingsAsync();
             if (_changedElsewhere.ContainsKey(SecretField.SimklAccessToken))
             {
-                ShowToast(ToastKind.Error, "SIMKL not connected", "SIMKL was changed on another page. Choose at the top of the page which settings to keep, then connect again.");
+                ShowSimklChangedElsewhere();
                 return;
             }
 
-            var keys = _loaded.Sources.Simkl with { };
             if (KeysChanged()) return;
             var result = await SimklClient.RequestPinCodeAsync(_disposeCancellation.Token);
             if (!result.Success)
@@ -1271,7 +1321,19 @@ public partial class Settings
                 return;
             }
 
+            // An earlier check can have saved its token meanwhile, and another page its own keys. A code only counts for the keys
+            // that are stored now.
+            var stored = await SettingsStore.GetAsync(_disposeCancellation.Token);
+            NormalizeSettings(stored);
             if (KeysChanged()) return;
+            var keys = _loaded.Sources.Simkl with { };
+            if (!SameSimklKeys(stored.Sources.Simkl, keys))
+            {
+                _changedElsewhere[SecretField.SimklAccessToken] = stored;
+                ShowSimklChangedElsewhere();
+                return;
+            }
+
             _simklConnection = new(result, keys, edits);
             _simklAuthorizationStatus = "Waiting for authorization";
             StartSimklAuthorizationPolling(result);
@@ -1285,6 +1347,9 @@ public partial class Settings
         {
             _isRequestingSimklPin = false;
         }
+
+        void ShowSimklChangedElsewhere() => ShowToast(ToastKind.Error, "SIMKL not connected",
+            "SIMKL was changed on another page. Choose at the top of the page which settings to keep, then connect again.");
 
         bool KeysChanged()
         {
@@ -1466,6 +1531,7 @@ public partial class Settings
     private async Task<bool> CheckSimklConnectionAsync(SimklConnection connection, bool showToast, CancellationToken cancellationToken)
     {
         var stored = await SettingsStore.GetAsync(cancellationToken);
+        NormalizeSettings(stored);
         if (!ReferenceEquals(_simklConnection, connection)) return true;
         if (!SameSimklKeys(stored.Sources.Simkl, connection.Keys))
         {
@@ -1534,13 +1600,13 @@ public partial class Settings
         cancellation.Dispose();
     }
 
-    private async Task SaveAsync(SecretField? settle = null)
+    private async Task SaveAsync(SecretField? settle = null, IntegrationSettings? shown = null)
     {
         if (_isSaving) return;
         _isSaving = true;
         try
         {
-            var outcome = await PersistSettingsAsync(settle);
+            var outcome = await PersistSettingsAsync(settle, shown);
 
             if (!HasMissingTmdbToken())
             {

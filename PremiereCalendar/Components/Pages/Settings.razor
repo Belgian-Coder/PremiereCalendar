@@ -32,13 +32,14 @@
 {
     var name = SectionName(field);
     var edited = HasSectionEdits(field);
+    var shown = _changedElsewhere[field];
     <div class="settings-help update-result failed" role="alert" data-testid="server-conflict" @key="field">
         <span>@ChangedElsewhereText(field)</span>
         @if (edited)
         {
-            <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => SaveAsync(field)">Save my @name settings</button>
+            <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="click => SaveMySectionAsync(field, shown, click)">Save my @name settings</button>
         }
-        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => ShowSavedSectionAsync(field)">@(edited ? $"Drop my {name} changes" : $"Show saved {name} settings")</button>
+        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="click => ShowSavedSectionAsync(field, click)">@(edited ? $"Drop my {name} changes" : $"Show saved {name} settings")</button>
     </div>
 }
 
