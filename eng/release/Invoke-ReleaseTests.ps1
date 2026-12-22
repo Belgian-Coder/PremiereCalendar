@@ -167,7 +167,7 @@ if ($run.ResultsFolder -and (Test-Path -LiteralPath $run.ResultsFolder)) {
     Get-ChildItem -LiteralPath $run.ResultsFolder -Force | Where-Object { $_.Name -cne 'local-data' } |
         ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $resultsEvidence -Recurse }
 }
-if ($exit -ne 0) { throw "Tests did not pass (exit code $exit); the log is kept as $log. A new bundle is needed for the next attempt." }
+if ($exit -ne 0) { Write-ReleaseFailedTests $run.ResultsFolder; throw "Tests did not pass (exit code $exit); the log is kept as $log. A new bundle is needed for the next attempt." }
 Invoke-ReleasePython (Join-Path $PSScriptRoot 'freeze_test_source.py') --repo $ctx.Repo --revision $ExpectedRevision --verify $fingerprints
 Assert-CleanSourceAtRevision -Revision $ExpectedRevision
 
