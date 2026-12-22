@@ -63,8 +63,8 @@ public sealed class WatchmodeClientIntegrationTests
             CancellationToken.None);
 
         Assert.Equal(["Netflix", "AppleTV+"], sources.Select(source => source.Name).ToArray());
-        Assert.Contains(sources, source => source is { Name: "Netflix", Id: 203, Kind: "flatrate" });
-        Assert.Contains(sources, source => source is { Name: "AppleTV+", Id: 371, Kind: "buy" });
+        Assert.Contains(sources, source => source is { Name: "Netflix", Id: null, Kind: "flatrate" });
+        Assert.Contains(sources, source => source is { Name: "AppleTV+", Id: null, Kind: "buy" });
         Assert.Equal(2, handler.Requests.Count);
     }
 

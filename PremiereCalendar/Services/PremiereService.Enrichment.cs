@@ -1521,11 +1521,7 @@ public sealed partial class PremiereService
 
     private static bool HasWatchProviderSource(IEnumerable<PremiereSource> sources)
     {
-        return sources.Any(source => source.Kind.Equals("flatrate", StringComparison.OrdinalIgnoreCase)
-            || source.Kind.Equals("free", StringComparison.OrdinalIgnoreCase)
-            || source.Kind.Equals("ads", StringComparison.OrdinalIgnoreCase)
-            || source.Kind.Equals("buy", StringComparison.OrdinalIgnoreCase)
-            || source.Kind.Equals("rent", StringComparison.OrdinalIgnoreCase));
+        return sources.Any(source => SourceFilterValue.IsWatchProviderKind(source.Kind));
     }
 
     private static string[] SourceNames(IEnumerable<PremiereSource> sources)

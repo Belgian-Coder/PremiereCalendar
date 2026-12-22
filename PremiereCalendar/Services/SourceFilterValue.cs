@@ -168,7 +168,7 @@ public static class SourceFilterValue
         return ids.Length > 0;
     }
 
-    private static bool IsWatchProviderKind(string kind)
+    internal static bool IsWatchProviderKind(string kind)
     {
         return kind.Equals("flatrate", StringComparison.OrdinalIgnoreCase)
             || kind.Equals("free", StringComparison.OrdinalIgnoreCase)

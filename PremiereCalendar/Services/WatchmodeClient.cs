@@ -364,10 +364,10 @@ public sealed class WatchmodeClient : IWatchmodeClient
             return null;
         }
 
+        // No Id: Watchmode numbers its sources differently from TMDb, so they match by name.
         return new PremiereSource
         {
             Name = source.Name.Trim(),
-            Id = source.SourceId > 0 ? source.SourceId : null,
             Kind = source.Type?.Trim().ToLowerInvariant() switch
             {
                 "sub" => "flatrate",
