@@ -884,7 +884,7 @@ public sealed partial class PremiereService
             {
                 attempt.ExternalNotRequired = true;
                 _itemCacheSession.Value?.RecordComponentOutcome(new(attempt.MediaType ?? PremiereMediaType.Movie, attempt.ItemId),
-                    "omdb", false, componentIdentity: attempt.ExternalIdentity);
+                    "omdb", false, _itemCacheSession.Value.Now.AddDays(1), attempt.ExternalIdentity);
                 RecordItemComponent("omdb", "external_ratings", "reused", started, "disabled");
                 var datasetOnly = MergeExternalRatings(dataset, new ExternalRatings(null, null));
                 attempt.ExternalResult = datasetOnly;
@@ -935,6 +935,7 @@ public sealed partial class PremiereService
                 wikidataId: wikidataId, title: title, year: year);
             attempt.TomatoesRetryAllowed = attempt.ExplicitForceRefresh || session.ComponentRetryAllowed(
                 new(attempt.MediaType ?? mediaType, attempt.ItemId), "rottentomatoes", attempt.TomatoesIdentity);
+            if (_rottenTomatoesClient is null || string.IsNullOrWhiteSpace(title)) RecordNothingToAskTomatoes();
         }
         if (_rottenTomatoesClient is null && attempt is not null)
         {
@@ -974,6 +975,7 @@ public sealed partial class PremiereService
             if (outcome.Failure?.Reason is "disabled" or "not_applicable" && attempt is not null)
             {
                 attempt.TomatoesNotRequired = true;
+                RecordNothingToAskTomatoes();
                 RecordItemComponent("rottentomatoes", "tomatoes", "reused", started, outcome.Failure.Reason);
                 return RottenTomatoesScores.Empty;
             }
@@ -1008,6 +1010,9 @@ public sealed partial class PremiereService
             _logger.LogWarning(ex, "Skipping Rotten Tomatoes enrichment for {MediaType} {Title}.", mediaType, title);
             return RottenTomatoesScores.Empty;
         }
+
+        void RecordNothingToAskTomatoes() => _itemCacheSession.Value?.RecordComponentOutcome(
+            new(attempt!.MediaType ?? mediaType, attempt.ItemId), "rottentomatoes", false, _itemCacheSession.Value.Now.AddDays(1), attempt.TomatoesIdentity);
     }
 
     private static ExternalRatings MergeExternalRatings(ItemEnrichmentDatasetRating? imdbRating, ExternalRatings omdbRatings)

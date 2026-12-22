@@ -1202,6 +1202,26 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(2, settings.Reads);
     }
 
+    [Fact]
+    public async Task AnOmdbKeyThatIsAddedLaterRefreshesTheRatings()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var settings = new ItemCacheSettingsStore();
+        settings.Settings.Sources.Omdb.Enabled = true;
+        var coordinator = ItemCacheCoordinator(store, clock, settings);
+
+        foreach (var (key, partitions) in new[] { ("", 1), ("first-key", 2), ("second-key", 2) })
+        {
+            settings.Settings.Sources.Omdb.ApiKey = key;
+            await CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"), itemEnrichmentCache: coordinator)
+                .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: new CalendarFilters { ShowSeries = false });
+            Assert.Equal(partitions, store.Records.Count);
+            date = date.AddDays(7);
+        }
+    }
+
     private static FakeTmdbClient ItemCacheMovie(DateOnly date, bool duplicate = false)
     {
         var item = new TmdbMovieDiscoverItem { Id = 901, Title = "Cached movie", ReleaseDate = date.ToString("yyyy-MM-dd"), OriginalLanguage = "en" };

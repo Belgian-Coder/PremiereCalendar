@@ -133,7 +133,8 @@ public sealed class ItemEnrichmentCacheCoordinator
         var sources = (await _integrationSettingsStore.GetAsync(cancellationToken)).Sources;
         var effective = JsonSerializer.Serialize(new
         {
-            Tvmaze = sources.Tvmaze.Enabled, Omdb = sources.Omdb.Enabled, Fanart = sources.Fanart.Enabled,
+            // Without a key OMDb gives nothing, so adding one later has to refresh the ratings just like switching it on.
+            Tvmaze = sources.Tvmaze.Enabled, Omdb = sources.Omdb.Enabled && !string.IsNullOrWhiteSpace(sources.Omdb.ApiKey), Fanart = sources.Fanart.Enabled,
             TheTvdb = sources.TheTvdb.Enabled, Wikimedia = sources.Wikimedia.Enabled,
             Watchmode = sources.Watchmode.Enabled,
             Regions = sources.Watchmode.Regions.Select(region => region.Trim().ToUpperInvariant()).Order().ToArray(),
