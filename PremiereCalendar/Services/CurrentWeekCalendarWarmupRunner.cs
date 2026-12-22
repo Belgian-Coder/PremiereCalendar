@@ -145,6 +145,8 @@ public sealed class CurrentWeekCalendarWarmupRunner
                 var state = await GetWindowStateAsync(window, filters, nowUtc, minimumRefreshAge, runToken);
                 if (state == WarmupWindowState.Fresh)
                 {
+                    // Another load may have done the work, so the failures before it no longer count.
+                    _attempts.Record(profile.ProfileKey, window, nowUtc, completed: true);
                     continue;
                 }
 

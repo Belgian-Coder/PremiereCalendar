@@ -18,6 +18,8 @@ public sealed class ProviderResponseCache(
 {
     /// <summary>Default per-operation storage budget; one slow read or write is not an outage.</summary>
     public static readonly TimeSpan DefaultIoBudget = TimeSpan.FromMilliseconds(1500);
+    /// <summary>The cleanup runs once a day, right after a start as well, when the database is at its busiest. Nobody waits for it.</summary>
+    private static readonly TimeSpan CleanupBudget = TimeSpan.FromSeconds(30);
     /// <summary>Failed operations within <see cref="FailureWindow"/> before a provider's persistent cache is bypassed for <see cref="FailureBackoff"/>.</summary>
     internal const int FailuresBeforeBackoff = 3;
     internal static readonly TimeSpan FailureWindow = TimeSpan.FromSeconds(10);
@@ -282,7 +284,7 @@ public sealed class ProviderResponseCache(
         string? reason = null;
         var removed = 0;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(IoBudget);
+        budget.CancelAfter(CleanupBudget);
         try
         {
             if (IsBackingOff("cleanup"))
@@ -310,6 +312,7 @@ public sealed class ProviderResponseCache(
             cancellationToken.ThrowIfCancellationRequested();
             reason = "budget_exceeded";
             BackOff("cleanup");
+            logger.LogWarning("Cleaning the persistent provider response cache took longer than {Seconds} seconds and was stopped. The next cleanup tries again.", CleanupBudget.TotalSeconds);
             return 0;
         }
         catch (Exception)

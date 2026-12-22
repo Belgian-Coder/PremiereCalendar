@@ -6,6 +6,10 @@ namespace PremiereCalendar.Services;
 /// </summary>
 public static class LanguageCodes
 {
+    /// <summary>Every selected language once, as the code TMDb knows, in a fixed order.</summary>
+    public static IEnumerable<string> NormalizeAll(IEnumerable<string> values) =>
+        values.Select(Normalize).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+
     public static string? Normalize(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))

@@ -1134,7 +1134,7 @@ public sealed partial class CalendarPageTests : BunitContext
         component.WaitForAssertion(() =>
         {
             Assert.Contains("Initial Series", Assert.Single(component.FindAll("[data-testid='premiere-card']")).TextContent);
-            Assert.Contains("Series cache", component.Find("[data-testid='data-freshness-card']").TextContent);
+            Assert.Contains("Series", component.Find("[data-testid='data-freshness-card']").TextContent);
         });
 
         navigation.NavigateTo("/movies?week=2026-05-04");
@@ -1162,7 +1162,7 @@ public sealed partial class CalendarPageTests : BunitContext
             Assert.Equal("Zulu Movie 01", titles[0]);
             Assert.DoesNotContain("Initial Series", titles);
             Assert.DoesNotContain("Alpha Movie", titles);
-            Assert.Contains("Movies cache", component.Find("[data-testid='data-freshness-card']").TextContent);
+            Assert.Contains("Movies", component.Find("[data-testid='data-freshness-card']").TextContent);
         });
 
         component.WaitForElement("[data-day-load-more]").Click();
@@ -1182,8 +1182,8 @@ public sealed partial class CalendarPageTests : BunitContext
             Assert.Equal("Loading", component.Find(".calendar-result-count").TextContent.Trim());
             // The previous week's freshness stays (marked as checking) so the status row does not collapse.
             var freshness = component.Find("[data-testid='data-freshness-card']");
-            Assert.Contains("Movies cache", freshness.TextContent);
-            Assert.Contains("Checking cache", freshness.TextContent);
+            Assert.Contains("Movies", freshness.TextContent);
+            Assert.Contains("checking", freshness.TextContent);
         });
         service.ReleaseNextWeekFinal();
         component.WaitForAssertion(() =>
@@ -2167,9 +2167,9 @@ public sealed partial class CalendarPageTests : BunitContext
             var freshness = component.Find("[data-testid='data-freshness-card']");
             Assert.Contains("passive", freshness.ClassName);
             Assert.Contains("complete", component.Find(".cache-freshness-pill").ClassName);
-            Assert.Contains("Series cache", freshness.TextContent);
+            Assert.Contains("Series", freshness.TextContent);
             Assert.Contains("10 May", freshness.TextContent);
-            Assert.DoesNotContain("Movies cache", freshness.TextContent);
+            Assert.DoesNotContain("Movies", freshness.TextContent);
         });
     }
 
@@ -2212,9 +2212,9 @@ public sealed partial class CalendarPageTests : BunitContext
         component.WaitForAssertion(() =>
         {
             var freshness = component.Find("[data-testid='data-freshness-card']");
-            Assert.Contains("Series cache", freshness.TextContent);
-            Assert.Contains("Movies cache", freshness.TextContent);
-            Assert.Contains("partial", freshness.TextContent);
+            Assert.Contains("Series", freshness.TextContent);
+            Assert.Contains("Movies", freshness.TextContent);
+            Assert.Contains("not complete", freshness.TextContent);
         });
     }
 
@@ -2768,7 +2768,6 @@ public sealed partial class CalendarPageTests : BunitContext
         Assert.Equal("Open tools and actions (Ctrl+K)", toggle.GetAttribute("title"));
         Assert.Equal("Open tools and actions", toggle.GetAttribute("aria-label"));
         Assert.Contains("Actions", toggle.TextContent);
-        Assert.Contains("Tools", toggle.TextContent);
         toggle.Click();
 
         var palette = component.Find("[data-testid='command-palette']");

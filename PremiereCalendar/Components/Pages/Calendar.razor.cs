@@ -246,6 +246,9 @@ public partial class Calendar
             return;
         }
 
+        // The browser can take up to a minute to answer the calls above. When the page is gone by then, its services are too.
+        if (_isDisposed) return;
+
         var diagnostic = BeginPageLoadDiagnostic(forceRefresh: false);
         if (!await LoadIntegrationSettingsAsync(diagnostic))
         {
@@ -884,6 +887,7 @@ public partial class Calendar
 
     private async Task LoadAsync(bool forceRefresh = false, PageLoadDiagnostic? diagnostic = null)
     {
+        if (_isDisposed) return;
         ResetDisplayedStateForScopeChange();
         diagnostic ??= BeginPageLoadDiagnostic(forceRefresh);
         if (!await EnsureIntegrationSettingsLoadedAsync(diagnostic))
@@ -1655,21 +1659,19 @@ public partial class Calendar
 
     private string CacheFreshnessText(CacheFreshnessEntry entry)
     {
-        return _cacheFreshnessChecking ? "Checking cache…" : CacheFreshnessBaseText(entry);
+        return _cacheFreshnessChecking ? "checking…" : CacheFreshnessBaseText(entry);
     }
 
     private static string CacheFreshnessBaseText(CacheFreshnessEntry entry)
     {
         if (entry.Metadata is not { } metadata)
         {
-            return "not cached yet";
+            return "not updated yet";
         }
 
         var local = metadata.CachedAtUtc.ToLocalTime();
-        var completeness = metadata.Completeness == CalendarCacheCompleteness.Partial
-            ? "partial"
-            : "complete";
-        return $"{local:dd MMM HH:mm} · {metadata.ItemCount.ToString(CultureInfo.InvariantCulture)} items · {completeness}";
+        var notComplete = metadata.Completeness == CalendarCacheCompleteness.Partial ? " · not complete" : "";
+        return $"updated {local:dd MMM HH:mm} · {metadata.ItemCount.ToString(CultureInfo.InvariantCulture)} titles{notComplete}";
     }
 
     private void AddLoadBudgetProgressEntry(int budgetSeconds)
@@ -2832,13 +2834,8 @@ public partial class Calendar
     {
         if (TryGet(query, $"{prefix}Lang", out var language))
         {
-            filters.OriginalLanguages = language
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(value => !string.IsNullOrWhiteSpace(value) && !value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                .Select(value => value.Trim().ToLowerInvariant())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            filters.OriginalLanguages = [.. LanguageCodes.NormalizeAll(language.Split(',')
+                .Where(value => !value.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)))];
         }
 
         filters.OriginCountries = ParseStringList(query, $"{prefix}Origins", ',')

@@ -54,6 +54,32 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RequestsThatFinishTogetherShareOneSave()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var policy = CreatePolicy();
+        await (await policy.AcquireAsync("burst", 7, token)).CompleteAsync(ProviderExecutionResult.Success, null, token);
+        var leases = new List<ProviderExecutionLease>();
+        for (var count = 0; count < 6; count++) leases.Add(await policy.AcquireAsync("burst", 7, token));
+
+        await using var other = await _database.OpenAsync(token);
+        await using var transaction = await other.BeginTransactionAsync(token);
+        await using var command = new NpgsqlCommand("SELECT 1 FROM ProviderAdaptiveState WHERE Provider = 'burst' FOR UPDATE", other, transaction);
+        await command.ExecuteNonQueryAsync(token);
+        var completions = leases.Select(lease => lease.CompleteAsync(ProviderExecutionResult.Success, null, token)).ToArray();
+        // On a connection of its own: inside a transaction PostgreSQL keeps showing the first answer.
+        await using var watch = await _database.OpenAsync(token);
+        await using var waiting = new NpgsqlCommand("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", watch);
+        for (var attempt = 0; attempt < 200 && (long)(await waiting.ExecuteScalarAsync(token))! == 0; attempt++) await Task.Delay(20, token);
+        await Task.Delay(300, token);
+
+        Assert.Equal(1L, await waiting.ExecuteScalarAsync(token));
+        await transaction.CommitAsync(token);
+        await Task.WhenAll(completions).WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.Equal(7, (await _store.GetAsync("burst", token))!.ConsecutiveSuccesses);
+    }
+
+    [Fact]
     public async Task AdmissionReevaluatesThePriorityOfAlreadyQueuedWork()
     {
         var policy = CreatePolicy();

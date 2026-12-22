@@ -53,6 +53,15 @@ public sealed class OptionalProviderStorageOutageTests
     }
 
     [Fact]
+    public async Task CleaningUpOldResponsesMayTakeLongerThanReadingOne()
+    {
+        var store = new StateStore { CleanupDelay = TimeSpan.FromMilliseconds(400) };
+        var durable = Durable(store, new Clock(), TimeSpan.FromMilliseconds(50));
+
+        Assert.Equal(3, await durable.CleanupAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public void DefaultIoBudgetIsGenerousEnoughForOneSlowOperation()
     {
         Assert.Equal(TimeSpan.FromMilliseconds(1500), ProviderResponseCache.DefaultIoBudget);
@@ -326,6 +335,12 @@ public sealed class OptionalProviderStorageOutageTests
         public bool SaveCompletesAfterBudget;
         public bool BlockSaves;
         public TimeSpan ReadDelay;
+        public TimeSpan CleanupDelay;
+        public async Task<int> CleanupResponseCacheAsync(DateTimeOffset cutoffUtc, CancellationToken cancellationToken)
+        {
+            await Task.Delay(CleanupDelay, cancellationToken);
+            return 3;
+        }
         private int _reads;
         public int Reads => Volatile.Read(ref _reads);
         public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

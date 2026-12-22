@@ -224,6 +224,23 @@ function Invoke-ReleasePython {
     if ($LASTEXITCODE -ne 0) { throw "Python helper failed (exit $LASTEXITCODE): $($args[0])" }
 }
 
+# A remote build sends back no test output, only the names in this file (one per line, written before the step fails).
+# Without the arguments of a test case, and never a reason to fail: the test result itself must stay visible.
+function Write-ReleaseFailedTests([string] $Folder, [string] $Path = $env:BUILD_RELEASE_FAILED_TESTS) {
+    if (-not $Path -or -not $Folder) { return }
+    try {
+        $names = foreach ($report in Get-ChildItem -LiteralPath $Folder -Filter '*.ctrf.json' -File -ErrorAction Stop | Sort-Object Name) {
+            try {
+                foreach ($test in (Get-Content -LiteralPath $report.FullName -Raw | ConvertFrom-Json -AsHashtable).results.tests) {
+                    if ($test.status -notin 'passed', 'skipped') { ([string] $test.name -split '\(', 2)[0].Trim() }
+                }
+            } catch { Write-Warning "Could not read the failed tests from $($report.Name)." }
+        }
+        $names = @($names | Where-Object { $_ } | Select-Object -Unique)
+        if ($names.Count) { [IO.File]::WriteAllLines($Path, [string[]] $names) }
+    } catch { Write-Warning "Could not list the failed tests: $($_.Exception.Message)" }
+}
+
 # ---------------------------------------------------------------- local Docker (WSL), never the NAS engine
 
 function Invoke-ReleaseDockerClient([string[]] $DockerArguments, [string] $InputText = '',
@@ -231,7 +248,7 @@ function Invoke-ReleaseDockerClient([string[]] $DockerArguments, [string] $Input
     [IO.TextWriter] $StandardOutputWriter, [IO.TextWriter] $StandardErrorWriter) {
     $total = Get-ReleaseRemainingSeconds $CallLimit
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    Assert-HarnessWslRunning $script:ReleaseDistro -TimeoutSeconds ([Math]::Min(5, $total))
+    Assert-HarnessWslRunning $script:ReleaseDistro -TimeoutSeconds $total
     $remaining = [Math]::Min((Get-ReleaseRemainingSeconds $CallLimit), $total - $clock.Elapsed.TotalSeconds)
     if ($remaining -lt 6) { throw 'Insufficient release deadline remains for Docker execution and drain.' }
     # Direct argv needs no shell or text quoting. Two seconds for termination

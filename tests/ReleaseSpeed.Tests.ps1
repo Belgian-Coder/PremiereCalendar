@@ -176,5 +176,16 @@ Assert-Speed ((@($mounts | ForEach-Object { $_.Groups[1].Value } | Sort-Object) 
 Assert-Speed ($dockerfile -match '(?m)^ENV NUGET_PACKAGES=/nuget-packages\s*$') 'The build stage must point NuGet at the cache mount.'
 Assert-Speed (($dockerfile -split '(?m)^FROM ')[2] -notmatch 'nuget-packages') 'The development target must not depend on the cache mount.'
 
+# Names of failed tests for a remote build: only failures, without arguments, each once; a broken report hides no other.
+$failedRun = Join-Path $work 'failed-names'; [void] (New-Item -ItemType Directory -Path $failedRun)
+$failedNames = Join-Path $failedRun 'failed-tests.txt'
+[IO.File]::WriteAllText((Join-Path $failedRun 'Component.ctrf.json'), '{ broken')
+[IO.File]::WriteAllText((Join-Path $failedRun 'Unit.ctrf.json'), '{"results":{"tests":[{"name":"A.Good","status":"passed"},{"name":"A.Bad(value: 1)","status":"failed","message":"text"},{"name":"A.Bad(value: 2)","status":"failed"},{"name":"A.Later","status":"skipped"},{"name":"A.Broken","status":"other"}]}}')
+Write-ReleaseFailedTests $failedRun $failedNames 3> $null
+Assert-Speed (([IO.File]::ReadAllLines($failedNames) -join '|') -eq 'A.Bad|A.Broken') 'The names of failed tests are wrong.'
+Write-ReleaseFailedTests (Join-Path $work 'missing') $failedNames 3> $null
+Write-ReleaseFailedTests $failedRun ''
+Assert-Speed ((Get-Content -LiteralPath (Join-Path $root 'eng/release/Invoke-ReleaseTests.ps1') -Raw) -match 'if \(\$exit -ne 0\) \{ Write-ReleaseFailedTests \$run\.ResultsFolder; throw') 'The release test step no longer passes on the names of failed tests.'
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."

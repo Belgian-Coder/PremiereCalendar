@@ -1306,6 +1306,7 @@ def dispatch(root, args, plan):
         source = CLIENT_SOURCE or Path(__file__).read_bytes()
         with tempfile.TemporaryFile(dir=scratch) as errors:
             proc = subprocess.Popen(transport_argv(ssh, plan["host"], command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
+            started = time.monotonic()
             timer, expired = start_deadline(proc, plan["timeoutSeconds"])
             try:
                 try:
@@ -1320,6 +1321,10 @@ def dispatch(root, args, plan):
                 try:
                     result = read_json_line(proc.stdout, MAX_RESULT)
                 except RequestError as exc:
+                    if not expired.is_set() and time.monotonic() - started >= plan["timeoutSeconds"] - 30:
+                        # The host bridge stops a job 10 seconds before the limit. Another host would hang as well.
+                        raise RequestError(f"The job was stopped on {plan['host']}: it reached its time limit of "
+                                           f"{plan['timeoutSeconds'] // 60} minutes. It was not started on another host.") from exc
                     # No result frame: SSH failed or the host bridge stopped before starting.
                     # Name the exit code; stderr may hold access material and is never echoed.
                     try:

@@ -272,8 +272,7 @@ public sealed class AdaptiveProviderPolicy(
         {
             telemetry.RecordProviderCircuitEvent(state.Provider, snapshot.CircuitState.ToString());
         }
-        try { await store.SaveAsync(snapshot, cancellationToken); }
-        catch (Exception ex) when (ex is DbException or IOException) { }
+        await state.SaveLatestAsync(store, timeProvider).WaitAsync(cancellationToken);
     }
 
     public IReadOnlyList<ProviderAdaptiveSnapshot> GetSnapshots()
@@ -371,6 +370,8 @@ public sealed class AdaptiveProviderPolicy(
         private Task? _loadTask;
         private DateTimeOffset? _cooldownWaitUntilUtc;
         private Task? _cooldownWaitTask;
+        private Task _runningSave = Task.CompletedTask;
+        private Task? _nextSave;
         public object Gate { get; } = new();
         public string Provider { get; } = provider;
         public int MaximumConcurrency { get; } = maximumConcurrency;
@@ -438,6 +439,30 @@ public sealed class AdaptiveProviderPolicy(
                 }
                 completion.TrySetException(exception);
             }
+        }
+
+        /// <summary>
+        /// Completes when a state at least as new as the current one was offered to the database. One save runs at a time;
+        /// requests that finish during it share the next one. Otherwise each of them waits for the same row on its own connection.
+        /// </summary>
+        public Task SaveLatestAsync(ProviderAdaptiveStateStore store, TimeProvider timeProvider)
+        {
+            lock (Gate) return _nextSave ??= SaveAfterAsync(_runningSave, store, timeProvider);
+        }
+
+        private async Task SaveAfterAsync(Task running, ProviderAdaptiveStateStore store, TimeProvider timeProvider)
+        {
+            // Yields first, so the lock of the caller is released and _nextSave is set.
+            await running.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            ProviderAdaptiveSnapshot snapshot;
+            lock (Gate)
+            {
+                (_runningSave, _nextSave) = (_nextSave!, null);
+                snapshot = ToSnapshot(timeProvider.GetUtcNow());
+            }
+
+            try { await store.SaveAsync(snapshot, CancellationToken.None); }
+            catch (Exception ex) when (ex is DbException or IOException) { }
         }
 
         public Task GetOrStartCooldownWait(DateTimeOffset untilUtc, TimeSpan remaining, TimeProvider timeProvider)

@@ -79,7 +79,8 @@ public sealed class PostgresDatabaseInitializer(
                 }
                 catch
                 {
-                    await transaction.RollbackAsync(CancellationToken.None);
+                    // Disposing the transaction rolls it back. Doing that here would replace a lost connection, which is
+                    // tried again, by the error that the transaction can no longer be used, which stops the app.
                     telemetry.RecordMigration(migration.Version, "failed", timeProvider.GetElapsedTime(started));
                     throw;
                 }

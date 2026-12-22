@@ -54,6 +54,42 @@ public sealed class ItemEnrichmentStoreTests : IDisposable
     });
 
     [Fact]
+    public Task PostgreSQL_TvmazeChangesLockTitlesInTheSameOrderAsACalendarLoad() => WithStoreAsync(async fixture =>
+    {
+        var token = TestContext.Current.CancellationToken;
+        var t0 = fixture.Clock.GetUtcNow();
+        // The TVmaze numbers run the other way round than the TMDb numbers, and more than one batch of changes lies between them.
+        var keys = new[] { 801, 802 }.Select(id => new ItemEnrichmentIdentity(PremiereMediaType.Series, id)).ToArray();
+        var rows = await fixture.Store.ReadManyAsync("a", keys, true, token);
+        await fixture.Store.WriteManyAsync("a",
+            [new(keys[0], rows[keys[0]].Generation, "{}", t0, TvmazeShowId: 5000), new(keys[1], rows[keys[1]].Generation, "{}", t0, TvmazeShowId: 1801)], token);
+
+        await using var load = DatabaseConnectionFactory.Create(fixture.Options.Value);
+        await load.OpenAsync(token);
+        await using var transaction = await load.BeginTransactionAsync(token);
+        await LockAsync(801);
+        var changes = fixture.Store.InvalidateTvmazeManyAsync(Enumerable.Range(1801, 300).Append(5000).ToDictionary(id => id, _ => t0.AddHours(1)), token);
+        await using var watch = DatabaseConnectionFactory.Create(fixture.Options.Value);
+        await watch.OpenAsync(token);
+        await using var waiting = watch.CreateCommand();
+        waiting.CommandText = "SELECT COUNT(*) FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()";
+        for (var attempt = 0; attempt < 100 && Convert.ToInt64(await waiting.ExecuteScalarAsync(token)) == 0; attempt++) await Task.Delay(20, token);
+
+        // The changes wait for the first title, so they may not hold the second one yet.
+        await LockAsync(802);
+        await transaction.CommitAsync(token);
+        Assert.Equal(2, await changes);
+
+        async Task LockAsync(int tmdbId)
+        {
+            await using var command = load.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"SELECT 1 FROM ItemEnrichments WHERE TmdbId = {tmdbId} FOR UPDATE NOWAIT";
+            await command.ExecuteNonQueryAsync(token);
+        }
+    });
+
+    [Fact]
     public Task PostgreSQL_ConcurrentAcceptedWritesReturnTheWinnerInsideEachTransaction() => WithStoreAsync(async fixture =>
     {
         var key = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 703);

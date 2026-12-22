@@ -144,7 +144,9 @@ def main():
                 summary(f"| {name} | {step} | - | - | skipped (needs {', '.join(missing)}; use the project's own release command) |")
                 continue
         argv = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", step, "--host", "auto",
-                "--execution-context", "console", "--commit", commit, "--timeout-seconds", "14400",
+                "--execution-context", "console", "--commit", commit,
+                # A hung build must not hold a place for hours. An upload is never cut off early.
+                "--timeout-seconds", "14400" if step == "upload" else "4500",
                 "--queue-seconds", "21600"]
         if SSH_CONFIG.is_file():
             argv += ["--ssh-config", str(SSH_CONFIG)]

@@ -79,8 +79,7 @@
                     aria-expanded="@AriaExpanded(_isCommandPaletteOpen)"
                     aria-controls="calendar-command-palette"
                     @onclick="ToggleCommandPalette">
-                <span class="command-palette-label-full">Actions</span>
-                <span class="command-palette-label-short" aria-hidden="true">Tools</span>
+                Actions
             </button>
         </div>
 
@@ -244,7 +243,7 @@
                     @foreach (var entry in visibleCacheFreshness)
                     {
                         <span class="@CacheFreshnessClass(entry)">
-                            <strong>@entry.Label cache</strong>
+                            <strong>@entry.Label</strong>
                             <span>@CacheFreshnessText(entry)</span>
                         </span>
                     }

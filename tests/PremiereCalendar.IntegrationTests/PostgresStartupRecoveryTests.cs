@@ -37,6 +37,35 @@ public sealed partial class PostgresPersistenceTests
     }
 
     [Fact]
+    public async Task PostgreSqlConnectionThatIsLostDuringAMigrationIsTriedAgain()
+    {
+        using var database = await PostgresTestDatabase.CreateAsync(initializeSchema: false);
+        await using var connection = await database.OpenAsync(TestContext.Current.CancellationToken);
+        // The history table exists once the migrations start, so the first statement of a migration ends its own connection.
+        await using var fault = new NpgsqlCommand("""
+            CREATE FUNCTION lose_connection() RETURNS event_trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF to_regclass('schemamigrations') IS NOT NULL THEN PERFORM pg_terminate_backend(pg_backend_pid()); END IF;
+            END $$;
+            CREATE EVENT TRIGGER lose_connection ON ddl_command_start EXECUTE FUNCTION lose_connection();
+            """, connection);
+        await fault.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        var recovery = new DatabaseRecoveryState();
+        var postgres = new PostgresDatabaseInitializer(database.Options, recovery, TimeProvider.System,
+            NullLogger<PostgresDatabaseInitializer>.Instance, new PremiereTelemetry());
+
+        await postgres.InitializeAsync(TestContext.Current.CancellationToken);
+        Assert.True(postgres.RetryPending);
+        Assert.False(recovery.Snapshot.IsHealthy);
+
+        fault.CommandText = "DROP EVENT TRIGGER lose_connection";
+        await fault.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        await postgres.InitializeAsync(TestContext.Current.CancellationToken);
+        Assert.False(postgres.RetryPending);
+        Assert.True(recovery.Snapshot.IsHealthy, recovery.Snapshot.Message);
+    }
+
+    [Fact]
     public async Task PostgreSqlUnsupportedSchemaFailsWithoutBeingClassifiedAsTransient()
     {
         await using var connection = await _database.OpenAsync(TestContext.Current.CancellationToken);

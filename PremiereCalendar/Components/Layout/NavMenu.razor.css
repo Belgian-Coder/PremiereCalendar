@@ -102,17 +102,38 @@ html[data-theme="dark"] .app-topbar {
     .topbar-actions {
         width: 100%;
         flex-wrap: nowrap;
-        justify-content: space-between;
-        gap: 0.28rem;
+        gap: 16px;
     }
 
     .top-nav {
         flex-wrap: nowrap;
         gap: 0.18rem;
         min-width: 0;
+        margin-right: auto;
+    }
+
+    /* The bar stays low, but a finger gets at least 44 by 44 pixels. */
+    .theme-toggle,
+    .topbar-actions ::deep .settings-link,
+    .top-nav ::deep .nav-link {
+        position: relative;
+    }
+
+    .theme-toggle::after,
+    .topbar-actions ::deep .settings-link::after,
+    .top-nav ::deep .nav-link::after {
+        content: "";
+        position: absolute;
+        inset: -8px;
+    }
+
+    .top-nav ::deep .nav-link::after {
+        inset: -9px 0;
     }
 
     .top-nav ::deep .nav-link {
+        min-width: 44px;
+        text-align: center;
         min-height: 1.75rem;
         padding: 0.22rem 0.42rem;
         font-size: 0.82rem;

@@ -11,6 +11,27 @@ namespace PremiereCalendar.ComponentTests;
 // v1.2.19 UI work package: stable board, throttle flush, final sort, alias reconcile, filter dialog.
 public sealed partial class CalendarPageTests
 {
+    [Fact]
+    public async Task CalendarPage_APageThatClosedBeforeTheBrowserAnsweredLoadsNothing()
+    {
+        var answer = JSInterop.Setup<string>("premiereViewSync.getOrCreateDeviceId");
+        var service = new FakePremiereService();
+        Services.AddSingleton<IPremiereService>(service);
+        // In the live app the services of a closed page throw when they are asked for.
+        var asked = 0;
+        Services.AddTransient(_ => { asked++; return new PremiereTelemetry(); });
+        Render<PremiereCalendar.Components.Pages.Calendar>();
+        Assert.Single(answer.Invocations);
+
+        await DisposeComponentsAsync();
+        answer.SetResult("device-a");
+        // The page goes on in its own time, so give a load that should not be there the time to start.
+        await Task.Delay(300, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, asked);
+        Assert.Empty(service.Calls);
+    }
+
     private static readonly DateOnly UiDay = new(2026, 5, 4);
     private static readonly TimeSpan UiWait = TimeSpan.FromSeconds(4);
 
@@ -100,8 +121,8 @@ public sealed partial class CalendarPageTests
         {
             component.WaitForAssertion(() =>
             {
-                Assert.Contains("Movies cache", component.Find("[data-testid='data-freshness-card']").TextContent);
-                Assert.DoesNotContain("Checking cache", component.Find("[data-testid='data-freshness-card']").TextContent);
+                Assert.Contains("Movies", component.Find("[data-testid='data-freshness-card']").TextContent);
+                Assert.DoesNotContain("checking", component.Find("[data-testid='data-freshness-card']").TextContent);
             }, UiWait);
 
             navigation.NavigateTo("/movies?week=2026-05-11");
@@ -110,10 +131,10 @@ public sealed partial class CalendarPageTests
                 Assert.Equal(2, service.Calls.Count);
                 Assert.Empty(component.FindAll("[data-testid='premiere-card']"));
                 var card = component.Find("[data-testid='data-freshness-card']");
-                Assert.Contains("Movies cache", card.TextContent);
+                Assert.Contains("Movies", card.TextContent);
                 // Neutral placeholder: the previous week's text is never shown as current.
-                Assert.Contains("Checking cache", card.TextContent);
-                Assert.DoesNotContain("12 items", card.TextContent);
+                Assert.Contains("checking", card.TextContent);
+                Assert.DoesNotContain("12 titles", card.TextContent);
                 Assert.Single(component.FindAll("[data-testid='calendar-status-row']"));
             }, UiWait);
 
@@ -121,7 +142,7 @@ public sealed partial class CalendarPageTests
             component.WaitForAssertion(() =>
             {
                 Assert.Single(component.FindAll("[data-testid='premiere-card']"));
-                Assert.DoesNotContain("Checking cache", component.Find("[data-testid='data-freshness-card']").TextContent);
+                Assert.DoesNotContain("checking", component.Find("[data-testid='data-freshness-card']").TextContent);
             }, UiWait);
         }
         finally
@@ -219,16 +240,16 @@ public sealed partial class CalendarPageTests
         navigation.NavigateTo("/movies?week=2026-05-04");
         var component = Render<PremiereCalendar.Components.Pages.Calendar>();
         component.WaitForAssertion(() =>
-            Assert.Contains("Movies cache", component.Find("[data-testid='data-freshness-card']").TextContent), UiWait);
+            Assert.Contains("Movies", component.Find("[data-testid='data-freshness-card']").TextContent), UiWait);
 
         navigation.NavigateTo("/movies?week=2026-05-11");
         component.WaitForAssertion(() =>
-            Assert.Contains("Checking cache", component.Find("[data-testid='data-freshness-card']").TextContent), UiWait);
+            Assert.Contains("checking", component.Find("[data-testid='data-freshness-card']").TextContent), UiWait);
 
         // The load hits its background deadline without a final update: the flag must not stay on.
         component.WaitForAssertion(() =>
             Assert.DoesNotContain(component.FindAll("[data-testid='data-freshness-card']"),
-                card => card.TextContent.Contains("Checking cache")), TimeSpan.FromSeconds(8));
+                card => card.TextContent.Contains("checking")), TimeSpan.FromSeconds(8));
         await Task.CompletedTask;
     }
 
