@@ -407,7 +407,7 @@
                         {
                             <label>
                                 <span>Quality profile</span>
-                                <InputSelect class="settings-input" aria-label="Sonarr quality profile" @bind-Value="form.Values.Sonarr.QualityProfileId">
+                                <InputSelect class="settings-input" aria-label="Sonarr quality profile" disabled="@_isLoadingSonarr" @bind-Value="form.Values.Sonarr.QualityProfileId">
                                     <option value="">Select a profile</option>
                                     @if (form.Values.Sonarr.QualityProfileId is > 0
                                                                     && !form.SonarrOptions.QualityProfiles.Any(profile => profile.Id == form.Values.Sonarr.QualityProfileId.Value))
@@ -528,7 +528,7 @@
                         {
                             <label>
                                 <span>Quality profile</span>
-                                <InputSelect class="settings-input" aria-label="Radarr quality profile" @bind-Value="form.Values.Radarr.QualityProfileId">
+                                <InputSelect class="settings-input" aria-label="Radarr quality profile" disabled="@_isLoadingRadarr" @bind-Value="form.Values.Radarr.QualityProfileId">
                                     <option value="">Select a profile</option>
                                     @if (form.Values.Radarr.QualityProfileId is > 0
                                                                     && !form.RadarrOptions.QualityProfiles.Any(profile => profile.Id == form.Values.Radarr.QualityProfileId.Value))

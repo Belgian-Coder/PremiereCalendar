@@ -812,6 +812,8 @@ public sealed partial class SettingsPageTests
         page.Find("select[aria-label='Sonarr quality profile']");
         arr.SonarrGate = new TaskCompletionSource();
         var load = ClickText(page, "Load Sonarr options");
+        // The answer fills in the first profile where none is chosen, so nothing can be chosen meanwhile.
+        Assert.True(page.Find("select[aria-label='Sonarr quality profile']").HasAttribute("disabled"));
         page.Find(field).Change(value);
         arr.SonarrGate.SetResult();
         await load;
