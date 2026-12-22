@@ -1915,7 +1915,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
                 target.ImdbUrl,
                 FirstText(allItems.Select(item => item.ImdbUrl)),
                 BuildImdbUrl(imdbId)),
-            TvdbId = target.TvdbId ?? FirstPositiveInt(allItems.Select(item => item.TvdbId)),
+            TvdbId = FirstPositiveInt(allItems.Select(item => item.TvdbId)),
             WikidataId = CoalesceText(target.WikidataId, FirstText(allItems.Select(item => item.WikidataId))),
             ExternalProviderId = CoalesceText(target.ExternalProviderId, FirstText(allItems.Select(item => item.ExternalProviderId))),
             ExternalUrl = CoalesceText(target.ExternalUrl, FirstText(allItems.Select(item => item.ExternalUrl))),

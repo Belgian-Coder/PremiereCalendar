@@ -764,7 +764,7 @@ public sealed partial class PremiereService
             ExternalCandidateKey = ExternalCandidateKey(candidate),
             ImdbId = imdbId,
             ImdbUrl = CoalesceText(item.ImdbUrl, BuildImdbUrl(imdbId)),
-            TvdbId = item.TvdbId ?? candidate.TvdbId,
+            TvdbId = item.TvdbId is > 0 ? item.TvdbId : candidate.TvdbId,
             ImdbScore = item.ImdbScore ?? candidate.ImdbScore,
             ImdbVoteCount = item.ImdbVoteCount ?? candidate.ImdbVoteCount,
             SourceNames = SourceNamesWithCandidate(item.SourceNames, candidate),
