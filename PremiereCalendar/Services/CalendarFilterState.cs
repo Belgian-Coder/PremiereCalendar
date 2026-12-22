@@ -97,6 +97,29 @@ public static class CalendarFilterState
         Normalize(filters.MovieFilters);
     }
 
+    internal static string LanguageValue(LanguageFilter value)
+    {
+        return value switch
+        {
+            LanguageFilter.English => "en",
+            LanguageFilter.Dutch => "nl",
+            LanguageFilter.French => "fr",
+            _ => "both"
+        };
+    }
+
+    internal static List<string> OriginCountryValues(OriginGroupFilter value)
+    {
+        return value switch
+        {
+            OriginGroupFilter.Belgium => ["BE"],
+            OriginGroupFilter.UnitedStates => ["US"],
+            OriginGroupFilter.UnitedKingdom => ["GB"],
+            OriginGroupFilter.Australia => ["AU"],
+            _ => []
+        };
+    }
+
     public static void NormalizeForCalendar(CalendarFilters filters)
     {
         Normalize(filters);

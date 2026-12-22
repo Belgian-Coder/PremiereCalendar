@@ -43,7 +43,8 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         foreach (var (name, route) in new[] { ("all", ""), ("series", "series"), ("movies", "movies"), ("settings", "settings"), ("about", "about") })
         {
             await page.GotoAsync($"{application.BaseUrl}/{route}");
-            await page.Locator(name is "settings" ? "article[aria-label='View sync settings']" : name is "about" ? "h1" : "[data-testid='premiere-card']")
+            // The device name field only exists once the page is live; before that the finished page is replaced by "Loading settings..." for a moment.
+            await page.Locator(name is "settings" ? "input[aria-label='This device name']" : name is "about" ? "h1" : "[data-testid='premiere-card']")
                 .First.WaitForAsync(new() { Timeout = 30_000 });
             // The test catalog only has short descriptions; a real one is longer than the three lines a card shows.
             await page.EvaluateAsync("document.querySelectorAll('.card-description').forEach((element, index) => { if (index % 2 === 0) element.textContent = 'A long description that needs more room than a card has. '.repeat(12); })");

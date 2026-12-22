@@ -2,6 +2,8 @@ const filterPaneSelector = "[data-filter-pane]";
 const filterCloseSelector = "[data-filter-close]";
 const filterSaveSelector = "[data-filter-save]";
 const dayButtonSelector = "[data-day-button]";
+const filterOpenSelector = ".filter-open-button";
+const commandPaletteSelector = "[data-command-palette-panel]";
 const autoDayNavigationDebounceMs = 550;
 const autoDayNavigationWheelThreshold = 24;
 const autoDayNavigationActivationDelta = 760;
@@ -219,7 +221,8 @@ function shouldHandleDocumentDayKey(event) {
         || event.ctrlKey
         || event.metaKey
         || event.shiftKey
-        || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) {
+        || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+        || document.querySelector(`${filterPaneSelector}, ${commandPaletteSelector}`)) {
         return false;
     }
 
@@ -230,7 +233,6 @@ function shouldHandleDocumentDayKey(event) {
             || tagName === "input"
             || tagName === "select"
             || tagName === "textarea"
-            || target.closest(filterPaneSelector)
             || target.closest(dayButtonSelector)) {
             return false;
         }
@@ -261,7 +263,9 @@ function registerAutoDayNavigation(element, dotNetReference) {
     };
 
     const onWheel = (event) => {
-        if (document.querySelector(filterPaneSelector) || Math.abs(event.deltaY) < autoDayNavigationWheelThreshold) {
+        if (document.querySelector(filterPaneSelector)
+            || (event.target instanceof Element && event.target.closest(commandPaletteSelector))
+            || Math.abs(event.deltaY) < autoDayNavigationWheelThreshold) {
             return;
         }
 
@@ -476,13 +480,33 @@ function initializeFilterPane(pane) {
         }
     });
 
-    // Close, Cancel and Save all hand focus back to the control that opened the pane.
-    pane.querySelectorAll(`${filterCloseSelector}, ${filterSaveSelector}`).forEach(button => {
-        button.addEventListener("click", () => {
-            if (previouslyFocused instanceof HTMLElement && document.contains(previouslyFocused)) {
-                requestAnimationFrame(() => previouslyFocused.focus({ preventScroll: true }));
+    // Close, Cancel, Save and a click beside the pane all hand focus back to the control that opened it.
+    // That control can be gone by then (an Actions item, a card that no longer matches): the Filters button takes over.
+    const restoreFocus = () => {
+        const giveUpAt = performance.now() + 3000;
+        const check = () => {
+            if (pane.isConnected) {
+                if (performance.now() < giveUpAt) {
+                    requestAnimationFrame(check);
+                }
+                return;
             }
-        }, { once: true });
+
+            const canReturn = previouslyFocused && previouslyFocused !== document.body && previouslyFocused.isConnected;
+            const target = canReturn ? previouslyFocused : document.querySelector(filterOpenSelector);
+            if (target instanceof HTMLElement) {
+                target.focus({ preventScroll: true });
+            }
+        };
+        requestAnimationFrame(check);
+    };
+    pane.querySelectorAll(`${filterCloseSelector}, ${filterSaveSelector}`).forEach(button => {
+        button.addEventListener("click", restoreFocus, { once: true });
+    });
+    pane.parentElement?.addEventListener("click", (event) => {
+        if (event.target === event.currentTarget) {
+            restoreFocus();
+        }
     });
 
     pane.addEventListener("touchstart", (event) => {

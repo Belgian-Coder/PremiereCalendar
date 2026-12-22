@@ -61,6 +61,8 @@ public partial class Settings
     private readonly SemaphoreSlim _simklCheckGate = new(1, 1);
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private bool _hasUnsavedSimklToken;
+    private bool _clearsSimklToken;
+    private int _simklTokenEdits;
 
     private enum SecretField
     {
@@ -201,7 +203,16 @@ public partial class Settings
         await _saveGate.WaitAsync(cancellationToken);
         try
         {
+            var persisted = await SettingsStore.GetAsync(cancellationToken);
             var snapshot = SnapshotSecrets();
+            if (!_clearsSimklToken && !HasSecretDraft(SecretField.SimklAccessToken))
+            {
+                // The token can have been saved from another open Settings page, and SIMKL never returns it again.
+                StoreSecret(SecretField.SimklAccessToken, persisted.Sources.Simkl.AccessToken);
+            }
+
+            var tokenEdits = _simklTokenEdits;
+            var savedDrafts = _secretDrafts.ToArray();
             var notices = ApplyPendingSecrets();
             try
             {
@@ -214,9 +225,19 @@ public partial class Settings
                 throw;
             }
 
-            if (_secretDrafts.ContainsKey(SecretField.SimklAccessToken)) _simklAuthorizationStatus = null;
-            _secretDrafts.Clear();
-            _hasUnsavedSimklToken = false;
+            // Something typed or cleared while the save ran is newer than what was saved, so it stays pending.
+            foreach (var (field, draft) in savedDrafts)
+            {
+                if (_secretDrafts.GetValueOrDefault(field) == draft) _secretDrafts.Remove(field);
+            }
+
+            if (tokenEdits == _simklTokenEdits)
+            {
+                if (_hasUnsavedSimklToken) _simklAuthorizationStatus = null;
+                _hasUnsavedSimklToken = false;
+                _clearsSimklToken = false;
+            }
+
             RememberPersistedArrUrls();
             return notices;
         }
@@ -228,7 +249,7 @@ public partial class Settings
 
     private void OnSecretChanged(SecretField field, string? value)
     {
-        if (field == SecretField.SimklAccessToken) _hasUnsavedSimklToken = false;
+        if (field == SecretField.SimklAccessToken) RememberSimklTokenEdit();
         if (string.IsNullOrWhiteSpace(value))
         {
             _secretDrafts.Remove(field);
@@ -239,8 +260,22 @@ public partial class Settings
         _isDirty = true;
     }
 
+    /// <summary>A typed or cleared token replaces a returned one that could not be saved, and its message.</summary>
+    private void RememberSimklTokenEdit()
+    {
+        _simklTokenEdits++;
+        if (_hasUnsavedSimklToken) _simklAuthorizationStatus = null;
+        _hasUnsavedSimklToken = false;
+    }
+
     private void ClearSecret(SecretField field)
     {
+        if (field == SecretField.SimklAccessToken)
+        {
+            RememberSimklTokenEdit();
+            _clearsSimklToken = true;
+        }
+
         _secretDrafts.Remove(field);
         StoreSecret(field, "");
         _isDirty = true;
@@ -613,6 +648,8 @@ public partial class Settings
         {
             var importNotices = await SettingsBackupService.ImportAsync(_backupJson, _disposeCancellation.Token);
             _secretDrafts.Clear();
+            RememberSimklTokenEdit();
+            _clearsSimklToken = false;
             _settings = await SettingsStore.GetAsync(_disposeCancellation.Token);
             RememberPersistedArrUrls();
             HydrateDerivedSettingsFields();
@@ -1020,13 +1057,21 @@ public partial class Settings
     }
 
     /// <summary>Saves only the token SIMKL just returned; other typed secrets, pending Clears and edits stay unsaved.</summary>
-    private async Task SaveSimklTokenAsync(string token)
+    private async Task SaveSimklTokenAsync(string token, string clientId)
     {
         await _saveGate.WaitAsync(CancellationToken.None);
+        var edits = _simklTokenEdits;
         try
         {
             // SIMKL does not return this token again, so leaving the page or stopping the check must not cancel this save.
             var persisted = await SettingsStore.GetAsync(CancellationToken.None);
+            if (persisted.Sources.Simkl.ClientId != clientId)
+            {
+                // The token belongs to the previous client ID, so SIMKL would refuse it.
+                if (_simklPinCode is null) ShowToast(ToastKind.Error, "SIMKL not connected", "The SIMKL client ID changed. Connect SIMKL again.");
+                return;
+            }
+
             await SettingsStore.SaveAsync(
                 persisted with
                 {
@@ -1036,15 +1081,24 @@ public partial class Settings
                     }
                 },
                 CancellationToken.None);
-            _secretDrafts.Remove(SecretField.SimklAccessToken);
-            _settings.Sources.Simkl.AccessToken = token;
+            if (edits == _simklTokenEdits)
+            {
+                // Otherwise a token was typed or cleared during the save; that newer change stays pending.
+                _secretDrafts.Remove(SecretField.SimklAccessToken);
+                _clearsSimklToken = false;
+                _settings.Sources.Simkl.AccessToken = token;
+            }
         }
         catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
         {
             // The token waits as an unsaved change, and is not sent to the browser.
-            OnSecretChanged(SecretField.SimklAccessToken, token);
-            _hasUnsavedSimklToken = true;
-            _simklAuthorizationStatus = "Authorized, but not saved yet. Choose Save settings to try again.";
+            if (edits == _simklTokenEdits)
+            {
+                OnSecretChanged(SecretField.SimklAccessToken, token);
+                _hasUnsavedSimklToken = true;
+                _simklAuthorizationStatus = "Authorized, but not saved yet. Choose Save settings to try again.";
+            }
+
             ShowToast(ToastKind.Error, "SIMKL token not saved", ex.Message);
             return;
         }
@@ -1053,7 +1107,6 @@ public partial class Settings
             _saveGate.Release();
         }
 
-        if (_disposeCancellation.IsCancellationRequested) return;
         ShowToast(ToastKind.Success, "SIMKL connected", "Access token was saved locally.");
     }
 
@@ -1136,7 +1189,9 @@ public partial class Settings
 
     private async Task<bool> CheckCurrentSimklCodeAsync(string userCode, bool showToast, CancellationToken cancellationToken)
     {
-        var result = await SimklClient.CheckPinCodeAsync(userCode, cancellationToken);
+        // The answer can hold the token that SIMKL returns only once, so a started request is never cancelled.
+        var clientId = (await SettingsStore.GetAsync(cancellationToken)).Sources.Simkl.ClientId;
+        var result = await SimklClient.CheckPinCodeAsync(userCode, CancellationToken.None);
         var token = result.Status == SimklPinStatus.Authorized ? result.AccessToken?.Trim() : null;
         if (string.IsNullOrEmpty(token) && _simklPinCode?.UserCode != userCode)
         {
@@ -1154,7 +1209,7 @@ public partial class Settings
                     StopSimklAuthorizationPolling();
                 }
 
-                await SaveSimklTokenAsync(token);
+                await SaveSimklTokenAsync(token, clientId);
                 await InvokeAsync(StateHasChanged);
                 return true;
             case SimklPinStatus.Pending:
@@ -1208,7 +1263,7 @@ public partial class Settings
         try
         {
             var notices = await PersistSettingsAsync();
-            _isDirty = false;
+            _isDirty = _secretDrafts.Count > 0 || _clearsSimklToken;
             foreach (var notice in notices)
             {
                 AddKeyNotice(notice);
@@ -1429,9 +1484,20 @@ public partial class Settings
 
     private void ShowToast(ToastKind kind, string title, string message)
     {
+        // An action can end after the page was closed; nobody sees its message then.
+        if (_disposeCancellation.IsCancellationRequested) return;
         var toast = new ToastMessage(Guid.NewGuid(), kind, title, message);
-        _toasts.Add(toast);
-        _ = RemoveToastAfterDelayAsync(toast.Id, _disposeCancellation.Token);
+        ToastMessage.AddTo(_toasts, toast);
+        if (kind != ToastKind.Error)
+        {
+            // Error toasts stay until the user dismisses them, like on the calendar.
+            _ = RemoveToastAfterDelayAsync(toast.Id, _disposeCancellation.Token);
+        }
+    }
+
+    private void DismissToast(Guid id)
+    {
+        _toasts.RemoveAll(toast => toast.Id == id);
     }
 
     private async Task RemoveToastAfterDelayAsync(Guid id, CancellationToken cancellationToken)

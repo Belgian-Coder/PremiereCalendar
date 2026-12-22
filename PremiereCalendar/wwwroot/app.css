@@ -1399,12 +1399,15 @@ html[data-density="comfortable"] .premiere-card {
     transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
+/* Weekday above the date: beside each other the date broke over two lines on a 1080 px screen. */
 .day-jump-main {
     display: flex;
     min-width: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.4rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1rem;
+    line-height: 1.2;
+    white-space: nowrap;
 }
 
 .day-jump-compact-date {
@@ -3663,11 +3666,14 @@ html[data-theme="dark"] .unverified-day-separator small {
     }
 
     .preset-name-input {
-        width: 7.25rem;
+        width: 100%;
+        max-width: none;
     }
 
     .preset-select {
-        width: 6.75rem;
+        flex: 1 1 6.75rem;
+        width: auto;
+        max-width: none;
     }
 
     .command-palette-label-full {

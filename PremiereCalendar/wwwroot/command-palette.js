@@ -20,18 +20,32 @@
       || tagName === "textarea";
   }
 
-  function togglePalette() {
+  // Where the visitor was when the keyboard opened Actions, and how far the page was then scrolled to show it.
+  let opened = null;
+  let cancelPendingFocus = null;
+
+  function openPalette() {
     const toggle = document.querySelector(toggleSelector);
-    if (toggle instanceof HTMLElement) {
-      toggle.click();
-      focusPaletteItem();
-      return true;
+    if (!(toggle instanceof HTMLElement)) {
+      return false;
     }
 
-    return false;
+    opened = { path: location.pathname, focus: document.activeElement, scrollTop: window.scrollY, revealedAt: null };
+    toggle.click();
+    focusPaletteItem();
+    return true;
   }
 
-  let cancelPendingFocus = null;
+  // The panel sits at the top of the page. Opened by keyboard further down, it would stay out of view.
+  function revealPalette(panel) {
+    const topbar = document.querySelector(".app-topbar");
+    const visibleTop = topbar instanceof HTMLElement ? Math.max(0, topbar.getBoundingClientRect().bottom) : 0;
+    const top = panel.getBoundingClientRect().top;
+    if (opened && top < visibleTop) {
+      window.scrollTo({ top: Math.max(0, window.scrollY + top - visibleTop - 8), behavior: "instant" });
+      opened.revealedAt = window.scrollY;
+    }
+  }
 
   // A next-frame attempt, then retries for up to ~500 ms (the panel is server-rendered, so on a slow
   // link it can appear late). Any user focus, pointer or keyboard activity cancels the rest.
@@ -57,6 +71,7 @@
       const item = panel?.querySelector(paletteItemSelector);
       if (item instanceof HTMLElement) {
         item.focus({ preventScroll: true });
+        revealPalette(panel);
         return true;
       }
 
@@ -84,22 +99,49 @@
     });
   }
 
+  // The server removes the panel, so wait until it is gone. A closed connection never removes it: then nothing moves.
+  function whenRemoved(element, action) {
+    const giveUpAt = performance.now() + 3000;
+    const check = () => {
+      if (!element.isConnected) {
+        action();
+      } else if (performance.now() < giveUpAt) {
+        requestAnimationFrame(check);
+      }
+    };
+    requestAnimationFrame(check);
+  }
+
   function closePalette() {
-    if (!document.querySelector(panelSelector)) {
+    const panel = document.querySelector(panelSelector);
+    const toggle = document.querySelector(toggleSelector);
+    if (!panel || !(toggle instanceof HTMLElement)) {
       return false;
     }
 
-    const toggle = document.querySelector(toggleSelector);
-    const closed = togglePalette();
-    if (closed && toggle instanceof HTMLElement) {
-      requestAnimationFrame(() => toggle.focus({ preventScroll: true }));
-    }
-
-    return closed;
+    cancelPendingFocus?.();
+    // Return only on the page where Actions was opened, and only when the visitor did not scroll in the meantime.
+    const from = opened?.path === location.pathname ? opened : null;
+    const scrollBack = from !== null && from.revealedAt !== null && Math.abs(window.scrollY - from.revealedAt) < 2;
+    toggle.click();
+    whenRemoved(panel, () => {
+      opened = null;
+      const focus = from?.focus;
+      if (focus instanceof HTMLElement && focus !== document.body && focus.isConnected) {
+        focus.focus({ preventScroll: true });
+      } else if (!scrollBack) {
+        toggle.focus({ preventScroll: true });
+      }
+      if (scrollBack) {
+        window.scrollTo({ top: from.scrollTop, behavior: "instant" });
+      }
+    });
+    return true;
   }
 
   document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || isEditableTarget(event.target)) {
+    const inPalette = event.target instanceof Element && event.target.closest(panelSelector) !== null;
+    if (event.defaultPrevented || (isEditableTarget(event.target) && !inPalette)) {
       return;
     }
 
@@ -113,7 +155,7 @@
       && event.key.toLowerCase() === "k";
 
     if (isPaletteShortcut) {
-      if (togglePalette()) {
+      if (closePalette() || openPalette()) {
         event.preventDefault();
       }
       return;
@@ -126,7 +168,7 @@
 
   window.premiereCommandPalette = {
     initialized: true,
-    toggle: togglePalette,
+    open: openPalette,
     close: closePalette
   };
 })();

@@ -2587,21 +2587,12 @@ public partial class Calendar
         }
     }
 
-    private const int MaxToasts = 4;
-
     private void ShowToast(ToastKind kind, string title, string message)
     {
+        // An action can end after the page was closed; nobody sees its message then.
+        if (_disposeCancellation.IsCancellationRequested) return;
         var toast = new ToastMessage(Guid.NewGuid(), kind, title, message);
-        // Persistent error toasts must not pile up: a repeat replaces its twin and the stack is capped.
-        _toasts.RemoveAll(existing => existing.Title == title && existing.Message == message);
-        _toasts.Add(toast);
-        while (_toasts.Count > MaxToasts)
-        {
-            // Never push out an undismissed error while a non-error toast can go instead.
-            var oldest = _toasts.FindIndex(existing => existing.Kind != ToastKind.Error);
-            _toasts.RemoveAt(oldest >= 0 ? oldest : 0);
-        }
-
+        ToastMessage.AddTo(_toasts, toast);
         if (kind != ToastKind.Error)
         {
             // Error toasts stay until the user dismisses them.
@@ -2670,180 +2661,7 @@ public partial class Calendar
 
     private int ActiveFilterCount()
     {
-        var count = 0;
-        if (_pageMode == CalendarPageMode.All && MediaValue(_filters) != "all")
-        {
-            count++;
-        }
-
-        if (_filters.MinScore > 0 || _filters.MaxScore < 10)
-        {
-            count++;
-        }
-
-        if (_filters.MinVoteCount > 0)
-        {
-            count++;
-        }
-
-        count += GlobalFilterCount(_filters);
-
-        if (_pageMode is CalendarPageMode.All or CalendarPageMode.Series)
-        {
-            count += MediaFilterCount(PremiereMediaType.Series, _filters.SeriesFilters, _filters);
-        }
-
-        if (_pageMode is CalendarPageMode.All or CalendarPageMode.Movies)
-        {
-            count += MediaFilterCount(PremiereMediaType.Movie, _filters.MovieFilters, _filters);
-        }
-
-        return count;
-    }
-
-    private static int GlobalFilterCount(CalendarFilters filters)
-    {
-        var count = 0;
-        if (filters.Language != LanguageFilter.Both)
-        {
-            count++;
-        }
-
-        if (filters.OriginGroup != OriginGroupFilter.AllConfigured)
-        {
-            count++;
-        }
-
-        count += CountCriteria(filters.GenreIds.Count > 0);
-        count += CountCriteria(filters.SelectedSources.Count > 0);
-        count += CountCriteria(!string.IsNullOrWhiteSpace(filters.NetworkText));
-        count += CountCriteria(!string.IsNullOrWhiteSpace(filters.SearchText));
-        count += CountCriteria(!string.IsNullOrWhiteSpace(filters.KeywordText));
-        count += CountCriteria(HasRuntimeFilter(filters.RuntimeMinMinutes, filters.RuntimeMaxMinutes));
-        return count;
-    }
-
-    private static int MediaFilterCount(PremiereMediaType mediaType, MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        var count = 0;
-        count += CountCriteria(
-            filters.OriginalLanguages.Count > 0
-            && !MatchesGlobalLanguageFilter(filters, globalFilters));
-        count += CountCriteria(
-            filters.OriginCountries.Count > 0
-            && !MatchesGlobalOriginFilter(filters, globalFilters));
-        count += CountCriteria(
-            filters.GenreIds.Count > 0
-            && !MatchesGlobalGenreFilter(filters, globalFilters));
-        count += CountCriteria(
-            !string.IsNullOrWhiteSpace(filters.WatchRegion)
-            || (filters.SelectedSources.Count > 0 && !MatchesGlobalSourcesFilter(filters, globalFilters)));
-        count += CountCriteria(filters.MonetizationTypes.Count > 0);
-        count += CountCriteria(mediaType == PremiereMediaType.Movie && filters.MovieReleaseTypes.Count > 0);
-        count += CountCriteria(
-            mediaType == PremiereMediaType.Movie
-            && (filters.Certifications.Count > 0 || !string.IsNullOrWhiteSpace(filters.CertificationCountry)));
-        count += CountCriteria(mediaType == PremiereMediaType.Series && filters.TvStatuses.Count > 0);
-        count += CountCriteria(mediaType == PremiereMediaType.Series && filters.TvTypes.Count > 0);
-        count += CountCriteria(
-            !string.IsNullOrWhiteSpace(filters.SearchText)
-            && !MatchesGlobalSearchFilter(filters, globalFilters));
-        count += CountCriteria(
-            !string.IsNullOrWhiteSpace(filters.KeywordText)
-            && !MatchesGlobalKeywordFilter(filters, globalFilters));
-        count += CountCriteria(
-            !string.IsNullOrWhiteSpace(filters.SourceText)
-            && !MatchesGlobalNetworkFilter(filters, globalFilters));
-        count += CountCriteria(
-            HasRuntimeFilter(filters.RuntimeMinMinutes, filters.RuntimeMaxMinutes)
-            && !MatchesGlobalRuntimeFilter(filters, globalFilters));
-        return count;
-    }
-
-    private static int CountCriteria(bool condition)
-    {
-        return condition ? 1 : 0;
-    }
-
-    private static bool MatchesGlobalLanguageFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        var language = LanguageValue(globalFilters.Language);
-        return !string.Equals(language, "both", StringComparison.Ordinal)
-            && filters.OriginalLanguages.Count == 1
-            && string.Equals(filters.OriginalLanguages[0].Trim(), language, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool MatchesGlobalOriginFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        var countries = OriginCountryValues(globalFilters.OriginGroup);
-        return countries.Count > 0 && SameStringSet(filters.OriginCountries, countries);
-    }
-
-    private static bool MatchesGlobalGenreFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        return globalFilters.GenreIds.Count > 0 && SameIntSet(filters.GenreIds, globalFilters.GenreIds);
-    }
-
-    private static bool MatchesGlobalSourcesFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        return globalFilters.SelectedSources.Count > 0 && SameStringSet(filters.SelectedSources, globalFilters.SelectedSources);
-    }
-
-    private static bool MatchesGlobalNetworkFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        return SameNonEmptyText(filters.SourceText, globalFilters.NetworkText);
-    }
-
-    private static bool MatchesGlobalSearchFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        return SameNonEmptyText(filters.SearchText, globalFilters.SearchText);
-    }
-
-    private static bool MatchesGlobalKeywordFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        return SameNonEmptyText(filters.KeywordText, globalFilters.KeywordText);
-    }
-
-    private static bool MatchesGlobalRuntimeFilter(MediaFilterSet filters, CalendarFilters globalFilters)
-    {
-        return HasRuntimeFilter(globalFilters.RuntimeMinMinutes, globalFilters.RuntimeMaxMinutes)
-            && filters.RuntimeMinMinutes == globalFilters.RuntimeMinMinutes
-            && filters.RuntimeMaxMinutes == globalFilters.RuntimeMaxMinutes;
-    }
-
-    private static bool HasRuntimeFilter(int minMinutes, int maxMinutes)
-    {
-        return minMinutes > 0 || maxMinutes < 360;
-    }
-
-    private static bool SameNonEmptyText(string value, string globalValue)
-    {
-        return !string.IsNullOrWhiteSpace(globalValue)
-            && string.Equals(value.Trim(), globalValue.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool SameStringSet(IReadOnlyCollection<string> values, IReadOnlyCollection<string> globalValues)
-    {
-        var normalizedValues = values
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => value.Trim())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var normalizedGlobalValues = globalValues
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => value.Trim())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return normalizedGlobalValues.Count > 0 && normalizedValues.SetEquals(normalizedGlobalValues);
-    }
-
-    private static bool SameIntSet(IReadOnlyCollection<int> values, IReadOnlyCollection<int> globalValues)
-    {
-        var normalizedValues = values
-            .Where(id => id > 0)
-            .ToHashSet();
-        var normalizedGlobalValues = globalValues
-            .Where(id => id > 0)
-            .ToHashSet();
-        return normalizedGlobalValues.Count > 0 && normalizedValues.SetEquals(normalizedGlobalValues);
+        return CalendarFilterSummary.Describe(_filters, _pageMode).Count;
     }
 
     private async Task PreviousWeek()
@@ -3062,9 +2880,9 @@ public partial class Calendar
         {
             if (TryGet(query, "lang", out _) && !TryGet(query, $"{prefix}Lang", out _))
             {
-                target.OriginalLanguages = LanguageValue(_filters.Language) == "both"
+                target.OriginalLanguages = CalendarFilterState.LanguageValue(_filters.Language) == "both"
                     ? []
-                    : [LanguageValue(_filters.Language)];
+                    : [CalendarFilterState.LanguageValue(_filters.Language)];
             }
             if (TryGet(query, "runtimeMin", out _) && !TryGet(query, $"{prefix}RuntimeMin", out _))
             {
@@ -3079,7 +2897,7 @@ public partial class Calendar
                 continue;
             }
 
-            target.OriginCountries = OriginCountryValues(_filters.OriginGroup);
+            target.OriginCountries = CalendarFilterState.OriginCountryValues(_filters.OriginGroup);
             target.GenreIds = [.. _filters.GenreIds];
             target.SelectedSources = [.. _filters.SelectedSources];
             target.SourceText = _filters.NetworkText;
@@ -3374,7 +3192,7 @@ public partial class Calendar
 
         if (filters.Language != LanguageFilter.Both)
         {
-            parameters["lang"] = LanguageValue(filters.Language);
+            parameters["lang"] = CalendarFilterState.LanguageValue(filters.Language);
         }
 
         if (filters.OriginGroup != OriginGroupFilter.AllConfigured)
@@ -3549,17 +3367,6 @@ public partial class Calendar
         };
     }
 
-    private static string LanguageValue(LanguageFilter value)
-    {
-        return value switch
-        {
-            LanguageFilter.English => "en",
-            LanguageFilter.Dutch => "nl",
-            LanguageFilter.French => "fr",
-            _ => "both"
-        };
-    }
-
     private static string OriginValue(OriginGroupFilter value)
     {
         return value switch
@@ -3650,18 +3457,6 @@ public partial class Calendar
                 .Order()
                 .ToList()
             : [];
-    }
-
-    private static List<string> OriginCountryValues(OriginGroupFilter value)
-    {
-        return value switch
-        {
-            OriginGroupFilter.Belgium => ["BE"],
-            OriginGroupFilter.UnitedStates => ["US"],
-            OriginGroupFilter.UnitedKingdom => ["GB"],
-            OriginGroupFilter.Australia => ["AU"],
-            _ => []
-        };
     }
 
     public void Dispose()

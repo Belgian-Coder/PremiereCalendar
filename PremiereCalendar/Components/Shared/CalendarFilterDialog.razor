@@ -2,6 +2,7 @@
 
 @{
     var draftSummary = DraftSummaryText();
+    var activeFilters = ActiveFilters();
 }
 
 <div class="filter-overlay" data-testid="filter-overlay" @onclick="CloseAsync">
@@ -33,10 +34,10 @@
         <div class="filter-pane-body">
             <section class="mobile-filter-review" data-testid="mobile-filter-review" aria-label="Active filter review">
                 <strong>Active filters</strong>
-                <span>@MobileFilterCountText()</span>
-                @if (MobileFilterSummary().Length > 0)
+                <span>@FilterCountText(activeFilters.Count)</span>
+                @if (activeFilters.Count > 0)
                 {
-                    <small>@string.Join(" · ", MobileFilterSummary())</small>
+                    <small>@string.Join(" · ", activeFilters)</small>
                 }
             </section>
 
@@ -262,49 +263,12 @@
         return filters.ShowMovies ? "Movies" : "None";
     }
 
-    private string MobileFilterCountText()
+    private static string FilterCountText(int count) => count == 1 ? "1 filter" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} filters";
+
+    private IReadOnlyList<string> ActiveFilters()
     {
-        var count = MobileFilterSummary().Length;
-        return count == 1 ? "1 filter" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} filters";
-    }
-
-    private string[] MobileFilterSummary()
-    {
-        var summary = new List<string>();
-        if (PageMode == CalendarPageMode.All && (!_draftFilters.ShowSeries || !_draftFilters.ShowMovies))
-        {
-            summary.Add(MediaSummary(_draftFilters));
-        }
-
-        if (PageMode is CalendarPageMode.All or CalendarPageMode.Series
-            && _draftFilters.SeriesFilters.OriginalLanguages.Count > 0)
-        {
-            summary.Add(string.Join(", ", _draftFilters.SeriesFilters.OriginalLanguages.Select(static language => language.Trim().ToUpperInvariant())));
-        }
-
-        if (PageMode is CalendarPageMode.All or CalendarPageMode.Movies
-            && _draftFilters.MovieFilters.OriginalLanguages.Count > 0)
-        {
-            summary.Add(string.Join(", ", _draftFilters.MovieFilters.OriginalLanguages.Select(static language => language.Trim().ToUpperInvariant())));
-        }
-
-        if (PageMode is CalendarPageMode.All or CalendarPageMode.Movies
-            && _draftFilters.MovieFilters.RuntimeMinMinutes > 0)
-        {
-            summary.Add($"Runtime >= {_draftFilters.MovieFilters.RuntimeMinMinutes.ToString("N0", CultureInfo.InvariantCulture)} min");
-        }
-
-        if (_draftFilters.MinScore > 0 || _draftFilters.MaxScore < 10)
-        {
-            summary.Add("Score range");
-        }
-
-        if (_draftFilters.MinVoteCount > 0)
-        {
-            summary.Add("Minimum votes");
-        }
-
-        return summary.ToArray();
+        DraftFilterSignature();
+        return CalendarFilterSummary.Describe(_normalizedDraftFilters, PageMode);
     }
 
     private string DraftSummaryText()

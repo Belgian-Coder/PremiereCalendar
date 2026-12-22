@@ -96,7 +96,7 @@ public sealed class PremiereDiagnosticsComponentTests : BunitContext
         Assert.Contains("Active filters", review.TextContent);
         Assert.Contains("1 filter", review.TextContent);
         Assert.DoesNotContain("New only", review.TextContent);
-        Assert.Contains("EN, NL", review.TextContent);
+        Assert.Contains("Series language EN, NL", review.TextContent);
     }
 
     [Fact]

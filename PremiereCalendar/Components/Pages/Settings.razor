@@ -19,7 +19,7 @@
 
 <PageTitle>Settings</PageTitle>
 
-<ToastStack Messages="_toasts" />
+<ToastStack Messages="_toasts" OnDismiss="DismissToast" />
 @foreach (var notice in _keyNotices.ToArray())
 {
     <div class="settings-help update-result failed" role="alert" data-testid="api-key-notice">

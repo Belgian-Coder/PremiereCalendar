@@ -1101,6 +1101,34 @@ public sealed class SettingsPageTests : BunitContext
     }
 
     [Fact]
+    public async Task SettingsPage_KeepsAnErrorUntilItIsDismissed()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        store.FailSave = true;
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+        await Task.Delay(TimeSpan.FromSeconds(3.5), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Contains("Settings not saved", component.Markup);
+        await component.Find(".toast-dismiss").ClickAsync(new());
+        Assert.DoesNotContain("Settings not saved", component.Markup);
+    }
+
+    [Fact]
+    public async Task SettingsPage_StaysQuietWhenARequestFailsAfterThePageWasClosed()
+    {
+        var (_, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+        component.Instance.Dispose();
+        firstCheck.SetException(new HttpRequestException("SIMKL is unavailable."));
+
+        // An exception here would end the whole browser session.
+        await manual;
+    }
+
+    [Fact]
     public async Task SettingsPage_SavesASimklTokenAfterThePageWasClosed()
     {
         var (store, _, firstCheck) = RegisterSimklAuthorization();
@@ -1112,6 +1140,63 @@ public sealed class SettingsPageTests : BunitContext
         await manual;
 
         Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken);
+    }
+
+    [Fact]
+    public async Task SettingsPage_DropsASimklTokenOfAPreviousClientId()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+        store.Settings.Sources.Simkl.ClientId = "new-client-id";
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"));
+        await manual;
+
+        Assert.Equal("", store.Settings.Sources.Simkl.AccessToken);
+        Assert.Contains("Connect SIMKL again", component.Markup);
+    }
+
+    [Theory]
+    [InlineData("typed-token")]
+    [InlineData("")]
+    public async Task SettingsPage_KeepsATokenChangeMadeWhileTheReturnedTokenIsSaved(string typed)
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        store.Settings.Sources.Simkl.AccessToken = "old-token";
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Reconnect SIMKL']").Click();
+        store.SaveRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "returned-token"));
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+        await store.SaveStarted.Task;
+        if (typed.Length > 0) component.Find("input[aria-label='SIMKL access token']").Change(typed);
+        else component.Find("button[aria-label='Clear SIMKL access token']").Click();
+        store.SaveRelease.SetResult();
+        await manual;
+        Assert.Equal("returned-token", store.Settings.Sources.Simkl.AccessToken);
+
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal(typed, store.Settings.Sources.Simkl.AccessToken);
+    }
+
+    [Fact]
+    public async Task SettingsPage_KeepsASimklTokenSavedFromAnotherPage()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        store.Settings.Sources.Simkl.AccessToken = "token-from-the-phone";
+        component.Find("input[aria-label='OMDb API key']").Change("typed-omdb-key");
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("typed-omdb-key", store.Settings.Sources.Omdb.ApiKey);
+        Assert.Equal("token-from-the-phone", store.Settings.Sources.Simkl.AccessToken);
+
+        await component.Find("button[aria-label='Clear SIMKL access token']").ClickAsync(new());
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("", store.Settings.Sources.Simkl.AccessToken);
     }
 
     private (FakeIntegrationSettingsStore Store, FakeSimklClient Client, TaskCompletionSource<SimklPinStatusResult> FirstCheck) RegisterSimklAuthorization()
@@ -1570,6 +1655,8 @@ public sealed class SettingsPageTests : BunitContext
     {
         public IntegrationSettings Settings { get; set; } = new();
         public bool FailSave { get; set; }
+        public TaskCompletionSource? SaveRelease { get; set; }
+        public TaskCompletionSource SaveStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // Like the database-backed store, hand out independent copies so unsaved page edits are not "persisted".
         public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
@@ -1577,15 +1664,21 @@ public sealed class SettingsPageTests : BunitContext
             return Task.FromResult(Clone(Settings));
         }
 
-        public Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
+        public async Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
         {
             if (FailSave)
             {
                 throw new IOException("Settings database is unavailable.");
             }
 
-            Settings = Clone(settings);
-            return Task.CompletedTask;
+            var saved = Clone(settings);
+            if (SaveRelease is { } release)
+            {
+                SaveStarted.TrySetResult();
+                await release.Task;
+            }
+
+            Settings = saved;
         }
 
         private static IntegrationSettings Clone(IntegrationSettings settings)
