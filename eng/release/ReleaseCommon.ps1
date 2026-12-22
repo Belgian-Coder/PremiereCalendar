@@ -231,7 +231,7 @@ function Invoke-ReleaseDockerClient([string[]] $DockerArguments, [string] $Input
     [IO.TextWriter] $StandardOutputWriter, [IO.TextWriter] $StandardErrorWriter) {
     $total = Get-ReleaseRemainingSeconds $CallLimit
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    Assert-HarnessWslRunning $script:ReleaseDistro -TimeoutSeconds ([Math]::Min(5, $total))
+    Assert-HarnessWslRunning $script:ReleaseDistro -TimeoutSeconds $total
     $remaining = [Math]::Min((Get-ReleaseRemainingSeconds $CallLimit), $total - $clock.Elapsed.TotalSeconds)
     if ($remaining -lt 6) { throw 'Insufficient release deadline remains for Docker execution and drain.' }
     # Direct argv needs no shell or text quoting. Two seconds for termination

@@ -17,7 +17,7 @@ function New-HarnessWslStartInfo([string[]] $Arguments, [switch] $UnicodeOutput)
 # One owned Windows client, not a WSL process-tree or distro owner. Read both
 # pipes before writing stdin; forward chunks only on this PowerShell thread.
 function Invoke-HarnessWslClient([Diagnostics.ProcessStartInfo] $StartInfo, [string] $InputText = '',
-    [double] $TimeoutSeconds = 5, [switch] $CaptureOutput,
+    [double] $TimeoutSeconds = 60, [switch] $CaptureOutput,
     [IO.TextWriter] $StandardOutputWriter, [IO.TextWriter] $StandardErrorWriter) {
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $StartInfo
@@ -115,9 +115,12 @@ function Assert-WslTransportCompletion($Result, [double] $TimeoutSeconds) {
     $global:LASTEXITCODE = [int] $Result.ExitCode
 }
 
-function Assert-HarnessWslRunning([string] $WslDistribution, [double] $TimeoutSeconds = 5) {
+function Assert-HarnessWslRunning([string] $WslDistribution, [double] $TimeoutSeconds = 60) {
     # Listing does not start a distribution. This observed precondition avoids
     # intentionally booting a stopped environment; it is not an atomic WSL lock.
+    # An idle host answers within 2 seconds, one at full load took more than 5: that
+    # stopped a release after its image was built. The limit is only for a WSL that hangs.
+    $TimeoutSeconds = [Math]::Min(60, $TimeoutSeconds)
     $result = Invoke-HarnessWslClient (New-HarnessWslStartInfo @('--list', '--running', '--quiet') -UnicodeOutput) -TimeoutSeconds $TimeoutSeconds -CaptureOutput
     if ($result.TimedOut -or -not $result.OutputDrained -or $result.InputFailed -or $result.ExitCode -ne 0) { throw 'Could not inspect running WSL distributions within its bound. Check wsl.exe --list --running --quiet before retrying.' }
     $names = @($result.Output -split '\r?\n' | ForEach-Object { ($_ -replace "`0", '').Trim() })
@@ -131,7 +134,7 @@ function Invoke-HarnessWsl([string] $Script, [switch] $ReturnExitCode,
     [ValidateRange(26, 86400)][int] $TimeoutSeconds = 1800,
     [ValidateRange(15, 300)][int] $CleanupGraceSeconds = 15) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    Assert-HarnessWslRunning $WslDistribution -TimeoutSeconds ([Math]::Min(5, $TimeoutSeconds))
+    Assert-HarnessWslRunning $WslDistribution -TimeoutSeconds $TimeoutSeconds
     # stdin avoids the Windows -> bash command-line quoting layer.
     # An inherited Docker context must never redirect local checks to the NAS.
     $localEngine = "unset DOCKER_CONTEXT; export DOCKER_HOST=unix:///var/run/docker.sock`n"

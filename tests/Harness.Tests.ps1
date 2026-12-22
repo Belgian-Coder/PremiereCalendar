@@ -39,6 +39,7 @@ $global:HarnessRunningDistros = @('Ubuntu-24.04', 'PC-MARC-Dev')
 $global:HarnessRunningListExit = 0
 $global:HarnessWslHook = $null
 $global:HarnessWslExitCode = 0
+$global:HarnessQuestionLimits = @()
 function global:wsl.exe {
     $CommandArguments = @($args)
     $global:HarnessWslCalls++
@@ -74,8 +75,9 @@ function New-HarnessWslStartInfo([string[]] $Arguments, [switch] $UnicodeOutput)
     foreach ($word in $Arguments) { $start.ArgumentList.Add($word) }
     $start
 }
-function Invoke-HarnessWslClient($StartInfo, [string] $InputText = '', [double] $TimeoutSeconds = 5, [switch] $CaptureOutput) {
+function Invoke-HarnessWslClient($StartInfo, [string] $InputText = '', [double] $TimeoutSeconds = 60, [switch] $CaptureOutput) {
     $words = @($StartInfo.ArgumentList)
+    if ($words -contains '--running' -or $words -contains 'wslpath') { $global:HarnessQuestionLimits += $TimeoutSeconds }
     $text = if ($words -contains '-s') { $InputText | wsl.exe @words } else { wsl.exe @words }
     [pscustomobject]@{ Output = ($text -join "`n"); ExitCode = $global:LASTEXITCODE; TimedOut = $false; OutputDrained = $true; InputFailed = $false; ClientPid = 0 }
 }
@@ -275,6 +277,12 @@ try {
     }
     Assert-Harness ($global:HarnessWslCalls -eq $callsBeforeStopped + 2 -and ($global:HarnessCapturedArgv[-1] -join '|') -eq '--list|--running|--quiet') 'Stopped-distro refusal invoked a distro transport.'
     $global:HarnessRunningDistros = @("pC-mARC-dEV`0")
+    # A host at full load needs more than 5 seconds for these questions; a caller with less time left keeps its own limit.
+    $global:HarnessQuestionLimits = @()
+    ConvertTo-WslPath $root -WslDistribution PC-MARC-Dev | Out-Null
+    Invoke-HarnessWsl 'true' -WslDistribution PC-MARC-Dev
+    Assert-HarnessWslRunning PC-MARC-Dev -TimeoutSeconds 10
+    Assert-Harness (($global:HarnessQuestionLimits -join ',') -eq '60,60,60,10') "WSL questions have other limits than expected: $($global:HarnessQuestionLimits -join ',')."
     $normalizedPath = ConvertTo-WslPath $root -WslDistribution PC-MARC-Dev
     Assert-Harness (-not [string]::IsNullOrWhiteSpace($normalizedPath)) 'Running-distro matching lost NUL/case normalization.'
     $global:HarnessRunningListExit = 1
