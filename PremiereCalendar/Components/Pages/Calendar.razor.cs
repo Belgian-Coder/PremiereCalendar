@@ -854,6 +854,7 @@ public partial class Calendar
         try
         {
             _filterCatalog = await FilterCatalogService.GetCatalogAsync(cancellationToken, forceRefresh);
+            _filterCatalogFailed = _filterCatalog.IsIncomplete;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

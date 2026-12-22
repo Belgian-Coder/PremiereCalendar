@@ -17,6 +17,9 @@ public sealed record FilterCatalog
     public IReadOnlyList<FilterOption> SeriesProviders { get; init; } = [];
     public IReadOnlyList<FilterOption> MovieCertifications { get; init; } = [];
     public IReadOnlyList<FilterOption> SeriesCertifications { get; init; } = [];
+
+    /// <summary>True when at least one list could not be loaded and shows previous or local values.</summary>
+    public bool IsIncomplete { get; init; }
 }
 
 public sealed record FilterOption(string Value, string Label);
