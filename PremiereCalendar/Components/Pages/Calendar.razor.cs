@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +25,8 @@ public partial class Calendar
     private int _loadProgressVersion;
     private int _groupedLoadProgressCacheVersion = -1;
     private bool _groupedLoadProgressCacheLoadingState;
-    private readonly HashSet<string> _arrAddInProgress = [];
+    // Replaced on every change, so the week board sees it.
+    private ImmutableDictionary<string, ArrAddState> _arrAddStates = ImmutableDictionary<string, ArrAddState>.Empty;
     private readonly List<ToastMessage> _toasts = [];
     private IReadOnlyList<CacheFreshnessEntry> _cacheFreshness = [];
     // True while the retained freshness entries still describe the previous scope.
@@ -2633,14 +2635,18 @@ public partial class Calendar
 
     private async Task AddToArrAsync(PremiereItem item)
     {
-        if (!_arrAddInProgress.Add(item.CanonicalId))
+        var key = ArrAddKey.For(item);
+        if (_arrAddStates.ContainsKey(key))
         {
             return;
         }
 
+        _arrAddStates = _arrAddStates.SetItem(key, ArrAddState.Adding);
+        var added = false;
         try
         {
             var result = await ArrIntegrationService.AddAsync(item);
+            added = result.Succeeded;
             if (result.Succeeded)
             {
                 var title = result.Target == ArrIntegrationTarget.Radarr ? "Radarr" : "Sonarr";
@@ -2658,7 +2664,9 @@ public partial class Calendar
         }
         finally
         {
-            _arrAddInProgress.Remove(item.CanonicalId);
+            _arrAddStates = added
+                ? _arrAddStates.SetItem(key, ArrAddState.Added)
+                : _arrAddStates.Remove(key);
         }
     }
 

@@ -1,3 +1,4 @@
+@using System.Collections.Immutable
 @using System.Globalization
 @inject IJSRuntime JSRuntime
 
@@ -91,7 +92,7 @@
                               ImageCacheVersion="@ImageCacheVersion"
                               IntegrationSettings="IntegrationSettings"
                               OnAddToArr="OnAddToArr"
-                              IsArrActionBusy="IsArrActionBusy" />
+                              ArrState="ArrAddStates.GetValueOrDefault(ArrAddKey.For(item))" />
             }
         </div>
 
@@ -113,7 +114,7 @@
                                       ImageCacheVersion="@ImageCacheVersion"
                                       IntegrationSettings="IntegrationSettings"
                                       OnAddToArr="OnAddToArr"
-                                      IsArrActionBusy="IsArrActionBusy" />
+                                      ArrState="ArrAddStates.GetValueOrDefault(ArrAddKey.For(item))" />
                     }
                 </div>
             </section>
@@ -175,7 +176,7 @@
     public EventCallback<PremiereItem> OnAddToArr { get; set; }
 
     [Parameter]
-    public bool IsArrActionBusy { get; set; }
+    public IReadOnlyDictionary<string, ArrAddState> ArrAddStates { get; set; } = ImmutableDictionary<string, ArrAddState>.Empty;
 
     [Parameter]
     public bool IsUpdating { get; set; }
@@ -207,6 +208,7 @@
     private int _lastItemsCount = -1;
     private int _partitionVisibleCount = -1;
     private string _lastRenderFingerprint = "";
+    private IReadOnlyDictionary<string, ArrAddState>? _lastArrAddStates;
     private bool _shouldRender = true;
     private IReadOnlyList<PremiereItem> _visibleItems = [];
     private IReadOnlyList<PremiereItem> _visibleVerifiedItems = [];
@@ -328,7 +330,9 @@
         }
 
         var renderFingerprint = BuildRenderFingerprint();
-        _shouldRender = !string.Equals(renderFingerprint, _lastRenderFingerprint, StringComparison.Ordinal);
+        _shouldRender = !string.Equals(renderFingerprint, _lastRenderFingerprint, StringComparison.Ordinal)
+            || !ReferenceEquals(ArrAddStates, _lastArrAddStates);
+        _lastArrAddStates = ArrAddStates;
         _lastRenderFingerprint = renderFingerprint;
     }
 
@@ -498,7 +502,7 @@
     {
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{_itemsSignature}|{WindowScope}|{ScoreSource}|{ImageCacheVersion}|{InitialVisibleCount}|{LoadBatchSize}|{MaxMountedItemCount}|{_windowStart}|{_visibleCount}|{_trimmedHeightPx}|{_windowMovePending}|{IntegrationSettings.Sonarr.Enabled}|{IntegrationSettings.Radarr.Enabled}|{IsArrActionBusy}|{Items.Count == 0 && IsUpdating}|{IsUpdating}|{IsEnriching}");
+            $"{_itemsSignature}|{WindowScope}|{ScoreSource}|{ImageCacheVersion}|{InitialVisibleCount}|{LoadBatchSize}|{MaxMountedItemCount}|{_windowStart}|{_visibleCount}|{_trimmedHeightPx}|{_windowMovePending}|{IntegrationSettings.Sonarr.Enabled}|{IntegrationSettings.Radarr.Enabled}|{Items.Count == 0 && IsUpdating}|{IsUpdating}|{IsEnriching}");
     }
 
     private string BuildItemsSignature()

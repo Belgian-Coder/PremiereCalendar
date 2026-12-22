@@ -90,6 +90,10 @@
         else
         {
             <div class="scores primary-score" aria-label="Scores" title="@ScoresSummary">
+                @if (ShowPrimaryMetacritic)
+                {
+                    <span class="selected-score">Meta @FormatMetacritic(Item.MetacriticScore)</span>
+                }
                 @if (Item.ImdbScore is > 0)
                 {
                     <span class="@(ScoreSource == ScoreSource.Imdb ? "selected-score" : null)">IMDb @FormatScore(Item.ImdbScore) / 10 (@FormatVoteCount(Item.ImdbVoteCount))</span>
@@ -120,7 +124,7 @@
                 <button type="button"
                         class="@ArrButtonClass"
                         title="@ArrButtonTitle"
-                        disabled="@IsArrActionBusy"
+                        aria-disabled="@(ArrState == ArrAddState.Idle ? null : "true")"
                         @onclick="AddToArrAsync">
                     @ArrButtonText
                 </button>
@@ -159,9 +163,25 @@
                         </div>
                     }
 
-                    @if (HasSecondaryScores)
+                    @if (HasVisibleScores || Item.MetacriticScore is > 0 || Item.TvmazeRating is > 0)
                     {
-                        <div class="scores secondary-scores" aria-label="Other scores">
+                        <div class="scores secondary-scores" aria-label="All scores">
+                            @if (Item.ImdbScore is > 0)
+                            {
+                                <span>IMDb @FormatScore(Item.ImdbScore) / 10 (@FormatVoteCount(Item.ImdbVoteCount))</span>
+                            }
+                            @if (Item.TmdbScore is > 0)
+                            {
+                                <span>TMDb @FormatScore(Item.TmdbScore) / 10 (@FormatVoteCount(Item.TmdbVoteCount ?? 0))</span>
+                            }
+                            @if (Item.RottenTomatoesAudienceScore is > 0)
+                            {
+                                <span>RT audience @FormatRottenTomatoes(Item.RottenTomatoesAudienceScore)</span>
+                            }
+                            @if (Item.RottenTomatoesScore is > 0)
+                            {
+                                <span>RT critics @FormatRottenTomatoes(Item.RottenTomatoesScore)</span>
+                            }
                             @if (Item.MetacriticScore is > 0)
                             {
                                 <span class="@(ScoreSource == ScoreSource.Metacritic ? "selected-score" : null)">Meta @FormatMetacritic(Item.MetacriticScore)</span>
@@ -169,6 +189,16 @@
                             @if (Item.TvmazeRating is > 0)
                             {
                                 <span>TVmaze @FormatScore(Item.TvmazeRating) / 10</span>
+                            }
+                        </div>
+                    }
+
+                    @if (Item.SourceNames.Length > 0)
+                    {
+                        <div class="provider-sources" aria-label="All sources">
+                            @foreach (var source in Item.SourceNames)
+                            {
+                                <span>@source</span>
                             }
                         </div>
                     }
@@ -315,7 +345,7 @@
     public EventCallback<PremiereItem> OnAddToArr { get; set; }
 
     [Parameter]
-    public bool IsArrActionBusy { get; set; }
+    public ArrAddState ArrState { get; set; }
 
     // True while the load is still enriching details such as ratings.
     [Parameter]
@@ -333,7 +363,7 @@
     private IntegrationSettings? _fingerprintedIntegrationSettings;
     private ScoreSource _fingerprintedScoreSource;
     private string? _fingerprintedImageCacheVersion;
-    private bool _fingerprintedArrActionBusy;
+    private ArrAddState _fingerprintedArrState;
     private bool _fingerprintedSonarrEnabled;
     private bool _fingerprintedRadarrEnabled;
     private bool _fingerprintedDetailsPending;
@@ -355,7 +385,7 @@
             && ReferenceEquals(IntegrationSettings, _fingerprintedIntegrationSettings)
             && ScoreSource == _fingerprintedScoreSource
             && string.Equals(ImageCacheVersion, _fingerprintedImageCacheVersion, StringComparison.Ordinal)
-            && IsArrActionBusy == _fingerprintedArrActionBusy
+            && ArrState == _fingerprintedArrState
             && IntegrationSettings.Sonarr.Enabled == _fingerprintedSonarrEnabled
             && IntegrationSettings.Radarr.Enabled == _fingerprintedRadarrEnabled
             && DetailsPending == _fingerprintedDetailsPending)
@@ -371,7 +401,7 @@
         _fingerprintedIntegrationSettings = IntegrationSettings;
         _fingerprintedScoreSource = ScoreSource;
         _fingerprintedImageCacheVersion = ImageCacheVersion;
-        _fingerprintedArrActionBusy = IsArrActionBusy;
+        _fingerprintedArrState = ArrState;
         _fingerprintedSonarrEnabled = IntegrationSettings.Sonarr.Enabled;
         _fingerprintedRadarrEnabled = IntegrationSettings.Radarr.Enabled;
         _fingerprintedDetailsPending = DetailsPending;
@@ -398,11 +428,20 @@
 
     private string DateSourceLabel => IsUnverified ? "Provider date" : "TMDb date";
 
-    private string ArrButtonText => Item.MediaType == PremiereMediaType.Movie ? "Add to Radarr" : "Add to Sonarr";
+    private string ArrName => Item.MediaType == PremiereMediaType.Movie ? "Radarr" : "Sonarr";
 
-    private string ArrButtonTitle => Item.MediaType == PremiereMediaType.Movie
-        ? "Add this movie to Radarr"
-        : "Add this series to Sonarr";
+    private string ArrButtonText => ArrState switch
+    {
+        ArrAddState.Adding => "Adding...",
+        ArrAddState.Added => $"In {ArrName}",
+        _ => $"Add to {ArrName}"
+    };
+
+    private string? ArrButtonTitle => ArrState != ArrAddState.Idle
+        ? null
+        : Item.MediaType == PremiereMediaType.Movie
+            ? "Add this movie to Radarr"
+            : "Add this series to Sonarr";
 
     private string ArrButtonClass => Item.MediaType == PremiereMediaType.Movie
         ? "arr-add-button radarr"
@@ -412,20 +451,20 @@
         Item.ImdbScore is > 0
         || Item.TmdbScore is > 0
         || Item.RottenTomatoesAudienceScore is > 0
-        || Item.RottenTomatoesScore is > 0;
+        || Item.RottenTomatoesScore is > 0
+        || ShowPrimaryMetacritic;
+
+    private bool ShowPrimaryMetacritic => ScoreSource == ScoreSource.Metacritic && Item.MetacriticScore is > 0;
 
     // Full text for the single-line scores row, so nothing is lost when a chip is clipped.
     private string ScoresSummary => string.Join(" · ", new[]
     {
+        ShowPrimaryMetacritic ? $"Meta {FormatMetacritic(Item.MetacriticScore)}" : null,
         Item.ImdbScore is > 0 ? $"IMDb {FormatScore(Item.ImdbScore)} / 10 ({FormatVoteCount(Item.ImdbVoteCount)})" : null,
         Item.TmdbScore is > 0 ? $"TMDb {FormatScore(Item.TmdbScore)} / 10 ({FormatVoteCount(Item.TmdbVoteCount ?? 0)})" : null,
         Item.RottenTomatoesAudienceScore is > 0 ? $"RT audience {FormatRottenTomatoes(Item.RottenTomatoesAudienceScore)}" : null,
         Item.RottenTomatoesScore is > 0 ? $"RT critics {FormatRottenTomatoes(Item.RottenTomatoesScore)}" : null
     }.Where(part => part is not null));
-
-    private bool HasSecondaryScores =>
-        Item.MetacriticScore is > 0
-        || Item.TvmazeRating is > 0;
 
     private string MediaClass()
     {
@@ -562,7 +601,8 @@
 
     private Task AddToArrAsync()
     {
-        return OnAddToArr.InvokeAsync(Item);
+        // The button stays focusable while it cannot be used, so the click is ignored here.
+        return ArrState == ArrAddState.Idle ? OnAddToArr.InvokeAsync(Item) : Task.CompletedTask;
     }
 
     private void LoadDetails()
@@ -599,7 +639,7 @@
         Append(builder, ImageCacheVersion);
         Append(builder, IntegrationSettings.Sonarr.Enabled);
         Append(builder, IntegrationSettings.Radarr.Enabled);
-        Append(builder, IsArrActionBusy);
+        Append(builder, ArrState);
         Append(builder, DetailsPending);
         PremiereCardFingerprint.AppendItem(builder, Item);
         return builder.ToString();

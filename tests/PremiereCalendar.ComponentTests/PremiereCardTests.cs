@@ -334,4 +334,51 @@ public sealed class PremiereCardTests : BunitContext
 
         Assert.Empty(component.FindAll(".arr-add-button"));
     }
+
+    [Fact]
+    public void MetaChip_IsShownInThePrimaryRowWhenMetacriticIsTheScoreSource()
+    {
+        var component = Render<PremiereCard>(parameters => parameters
+            .Add(x => x.Item, ScoredMovie() with { TmdbScore = null, ImdbScore = null, RottenTomatoesScore = null, RottenTomatoesAudienceScore = null, TvmazeRating = null })
+            .Add(x => x.ScoreSource, ScoreSource.Metacritic));
+
+        Assert.Empty(component.FindAll("[data-testid='scores-placeholder']"));
+        Assert.Equal("Meta 64/100", component.Find(".primary-score .selected-score").TextContent.Trim());
+        Assert.Contains("Meta 64/100", component.Find(".primary-score").GetAttribute("title"));
+    }
+
+    [Fact]
+    public void AllText_OpenedDetailsNameEveryScoreAndSource()
+    {
+        var sources = Enumerable.Range(1, 8).Select(index => $"Channel {index}").ToArray();
+        var component = Render<PremiereCard>(parameters => parameters
+            .Add(x => x.Item, ScoredMovie() with { SourceNames = [.. sources] }));
+        Assert.DoesNotContain("Channel 8", component.Find(".provider-sources").TextContent);
+
+        component.Find(".card-details summary").Click();
+
+        var details = component.Find(".card-details-content");
+        Assert.All(sources, source => Assert.Contains(source, details.TextContent));
+        Assert.Equal(
+            [$"IMDb 7.1 / 10 ({1200.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)})", "TMDb 6.9 / 10 (300)", "RT audience 81%", "RT critics 74%", "Meta 64/100", "TVmaze 8.0 / 10"],
+            details.QuerySelectorAll(".scores span").Select(span => span.TextContent.Trim()));
+    }
+
+    private static PremiereItem ScoredMovie() => new()
+    {
+        CanonicalId = "movie:scored",
+        Type = PremiereItemType.MovieFirstRelease,
+        MediaType = PremiereMediaType.Movie,
+        TmdbId = 1,
+        Title = "Scored",
+        PremiereDate = new DateOnly(2026, 5, 6),
+        ImdbScore = 7.1,
+        ImdbVoteCount = 1200,
+        TmdbScore = 6.9,
+        TmdbVoteCount = 300,
+        RottenTomatoesAudienceScore = 81,
+        RottenTomatoesScore = 74,
+        MetacriticScore = 64,
+        TvmazeRating = 8
+    };
 }

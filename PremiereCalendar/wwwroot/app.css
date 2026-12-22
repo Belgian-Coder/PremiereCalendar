@@ -646,6 +646,11 @@ html[data-density="comfortable"] .premiere-card {
     padding: 0.25rem 0.45rem;
 }
 
+.score-filter .filter-hint {
+    grid-column: 1 / -1;
+    flex-basis: 100%;
+}
+
 .score-filter select,
 .search-input {
     padding: 0.25rem 0.5rem;
@@ -2580,8 +2585,8 @@ html[data-theme="dark"] .links span {
     transform: translateY(-1px);
 }
 
-.arr-add-button:disabled {
-    cursor: wait;
+.arr-add-button[aria-disabled="true"] {
+    cursor: default;
     opacity: 0.65;
     transform: none;
 }

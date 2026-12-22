@@ -146,6 +146,20 @@ public enum ArrIntegrationTarget
     Radarr
 }
 
+/// <summary>What the add button of one card shows while the page is open.</summary>
+public enum ArrAddState
+{
+    Idle,
+    Adding,
+    Added
+}
+
+/// <summary>Sonarr and Radarr know whole titles, so every episode card of a series shares one state.</summary>
+public static class ArrAddKey
+{
+    public static string For(PremiereItem item) => item.TmdbId > 0 ? $"{item.MediaType}:{item.TmdbId}" : item.CanonicalId;
+}
+
 public sealed record ArrAddResult(
     bool Succeeded,
     bool AlreadyExists,
