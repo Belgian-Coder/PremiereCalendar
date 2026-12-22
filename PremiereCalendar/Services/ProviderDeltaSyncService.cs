@@ -379,8 +379,8 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             JsonSerializer.Serialize(new { start, end, coverageGap = gap, known = session.KnownIds.Length, invalidated })), cancellationToken);
         if (gap)
             _logger.LogWarning("TMDb {MediaType} change coverage from {Start} to {End} is incomplete; bounded metadata refresh remains required.", mediaType, start, end);
-        _logger.LogInformation("TMDb {MediaType} delta checked {ChangedIds} IDs, inspected {KnownIds} cached histories and invalidated {InvalidatedItems} records in {DurationMilliseconds} ms.",
-            mediaType, session.ChangedCount, session.KnownIds.Length, invalidated, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        _logger.LogInformation("TMDb {MediaType} delta checked {ChangedIds} IDs, inspected {KnownIds} cached histories and invalidated {InvalidatedItems} records, of which {WaitingItems} were still waiting to be read again, in {DurationMilliseconds} ms.",
+            mediaType, session.ChangedCount, session.KnownIds.Length, invalidated, dirty.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         _telemetry?.RecordDiagnostic("itemcache.delta.completed", details: new()
         {
             Provider = "tmdb", Outcome = "success", Reason = gap ? "coverage_gap" : "targeted_changes",
