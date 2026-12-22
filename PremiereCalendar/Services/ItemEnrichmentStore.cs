@@ -343,6 +343,21 @@ public sealed class ItemEnrichmentStore : IItemEnrichmentStore
         return WithConnectionAsync(async (connection, operationToken) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(operationToken);
+            // Same order as LockWriteRowsAsync. TVmaze numbers have another order than TMDb numbers, so without this a
+            // calendar load and this update can each hold a row that the other one waits for.
+            await using (var rows = CreateCommand(connection))
+            {
+                rows.Transaction = transaction;
+                Add(rows, "@mediaType", DbType.String, mediaType.ToString());
+                rows.CommandText = $"""
+                    SELECT 1 FROM ItemEnrichments
+                    WHERE MediaType = @mediaType AND {idColumn} IN ({string.Join(", ", validChanges.Select(change => change.Key.ToString(CultureInfo.InvariantCulture)))})
+                    ORDER BY MediaType, TmdbId, PartitionKey FOR UPDATE
+                    """;
+                await using var reader = await rows.ExecuteReaderAsync(operationToken);
+                while (await reader.ReadAsync(operationToken)) { }
+            }
+
             var updated = 0;
             foreach (var batch in validChanges.Chunk(ReadBatchSize))
             {
