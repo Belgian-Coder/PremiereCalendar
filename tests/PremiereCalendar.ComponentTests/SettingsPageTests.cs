@@ -1058,12 +1058,65 @@ public sealed class SettingsPageTests : BunitContext
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SettingsPage_LateSimklRejectionDoesNotHideASavedToken(bool whileSaving)
+    [Fact]
+    public async Task SettingsPage_ChecksASimklCodeOnlyOnceAtATimeSoTheTokenIsNeverLost()
     {
-        var saveGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (store, simklClient, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        var manual = component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
+
+        // The automatic check is due every second. SIMKL gives the token to one check and rejects the code for a second one.
+        simklClient.PinStatusResult = new SimklPinStatusResult(SimklPinStatus.Failed, Message: "The code is no longer valid.");
+        await Task.Delay(TimeSpan.FromSeconds(1.5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal(1, simklClient.CheckPinCodeCallCount);
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"));
+        await manual;
+
+        Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken);
+        Assert.Contains("Connected", component.Find("[data-testid='simkl-auth-status']").TextContent);
+        Assert.DoesNotContain("The code is no longer valid.", component.Markup);
+        Assert.Equal(1, simklClient.CheckPinCodeCallCount);
+    }
+
+    [Fact]
+    public async Task SettingsPage_KeepsASimklTokenThatCouldNotBeSavedAsAnUnsavedChange()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        store.FailSave = true;
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"));
+        await component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
+
+        Assert.Contains("not saved yet", component.Find("[data-testid='simkl-auth-status']").TextContent);
+        Assert.Contains("Unsaved changes", component.Markup);
+        Assert.DoesNotContain("simkl-access-token", component.Markup);
+
+        store.FailSave = false;
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken);
+        Assert.Contains("Connected", component.Find("[data-testid='simkl-auth-status']").TextContent);
+    }
+
+    [Fact]
+    public async Task SettingsPage_SavesASimklTokenAfterThePageWasClosed()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        var manual = component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
+        component.Instance.Dispose();
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"));
+        await manual;
+
+        Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken);
+    }
+
+    private (FakeIntegrationSettingsStore Store, FakeSimklClient Client, TaskCompletionSource<SimklPinStatusResult> FirstCheck) RegisterSimklAuthorization()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
         var store = new FakeIntegrationSettingsStore
         {
             Settings = new IntegrationSettings
@@ -1074,36 +1127,16 @@ public sealed class SettingsPageTests : BunitContext
                 }
             }
         };
-        var manualCheck = new TaskCompletionSource<SimklPinStatusResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var simklClient = new FakeSimklClient
+        var firstCheck = new TaskCompletionSource<SimklPinStatusResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new FakeSimklClient
         {
             PinCodeResult = new SimklPinCodeResult(true, "ABCD-EFGH", "https://simkl.com/pin/", ExpiresInSeconds: 60, IntervalSeconds: 1),
-            PinStatusResult = new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"),
-            FirstCheck = manualCheck.Task
+            FirstCheck = firstCheck.Task
         };
         Services.AddSingleton<IIntegrationSettingsStore>(store);
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
-        Services.AddSingleton<ISimklClient>(simklClient);
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
-        component.Find("button[aria-label='Connect SIMKL']").Click();
-        // Connecting saves the typed settings first; only the save of the token has to wait.
-        if (whileSaving) store.SaveGate = saveGate.Task;
-        var savesBefore = store.SavesStarted;
-        var click = component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
-        // The automatic check finishes first and saves the token; SIMKL then rejects the used code for the manual check.
-        component.WaitForAssertion(() =>
-        {
-            Assert.Equal(savesBefore + 1, store.SavesStarted);
-            if (!whileSaving) Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken);
-        }, TimeSpan.FromSeconds(5));
-
-        manualCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Failed, Message: "The code is no longer valid."));
-        await click;
-        saveGate.SetResult();
-
-        component.WaitForAssertion(() => Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken), TimeSpan.FromSeconds(5));
-        Assert.Contains("Connected", component.Find("[data-testid='simkl-auth-status']").TextContent);
-        Assert.DoesNotContain("The code is no longer valid.", component.Markup);
+        Services.AddSingleton<ISimklClient>(client);
+        return (store, client, firstCheck);
     }
 
     [Fact]
@@ -1537,8 +1570,6 @@ public sealed class SettingsPageTests : BunitContext
     {
         public IntegrationSettings Settings { get; set; } = new();
         public bool FailSave { get; set; }
-        public Task? SaveGate { get; set; }
-        public int SavesStarted { get; private set; }
 
         // Like the database-backed store, hand out independent copies so unsaved page edits are not "persisted".
         public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
@@ -1546,16 +1577,15 @@ public sealed class SettingsPageTests : BunitContext
             return Task.FromResult(Clone(Settings));
         }
 
-        public async Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
+        public Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
         {
-            SavesStarted++;
             if (FailSave)
             {
                 throw new IOException("Settings database is unavailable.");
             }
 
-            if (SaveGate is not null) await SaveGate.WaitAsync(cancellationToken);
             Settings = Clone(settings);
+            return Task.CompletedTask;
         }
 
         private static IntegrationSettings Clone(IntegrationSettings settings)

@@ -76,7 +76,7 @@ public sealed class ImdbDatasetImporterTests : IDisposable
     public async Task ImportRatingsAsync_KeepsTheSavedRatingsWhenMostOfTheDatasetIsMissing(string dataset)
     {
         var store = new ImdbRatingsStore(_database.Options);
-        await store.ReplaceAllAsync(Enumerable.Range(7, 4).Select(id => new ImdbRatingRecord($"tt{id:0000000}", 7.5, 10, DateTimeOffset.UtcNow)).ToArray(),
+        await store.ReplaceAllAsync(Enumerable.Range(7, 3).Select(id => new ImdbRatingRecord($"tt{id:0000000}", 7.5, 10, DateTimeOffset.UtcNow)).ToArray(),
             DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
         var importer = new ImdbDatasetImporter(
             new HttpClient(new GzipHandler(dataset)) { BaseAddress = new Uri("https://datasets.imdbws.com/") },

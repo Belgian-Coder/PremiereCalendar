@@ -294,7 +294,7 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
         }
 
         // The import replaces every saved rating, so an empty, cut-off or changed dataset must fail instead of removing them.
-        if (count == 0 || count < savedCount / 2)
+        if (count == 0 || count < savedCount - count)
             throw new InvalidDataException($"IMDb ratings dataset contained only {count} usable ratings; {savedCount} are saved.");
     }
 }

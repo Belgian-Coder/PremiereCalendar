@@ -58,6 +58,9 @@ public partial class Settings
     // Stored secrets are never rendered. Values typed into the write-only secret inputs live here
     // until Save replaces the stored value; a blank input keeps whatever is already stored.
     private readonly Dictionary<SecretField, string> _secretDrafts = [];
+    private readonly SemaphoreSlim _simklCheckGate = new(1, 1);
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private bool _hasUnsavedSimklToken;
 
     private enum SecretField
     {
@@ -194,26 +197,38 @@ public partial class Settings
     /// <summary>Saves the settings with pending secrets; drafts only leave the pending state once the save succeeded.</summary>
     private async Task<List<string>> PersistSettingsAsync(CancellationToken cancellationToken = default)
     {
-        var snapshot = SnapshotSecrets();
-        var notices = ApplyPendingSecrets();
+        // A SIMKL token can arrive while the page is saving; taking turns keeps either save from undoing the other.
+        await _saveGate.WaitAsync(cancellationToken);
         try
         {
-            NormalizeSettings();
-            await SettingsStore.SaveAsync(_settings, cancellationToken);
-        }
-        catch
-        {
-            RestoreSecrets(snapshot);
-            throw;
-        }
+            var snapshot = SnapshotSecrets();
+            var notices = ApplyPendingSecrets();
+            try
+            {
+                NormalizeSettings();
+                await SettingsStore.SaveAsync(_settings, cancellationToken);
+            }
+            catch
+            {
+                RestoreSecrets(snapshot);
+                throw;
+            }
 
-        _secretDrafts.Clear();
-        RememberPersistedArrUrls();
-        return notices;
+            if (_secretDrafts.ContainsKey(SecretField.SimklAccessToken)) _simklAuthorizationStatus = null;
+            _secretDrafts.Clear();
+            _hasUnsavedSimklToken = false;
+            RememberPersistedArrUrls();
+            return notices;
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
     }
 
     private void OnSecretChanged(SecretField field, string? value)
     {
+        if (field == SecretField.SimklAccessToken) _hasUnsavedSimklToken = false;
         if (string.IsNullOrWhiteSpace(value))
         {
             _secretDrafts.Remove(field);
@@ -247,7 +262,8 @@ public partial class Settings
         builder.AddAttribute(4, "aria-label", label);
         builder.AddAttribute(5, "autocomplete", "new-password");
         builder.AddAttribute(6, "placeholder", hasStored ? "Saved - type to replace" : "Not set");
-        builder.AddAttribute(7, "value", _secretDrafts.GetValueOrDefault(field, ""));
+        builder.AddAttribute(7, "value",
+            field == SecretField.SimklAccessToken && _hasUnsavedSimklToken ? "" : _secretDrafts.GetValueOrDefault(field, ""));
         builder.AddAttribute(8, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(
             this,
             args => OnSecretChanged(field, args.Value?.ToString())));
@@ -1000,6 +1016,44 @@ public partial class Settings
         }
     }
 
+    /// <summary>Saves only the token SIMKL just returned; other typed secrets, pending Clears and edits stay unsaved.</summary>
+    private async Task SaveSimklTokenAsync(string token)
+    {
+        await _saveGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            // SIMKL does not return this token again, so leaving the page or stopping the check must not cancel this save.
+            var persisted = await SettingsStore.GetAsync(CancellationToken.None);
+            await SettingsStore.SaveAsync(
+                persisted with
+                {
+                    Sources = persisted.Sources with
+                    {
+                        Simkl = persisted.Sources.Simkl with { AccessToken = token }
+                    }
+                },
+                CancellationToken.None);
+            _secretDrafts.Remove(SecretField.SimklAccessToken);
+            _settings.Sources.Simkl.AccessToken = token;
+        }
+        catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
+        {
+            // The token waits as an unsaved change, and is not sent to the browser.
+            OnSecretChanged(SecretField.SimklAccessToken, token);
+            _hasUnsavedSimklToken = true;
+            _simklAuthorizationStatus = "Authorized, but not saved yet. Choose Save settings to try again.";
+            ShowToast(ToastKind.Error, "SIMKL token not saved", ex.Message);
+            return;
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
+
+        if (_disposeCancellation.IsCancellationRequested) return;
+        ShowToast(ToastKind.Success, "SIMKL connected", "Access token was saved locally.");
+    }
+
     private void StartSimklAuthorizationPolling(SimklPinCodeResult pinCode)
     {
         StopSimklAuthorizationPolling();
@@ -1065,55 +1119,39 @@ public partial class Settings
 
     private async Task<bool> CheckSimklAuthorizationCoreAsync(string userCode, bool showToast, CancellationToken cancellationToken)
     {
-        var result = await SimklClient.CheckPinCodeAsync(userCode, cancellationToken);
-        if (_simklPinCode?.UserCode != userCode)
+        // SIMKL hands out the token once. The automatic and the manual check therefore never run at the same time.
+        await _simklCheckGate.WaitAsync(cancellationToken);
+        try
         {
-            // The automatic and the manual check can overlap: the other one already finished this code, or a newer code replaced it.
+            return _simklPinCode?.UserCode != userCode || await CheckCurrentSimklCodeAsync(userCode, showToast, cancellationToken);
+        }
+        finally
+        {
+            _simklCheckGate.Release();
+        }
+    }
+
+    private async Task<bool> CheckCurrentSimklCodeAsync(string userCode, bool showToast, CancellationToken cancellationToken)
+    {
+        var result = await SimklClient.CheckPinCodeAsync(userCode, cancellationToken);
+        var token = result.Status == SimklPinStatus.Authorized ? result.AccessToken?.Trim() : null;
+        if (string.IsNullOrEmpty(token) && _simklPinCode?.UserCode != userCode)
+        {
+            // A newer code replaced this one while SIMKL answered. A returned token stays useful, any other answer is outdated.
             return true;
         }
 
         switch (result.Status)
         {
-            case SimklPinStatus.Authorized when !string.IsNullOrWhiteSpace(result.AccessToken):
-                // Persist only the token SIMKL just returned; other typed secrets, pending Clears and edits stay unsaved.
-                var token = result.AccessToken.Trim();
-                _secretDrafts.Remove(SecretField.SimklAccessToken);
-                _settings.Sources.Simkl.AccessToken = token;
-                // The code is used up: finish it before the first await, so the other check cannot reject it and cancel this save.
-                var usedPinCode = _simklPinCode;
-                _simklPinCode = null;
-                try
+            case SimklPinStatus.Authorized when !string.IsNullOrEmpty(token):
+                if (_simklPinCode?.UserCode == userCode)
                 {
-                    var persisted = await SettingsStore.GetAsync(cancellationToken);
-                    await SettingsStore.SaveAsync(
-                        persisted with
-                        {
-                            Sources = persisted.Sources with
-                            {
-                                Simkl = persisted.Sources.Simkl with { AccessToken = token }
-                            }
-                        },
-                        cancellationToken);
-                }
-                catch
-                {
-                    if (_simklPinCode is null && usedPinCode is not null && !_disposeCancellation.IsCancellationRequested)
-                    {
-                        // The automatic check may have stopped while the code was finished, so start it again for the restored code.
-                        _simklPinCode = usedPinCode;
-                        StartSimklAuthorizationPolling(usedPinCode);
-                    }
-
-                    throw;
-                }
-
-                if (_simklPinCode is null)
-                {
+                    _simklPinCode = null;
                     _simklAuthorizationStatus = null;
                     StopSimklAuthorizationPolling();
                 }
 
-                ShowToast(ToastKind.Success, "SIMKL connected", "Access token was saved locally.");
+                await SaveSimklTokenAsync(token);
                 await InvokeAsync(StateHasChanged);
                 return true;
             case SimklPinStatus.Pending:

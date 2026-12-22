@@ -303,6 +303,7 @@ public sealed class WikimediaClient : IWikimediaClient
         if (propertyClaims.ValueKind != JsonValueKind.Array) return new(null, false);
         var malformed = false;
         var preferredWithoutValue = false;
+        var preferredMalformed = false;
         string? normal = null;
         foreach (var claim in propertyClaims.EnumerateArray())
         {
@@ -326,11 +327,12 @@ public sealed class WikimediaClient : IWikimediaClient
                 || snak.ValueKind != JsonValueKind.Object || !snak.TryGetProperty("snaktype", out var snakType)
                 || snakType.ValueKind != JsonValueKind.String || snakType.GetString() is not ("novalue" or "somevalue"))
             {
-                if (rank == "preferred") return new(null, false);
+                if (rank == "preferred") preferredMalformed = true;
                 malformed = true;
             }
             else if (rank == "preferred") preferredWithoutValue = true;
         }
+        if (preferredMalformed) return new(null, false);
         if (preferredWithoutValue) return new(null, true);
         return new(normal, normal is not null || !malformed);
     }

@@ -1945,13 +1945,6 @@ html[data-density="comfortable"] .premiere-card {
     }
 }
 
-@media (forced-colors: active) {
-    /* Contrast themes paint transparent borders, and this one is only spacing. */
-    .card-description {
-        border-color: Canvas;
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
     .calendar-day,
     .premiere-card,
@@ -2355,6 +2348,13 @@ html[data-density="comfortable"] .premiere-card {
     line-height: 1.42;
     overflow-wrap: anywhere;
     white-space: normal;
+}
+
+@media (forced-colors: active) {
+    /* Contrast themes paint transparent borders, and this one is only spacing. */
+    .card-description {
+        border-color: Canvas;
+    }
 }
 
 .verification-note {
