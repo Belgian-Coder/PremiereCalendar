@@ -1474,6 +1474,10 @@ public sealed partial class SettingsPageTests : BunitContext
         private long _revision;
         public IntegrationSettings Settings { get; set; } = new();
         public bool FailSave { get; set; }
+        public bool FailRead { get; set; }
+
+        /// <summary>The next save fails at the commit and nothing is stored. The store cannot tell, so it counts a new revision.</summary>
+        public bool RollBackNextSave { get; set; }
 
         /// <summary>The next save is stored, but the page gets an error, as when the connection breaks at the commit.</summary>
         public bool LoseNextAnswer { get; set; }
@@ -1490,6 +1494,7 @@ public sealed partial class SettingsPageTests : BunitContext
         // Like the database-backed store, hand out independent copies so unsaved page edits are not "persisted".
         public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
         {
+            if (FailRead) throw new IOException("Settings database is unavailable.");
             var settings = Clone(Settings);
             settings.Revision = _revision;
             return Task.FromResult(settings);
@@ -1519,14 +1524,22 @@ public sealed partial class SettingsPageTests : BunitContext
                 throw new IOException("Settings database is unavailable.");
             }
 
+            var revision = ++_revision;
+            if (RollBackNextSave)
+            {
+                RollBackNextSave = false;
+                throw new IOException("The commit failed.");
+            }
+
             Settings = Clone(settings);
             Saves.Add((settings.Sonarr.TagOnAdd, settings.Sources.Simkl.AccessToken));
-            settings.Revision = ++_revision;
             if (LoseNextAnswer)
             {
                 LoseNextAnswer = false;
                 throw new IOException("The connection was lost.");
             }
+
+            settings.Revision = revision;
         }
 
         public async Task ChangeElsewhereAsync(Action<IntegrationSettings> change)

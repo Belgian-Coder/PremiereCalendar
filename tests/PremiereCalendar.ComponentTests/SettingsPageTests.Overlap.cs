@@ -16,11 +16,13 @@ namespace PremiereCalendar.ComponentTests;
 /// | Unsaved changes                       | Save, after a save elsewhere          | Refused. Nothing changes, the page asks what to keep |
 /// | Unsaved changes                       | Save, the other save was identical    | Saved                                               |
 /// | Unsaved changes                       | Save, an earlier answer was lost      | Saved, no question about its own save               |
+/// | Unsaved changes                       | Save, an earlier commit rolled back   | Saved                                               |
 /// | Unsaved changes                       | Save, two saves elsewhere at once     | Refused, the page asks what to keep                 |
 /// | Asks what to keep                     | Reload saved                          | Shows the stored values, own changes are gone       |
 /// | Asks what to keep                     | Overwrite with mine                   | Everything on this page is stored                   |
 /// | Asks what to keep                     | Overwrite after one more save elsewhere | Refused, asks again and names the new part        |
 /// | Asks what to keep                     | Overwrite fails, then Save            | Save is still refused                               |
+/// | Asks what to keep                     | Overwrite rolls back, then Overwrite  | Asks once more, then stores                         |
 /// | Asks what to keep                     | Import                                | The backup is stored and shown                      |
 /// | Unsaved changes                       | Connect SIMKL, after a save elsewhere | Refused, no code is requested                       |
 /// | Save runs                             | Something is typed or cleared         | Stays an unsaved change                             |
@@ -31,6 +33,7 @@ namespace PremiereCalendar.ComponentTests;
 /// | Import runs                           | Something is typed                    | Dropped, never sent to the imported server          |
 /// | Import runs                           | Save                                  | Does nothing, the form it was chosen on is gone     |
 /// | Import runs                           | Only the calendar filters fail        | The settings are shown, a notice names the rest     |
+/// | Import runs                           | The page is closed                    | The import finishes                                 |
 /// | Code is requested                     | A field is changed                    | Stays an unsaved change. Secret fields are locked   |
 /// | Code is requested                     | Connect SIMKL again (double click)    | One code                                            |
 /// | Waits for SIMKL                       | Client ID changes elsewhere           | The token is not stored                             |
@@ -38,12 +41,13 @@ namespace PremiereCalendar.ComponentTests;
 /// | Waits for SIMKL                       | Reload saved                          | The token is stored and shown                       |
 /// | Waits for SIMKL                       | Connect SIMKL again, that fails       | The shown code still works                          |
 /// | Waits for SIMKL                       | Import                                | The code ends, the token of the backup stays        |
-/// | Waits for SIMKL                       | Another client ID is saved here       | The code ends                                       |
+/// | Waits for SIMKL                       | Another client ID is saved or loaded  | The code ends                                       |
 /// | SIMKL checks the code                 | A token is typed or cleared           | That change stays, a token typed earlier does not   |
 /// | SIMKL checks the code                 | A token is typed and saved            | The token of SIMKL replaces it                      |
 /// | Asks what to keep, token is stored    | Overwrite with mine                   | Runs after it, the click is not lost                |
 /// | SIMKL checks the code                 | A second check                        | Waits, so the token is never lost                   |
 /// | SIMKL returned the token              | The store fails                       | The token is kept and stored later                  |
+/// | SIMKL returned the token              | Connect SIMKL again                   | The token is stored, no new code is shown           |
 /// | SIMKL returned the token              | Another page saves at that moment     | Both are stored                                     |
 /// | SIMKL checks the code                 | The page is closed                    | The token is stored                                 |
 /// | Options load                          | The URL or key changes                | The options are not used                            |
@@ -233,6 +237,36 @@ public sealed partial class SettingsPageTests
     }
 
     [Fact]
+    public async Task Overlap_ASaveThatWasRolledBackIsStoredTheNextTime()
+    {
+        var (store, _, _) = RegisterOverlap();
+        var page = Render<SettingsPage>();
+        page.Find(SonarrTag).Change("mine");
+        store.RollBackNextSave = true;
+        await Click(page, SaveSettings);
+        Assert.Contains("Settings not saved", page.Markup);
+        Assert.True(HasUnsavedChanges(page));
+        await Click(page, SaveSettings);
+
+        Assert.Empty(page.FindAll(Conflict));
+        Assert.Equal("mine", store.Settings.Sonarr.TagOnAdd);
+    }
+
+    [Fact]
+    public async Task Overlap_AnOverwriteThatWasRolledBackAsksOnceMore()
+    {
+        var (page, store) = await PageThatAsksWhatToKeep();
+        store.RollBackNextSave = true;
+        await ClickText(page, "Overwrite with mine");
+        await ClickText(page, "Overwrite with mine");
+        Assert.Contains("Radarr changed since this page loaded it", Text(page, Conflict));
+        await ClickText(page, "Overwrite with mine");
+
+        Assert.Empty(page.FindAll(Conflict));
+        Assert.Equal(("mine", "import"), (store.Settings.Sonarr.TagOnAdd, store.Settings.Radarr.TagOnAdd));
+    }
+
+    [Fact]
     public async Task Overlap_TwoSavesElsewhereDuringOneSaveStillLeadToTheQuestion()
     {
         var (store, _, _) = RegisterOverlap();
@@ -279,9 +313,10 @@ public sealed partial class SettingsPageTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Overlap_AnImportEndsTheCodeOfBeforeIt(bool tokenArrivesDuringTheImport)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Overlap_AnImportEndsTheCodeOfBeforeIt(bool tokenArrivesDuringTheImport, bool showingItFails)
     {
         var (store, simkl, _) = RegisterOverlap();
         var page = Render<SettingsPage>();
@@ -292,12 +327,45 @@ public sealed partial class SettingsPageTests
         store.SaveGate = new TaskCompletionSource();
         var import = ClickText(page, "Import");
         if (tokenArrivesDuringTheImport) simkl.FirstCheck!.SetResult(Authorized);
+        store.FailRead = showingItFails;
         store.SaveGate.SetResult();
         await import;
+        store.FailRead = false;
         simkl.FirstCheck!.TrySetResult(Authorized);
         await check;
 
         Assert.Equal("backup-token", store.Settings.Sources.Simkl.AccessToken);
+        Assert.DoesNotContain("ABC123", page.Markup);
+        Assert.Contains("The import ended the SIMKL code.", page.Markup);
+    }
+
+    [Fact]
+    public async Task Overlap_ClosingThePageDoesNotStopAnImport()
+    {
+        var (store, _, _) = RegisterOverlap();
+        var page = Render<SettingsPage>();
+        page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings => settings.Sonarr.TagOnAdd = "backup"));
+        store.SaveGate = new TaskCompletionSource();
+        var import = ClickText(page, "Import");
+        page.Instance.Dispose();
+        store.SaveGate.SetResult();
+        await import;
+
+        Assert.Equal("backup", store.Settings.Sonarr.TagOnAdd);
+    }
+
+    [Fact]
+    public async Task Overlap_LoadingAnotherClientIdEndsTheCodeOfTheOldOne()
+    {
+        var (store, _, _) = RegisterOverlap();
+        var page = Render<SettingsPage>();
+        await ClickText(page, "Connect SIMKL");
+        await store.ChangeElsewhereAsync(settings => settings.Sources.Simkl.ClientId = "client-b");
+        page.Find(SonarrTag).Change("mine");
+        await Click(page, SaveSettings);
+        Assert.Contains("ABC123", page.Markup);
+        await ClickText(page, "Reload saved");
+
         Assert.DoesNotContain("ABC123", page.Markup);
     }
 
@@ -357,12 +425,15 @@ public sealed partial class SettingsPageTests
         Assert.Equal("client-b", store.Settings.Sources.Simkl.ClientId);
     }
 
-    [Fact]
-    public async Task Overlap_InputMadeDuringASaveStaysAnUnsavedChange()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Overlap_InputMadeDuringASaveStaysAnUnsavedChange(bool savedElsewhereToo)
     {
         var (store, _, _) = RegisterOverlap();
         var page = Render<SettingsPage>();
         page.Find(SonarrTag).Change("first");
+        if (savedElsewhereToo) store.ChangesJustBeforeASave.Enqueue(settings => settings.Sonarr.TagOnAdd = "first");
         store.SaveGate = new TaskCompletionSource();
         var save = Click(page, SaveSettings);
         page.Find(SonarrTag).Change("second");
@@ -698,6 +769,23 @@ public sealed partial class SettingsPageTests
 
         Assert.Equal("new-token", store.Settings.Sources.Simkl.AccessToken);
         Assert.Equal(1, simkl.CheckPinCodeCallCount);
+    }
+
+    [Fact]
+    public async Task Overlap_ConnectingAgainStoresTheTokenThatSimklGaveAlready()
+    {
+        var (store, simkl, _) = RegisterOverlap();
+        var page = Render<SettingsPage>();
+        await ClickText(page, "Connect SIMKL");
+        simkl.FirstCheck!.SetResult(Authorized);
+        store.FailSave = true;
+        await Click(page, CheckCode);
+        store.FailSave = false;
+        simkl.PinCodeResult = simkl.PinCodeResult with { UserCode = "NEW456" };
+        await ClickText(page, "Connect SIMKL");
+
+        Assert.Equal("new-token", store.Settings.Sources.Simkl.AccessToken);
+        Assert.DoesNotContain("NEW456", page.Markup);
     }
 
     [Fact]

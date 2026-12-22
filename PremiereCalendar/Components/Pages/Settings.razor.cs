@@ -134,8 +134,8 @@ public partial class Settings
                     return false;
                 }
 
-                // Nothing to choose, so save on top of the other save.
-                save = form.BeginSave(current.Revision);
+                // Nothing to choose, so save the same values on top of the other save. What was typed since stays unsaved.
+                save.Values.Revision = current.Revision;
             }
         }
 
@@ -576,7 +576,10 @@ public partial class Settings
 
     private Task ImportBackupAsync() => ReplaceFormAsync(async () =>
     {
-        var importNotices = await SettingsBackupService.ImportAsync(_backupJson, _disposeCancellation.Token);
+        // Closing the page does not stop an import halfway.
+        var importNotices = await SettingsBackupService.ImportAsync(_backupJson, CancellationToken.None);
+        // The backup was chosen later than the code, so a token that still arrives must not replace what it brought.
+        if (_simklConnection is not null) EndSimklConnection(_simklConnection, "The import ended the SIMKL code. Connect SIMKL again if you still need it.");
         var form = new SettingsForm(await SettingsStore.GetAsync(_disposeCancellation.Token));
         await RefreshLocalStatusAsync();
         ShowToast(ToastKind.Success, "Backup imported", "Settings were restored from the backup JSON.");
@@ -585,8 +588,6 @@ public partial class Settings
             AddKeyNotice(notice);
         }
 
-        // The backup was chosen later than the code, so a token that still arrives must not replace what it brought.
-        if (_simklConnection is not null) EndSimklConnection(_simklConnection, null);
         return form;
     }, "Import failed");
 
@@ -911,10 +912,10 @@ public partial class Settings
         public object? TokenEditBefore { get; set; }
     }
 
-    private Task ConnectSimklAsync()
+    private async Task ConnectSimklAsync()
     {
         var shown = _simklConnection;
-        return RunInTurnAsync(async form =>
+        await RunInTurnAsync(async form =>
         {
             // The second click of a double click must not replace the code that the first one just showed.
             if (!ReferenceEquals(shown, _simklConnection)) return;
@@ -933,7 +934,10 @@ public partial class Settings
                     return;
                 }
 
-                // Only now: until there is a new code, the old one or its token may still be used.
+                // SIMKL gave the token of the shown code already, and gives it only once. That one is stored below.
+                if (_simklConnection is { Token: not null }) return;
+
+                // Only now: until there is a new code, the old one may still be used.
                 if (_simklConnection is not null) EndSimklConnection(_simklConnection, null);
                 _simklConnection = new SimklConnection(clientId, pin);
                 _simklAuthorizationStatus = "Waiting for authorization";
@@ -949,6 +953,8 @@ public partial class Settings
                 _isRequestingSimklPin = false;
             }
         });
+
+        if (_simklConnection is { Token: not null }) await SaveSimklTokenAfterAuthorizationAsync();
     }
 
     private async Task SaveSimklTokenAfterAuthorizationAsync()
