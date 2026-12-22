@@ -145,6 +145,16 @@ public sealed class TmdbDiscoveryReuseTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(404, "<html>Missing proxy route</html>")]
+    [InlineData(200, "null")]
+    public async Task AnUnverifiedMissingSeasonIsAFailure(int status, string body)
+    {
+        var client = Client(new Handler((_, _) => Task.FromResult(Json(body, (HttpStatusCode)status))));
+
+        await Assert.ThrowsAsync<ExternalApiException>(() => client.GetTvSeasonDetailsAsync(42, 1, CancellationToken.None));
+    }
+
     [Fact]
     public async Task FailedForcedFetchPreservesThePreviousSuccessfulDetail()
     {

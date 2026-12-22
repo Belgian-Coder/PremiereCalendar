@@ -1043,6 +1043,7 @@ public partial class Settings
                 }
                 catch (Exception ex)
                 {
+                    if (_simklPinCode?.UserCode != userCode) return;
                     _simklAuthorizationStatus = $"Waiting for authorization. Last check failed: {ex.Message}";
                     await InvokeAsync(StateHasChanged);
                 }
@@ -1065,7 +1066,7 @@ public partial class Settings
     private async Task<bool> CheckSimklAuthorizationCoreAsync(string userCode, bool showToast, CancellationToken cancellationToken)
     {
         var result = await SimklClient.CheckPinCodeAsync(userCode, cancellationToken);
-        if (result.Status != SimklPinStatus.Authorized && _simklPinCode?.UserCode != userCode)
+        if (_simklPinCode?.UserCode != userCode)
         {
             // The automatic and the manual check can overlap: the other one already finished this code, or a newer code replaced it.
             return true;
@@ -1078,19 +1079,34 @@ public partial class Settings
                 var token = result.AccessToken.Trim();
                 _secretDrafts.Remove(SecretField.SimklAccessToken);
                 _settings.Sources.Simkl.AccessToken = token;
-                var persisted = await SettingsStore.GetAsync(cancellationToken);
-                await SettingsStore.SaveAsync(
-                    persisted with
-                    {
-                        Sources = persisted.Sources with
-                        {
-                            Simkl = persisted.Sources.Simkl with { AccessToken = token }
-                        }
-                    },
-                    cancellationToken);
+                // The code is used up: finish it before the first await, so the other check cannot reject it and cancel this save.
+                var usedPinCode = _simklPinCode;
                 _simklPinCode = null;
-                _simklAuthorizationStatus = null;
-                StopSimklAuthorizationPolling();
+                try
+                {
+                    var persisted = await SettingsStore.GetAsync(cancellationToken);
+                    await SettingsStore.SaveAsync(
+                        persisted with
+                        {
+                            Sources = persisted.Sources with
+                            {
+                                Simkl = persisted.Sources.Simkl with { AccessToken = token }
+                            }
+                        },
+                        cancellationToken);
+                }
+                catch
+                {
+                    _simklPinCode ??= usedPinCode;
+                    throw;
+                }
+
+                if (_simklPinCode is null)
+                {
+                    _simklAuthorizationStatus = null;
+                    StopSimklAuthorizationPolling();
+                }
+
                 ShowToast(ToastKind.Success, "SIMKL connected", "Access token was saved locally.");
                 await InvokeAsync(StateHasChanged);
                 return true;

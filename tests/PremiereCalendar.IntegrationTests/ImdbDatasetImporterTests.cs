@@ -72,10 +72,12 @@ public sealed class ImdbDatasetImporterTests : IDisposable
     [Theory]
     [InlineData("tconst\taverageRating\tnumVotes\n")]
     [InlineData("tconst\tnumVotes\taverageRating\ntt0000001\tmany\t7.6\n")]
-    public async Task ImportRatingsAsync_KeepsTheSavedRatingsWhenTheDatasetHasNoUsableRow(string dataset)
+    [InlineData("tconst\taverageRating\tnumVotes\ntt0000001\t7.6\t10\n")]
+    public async Task ImportRatingsAsync_KeepsTheSavedRatingsWhenMostOfTheDatasetIsMissing(string dataset)
     {
         var store = new ImdbRatingsStore(_database.Options);
-        await store.ReplaceAllAsync([new ImdbRatingRecord("tt0000009", 7.5, 10, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        await store.ReplaceAllAsync(Enumerable.Range(7, 4).Select(id => new ImdbRatingRecord($"tt{id:0000000}", 7.5, 10, DateTimeOffset.UtcNow)).ToArray(),
+            DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
         var importer = new ImdbDatasetImporter(
             new HttpClient(new GzipHandler(dataset)) { BaseAddress = new Uri("https://datasets.imdbws.com/") },
             store,
@@ -86,7 +88,7 @@ public sealed class ImdbDatasetImporterTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportRatingsAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(7.5, (await store.GetByImdbIdAsync("tt0000009", TestContext.Current.CancellationToken))?.AverageRating);
-        Assert.Contains("no usable", (await store.GetStateAsync(TestContext.Current.CancellationToken)).LastError);
+        Assert.Contains("usable", (await store.GetStateAsync(TestContext.Current.CancellationToken)).LastError);
     }
 
     private sealed class GzipHandler(string content) : HttpMessageHandler

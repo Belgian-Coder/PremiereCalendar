@@ -1007,7 +1007,7 @@ html[data-density="comfortable"] .premiere-card {
     display: grid;
     gap: 0.65rem;
     padding-bottom: 1rem;
-    border-bottom: 1px solid #eee6d8;
+    border-bottom: 1px solid var(--line);
 }
 
 .filter-section:last-child {
@@ -1945,10 +1945,18 @@ html[data-density="comfortable"] .premiere-card {
     }
 }
 
+@media (forced-colors: active) {
+    /* Contrast themes paint transparent borders, and this one is only spacing. */
+    .card-description {
+        border-color: Canvas;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .calendar-day,
     .premiere-card,
     .query-progress-meter span,
+    .filter-pane,
     .day-scroll-prompt {
         animation: none !important;
         transition: none !important;
@@ -2999,7 +3007,7 @@ html[data-theme="dark"] .links span {
 .simkl-status.pending {
     border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
     background: color-mix(in srgb, var(--amber) 12%, transparent);
-    color: var(--amber);
+    color: var(--amber-strong);
 }
 
 .simkl-pin-panel {
@@ -3253,7 +3261,7 @@ html[data-theme="dark"] .links span {
 }
 
 .settings-dirty.dirty {
-    color: var(--amber);
+    color: var(--amber-strong);
 }
 
 html[data-theme="dark"] .arr-add-button.sonarr {

@@ -1058,9 +1058,12 @@ public sealed class SettingsPageTests : BunitContext
         });
     }
 
-    [Fact]
-    public async Task SettingsPage_LateSimklRejectionDoesNotHideASavedToken()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsPage_LateSimklRejectionDoesNotHideASavedToken(bool whileSaving)
     {
+        var saveGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = new FakeIntegrationSettingsStore
         {
             Settings = new IntegrationSettings
@@ -1083,13 +1086,22 @@ public sealed class SettingsPageTests : BunitContext
         Services.AddSingleton<ISimklClient>(simklClient);
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
         component.Find("button[aria-label='Connect SIMKL']").Click();
+        // Connecting saves the typed settings first; only the save of the token has to wait.
+        if (whileSaving) store.SaveGate = saveGate.Task;
+        var savesBefore = store.SavesStarted;
         var click = component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
         // The automatic check finishes first and saves the token; SIMKL then rejects the used code for the manual check.
-        component.WaitForAssertion(() => Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken), TimeSpan.FromSeconds(5));
+        component.WaitForAssertion(() =>
+        {
+            Assert.Equal(savesBefore + 1, store.SavesStarted);
+            if (!whileSaving) Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken);
+        }, TimeSpan.FromSeconds(5));
 
         manualCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Failed, Message: "The code is no longer valid."));
         await click;
+        saveGate.SetResult();
 
+        component.WaitForAssertion(() => Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken), TimeSpan.FromSeconds(5));
         Assert.Contains("Connected", component.Find("[data-testid='simkl-auth-status']").TextContent);
         Assert.DoesNotContain("The code is no longer valid.", component.Markup);
     }
@@ -1525,6 +1537,8 @@ public sealed class SettingsPageTests : BunitContext
     {
         public IntegrationSettings Settings { get; set; } = new();
         public bool FailSave { get; set; }
+        public Task? SaveGate { get; set; }
+        public int SavesStarted { get; private set; }
 
         // Like the database-backed store, hand out independent copies so unsaved page edits are not "persisted".
         public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
@@ -1532,15 +1546,16 @@ public sealed class SettingsPageTests : BunitContext
             return Task.FromResult(Clone(Settings));
         }
 
-        public Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
+        public async Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
         {
+            SavesStarted++;
             if (FailSave)
             {
                 throw new IOException("Settings database is unavailable.");
             }
 
+            if (SaveGate is not null) await SaveGate.WaitAsync(cancellationToken);
             Settings = Clone(settings);
-            return Task.CompletedTask;
         }
 
         private static IntegrationSettings Clone(IntegrationSettings settings)

@@ -6,7 +6,7 @@ namespace PremiereCalendar.BrowserTests;
 
 /// <summary>
 /// Opens every main screen on a portrait desktop and on an iPhone-size WebKit page, in both themes, and checks what a
-/// visitor sees: readable contrast, no sideways scrolling and no half-visible text line. The screenshots are kept in
+/// visitor sees: readable contrast (axe cannot judge text on the card gradients), no sideways scrolling and no half-visible text line. The screenshots are kept in
 /// artifacts/screenshots of the checkout for visual comparison.
 /// </summary>
 [Collection(BrowserAppCollection.Name)]
@@ -42,7 +42,7 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         foreach (var (name, route) in new[] { ("all", ""), ("series", "series"), ("movies", "movies"), ("settings", "settings"), ("about", "about") })
         {
             await page.GotoAsync($"{application.BaseUrl}/{route}");
-            await page.Locator(name is "settings" ? "[data-testid='local-status-center']" : name is "about" ? "h1" : "[data-testid='premiere-card']")
+            await page.Locator(name is "settings" ? "article[aria-label='View sync settings']" : name is "about" ? "h1" : "[data-testid='premiere-card']")
                 .First.WaitForAsync(new() { Timeout = 30_000 });
             // The test catalog only has short descriptions; a real one is longer than the three lines a card shows.
             await page.EvaluateAsync("document.querySelectorAll('.card-description').forEach((element, index) => { if (index % 2 === 0) element.textContent = 'A long description that needs more room than a card has. '.repeat(12); })");

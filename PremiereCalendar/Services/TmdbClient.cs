@@ -199,11 +199,13 @@ public sealed class TmdbClient : ITmdbClient
         return GetOrCreateAsync(
             $"tmdb:tv-season-details:{id}:{seasonNumber}",
             TimeSpan.FromHours(12),
-            token => SendJsonAsync<TmdbSeasonDetails>(
+            // Null means that TMDb confirmed the season does not exist. An empty answer without that confirmation is a failure.
+            async token => await SendJsonAsync<TmdbSeasonDetails>(
                 TmdbQueryBuilder.BuildTvSeasonDetailsPath(id, seasonNumber),
                 "TMDb TV season details",
                 token,
-                notFoundReturnsNull: true, verifyNotFound: true),
+                notFoundReturnsNull: true, verifyNotFound: true)
+                ?? throw new ExternalApiException("TMDb TV season details returned no usable answer."),
             cancellationToken,
             forceRefresh,
             persistentRequestKey: $"season-v1:{_options.BaseUrl}:{TmdbQueryBuilder.BuildTvSeasonDetailsPath(id, seasonNumber)}");

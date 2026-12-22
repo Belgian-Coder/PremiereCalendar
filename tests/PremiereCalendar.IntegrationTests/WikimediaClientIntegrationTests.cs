@@ -131,10 +131,14 @@ public sealed class WikimediaClientIntegrationTests
     [InlineData("deprecated=wrong normal=right", "right")]
     [InlineData("normal=older preferred=current", "current")]
     [InlineData("deprecated=wrong", null)]
+    [InlineData("normal=older preferred=", null)]
+    [InlineData("preferred= normal=older", null)]
+    [InlineData("normal= normal=known", "known")]
     public async Task GetRottenTomatoesIdAsync_FollowsTheWikidataRank(string statements, string? expected)
     {
         var claims = statements.Split(' ').Select(statement => statement.Split('=')).Select(parts =>
-            new { rank = parts[0], mainsnak = new { snaktype = "value", datavalue = new { value = parts[1] } } });
+            new { rank = parts[0], mainsnak = parts[1].Length == 0 ? (object)new { snaktype = "novalue" }
+                : new { snaktype = "value", datavalue = new { value = parts[1] } } });
         var entities = new { entities = new { Q123 = new { claims = new { P1258 = claims } } } };
         var client = CreateClient(new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json(System.Text.Json.JsonSerializer.Serialize(entities))));
 
@@ -142,18 +146,6 @@ public sealed class WikimediaClientIntegrationTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(expected, result.Value);
-    }
-
-    [Fact]
-    public async Task GetRottenTomatoesIdResultAsync_KeepsTheProviderFailure()
-    {
-        var retryAt = DateTimeOffset.UtcNow.AddMinutes(10);
-        var client = CreateClient(new StubHttpMessageHandler(_ => throw new ProviderRetryAfterException("wikimedia", retryAt)));
-
-        var result = await client.GetRottenTomatoesIdResultAsync("Q123", TestContext.Current.CancellationToken);
-
-        Assert.False(result.IsSuccess);
-        Assert.Equal(retryAt, result.Failure?.RetryAtUtc);
     }
 
     private static WikimediaClient CreateClient(StubHttpMessageHandler handler) => new(

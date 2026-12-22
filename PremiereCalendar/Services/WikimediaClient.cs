@@ -166,20 +166,20 @@ public sealed class WikimediaClient : IWikimediaClient
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new(null, IsSuccess: false, new("timeout"));
+            return new(null, IsSuccess: false);
         }
         catch (OperationCanceledException)
         {
             outcome = "cancelled";
             throw;
         }
-        catch (HttpRequestException exception)
+        catch (HttpRequestException)
         {
-            return new(null, IsSuccess: false, ProviderFailure.FromException(exception));
+            return new(null, IsSuccess: false);
         }
         catch (JsonException)
         {
-            return new(null, IsSuccess: false, new("invalid_response"));
+            return new(null, IsSuccess: false);
         }
         finally
         {
@@ -302,6 +302,7 @@ public sealed class WikimediaClient : IWikimediaClient
         if (!claims.TryGetProperty(propertyId, out var propertyClaims)) return new(null, true);
         if (propertyClaims.ValueKind != JsonValueKind.Array) return new(null, false);
         var malformed = false;
+        var preferredWithoutValue = false;
         string? normal = null;
         foreach (var claim in propertyClaims.EnumerateArray())
         {
@@ -314,7 +315,8 @@ public sealed class WikimediaClient : IWikimediaClient
                 && mainSnak.TryGetProperty("datavalue", out var dataValue)
                 && dataValue.ValueKind == JsonValueKind.Object
                 && dataValue.TryGetProperty("value", out var value)
-                && value.ValueKind == JsonValueKind.String)
+                && value.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(value.GetString()))
             {
                 if (rank == "preferred") return new(value.GetString(), true);
                 normal ??= value.GetString();
@@ -322,8 +324,14 @@ public sealed class WikimediaClient : IWikimediaClient
             }
             if (claim.ValueKind != JsonValueKind.Object || !claim.TryGetProperty("mainsnak", out var snak)
                 || snak.ValueKind != JsonValueKind.Object || !snak.TryGetProperty("snaktype", out var snakType)
-                || snakType.ValueKind != JsonValueKind.String || snakType.GetString() is not ("novalue" or "somevalue")) malformed = true;
+                || snakType.ValueKind != JsonValueKind.String || snakType.GetString() is not ("novalue" or "somevalue"))
+            {
+                if (rank == "preferred") return new(null, false);
+                malformed = true;
+            }
+            else if (rank == "preferred") preferredWithoutValue = true;
         }
+        if (preferredWithoutValue) return new(null, true);
         return new(normal, normal is not null || !malformed);
     }
 

@@ -67,6 +67,8 @@ function loadMoreUntilComplete(sentinel) {
     if (!document.documentElement.contains(sentinel)) {
       window.premiereCalendarDayAutoloadObserver?.unobserve(sentinel);
       observedDayAutoloadSentinels.delete(sentinel);
+      sentinel.dataset.autoloadObserved = "false";
+      sentinel.dataset.autoloadLoading = "false";
       return;
     }
 

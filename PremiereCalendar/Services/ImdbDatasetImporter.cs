@@ -62,8 +62,9 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
             compressedDataset.Position = 0;
             using var gzip = new GZipStream(compressedDataset, CompressionMode.Decompress, leaveOpen: true);
             using var reader = new StreamReader(gzip);
+            var savedCount = (await _ratingsStore.GetStateAsync(cancellationToken)).RatingCount;
             var count = await _ratingsStore.ReplaceAllStreamingAsync(
-                ReadRatingsAsync(reader, importedAtUtc, cancellationToken),
+                ReadRatingsAsync(reader, importedAtUtc, savedCount, cancellationToken),
                 importedAtUtc,
                 cancellationToken);
             _logger.LogInformation("Imported {Count} IMDb title ratings.", count);
@@ -270,10 +271,11 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
     private static async IAsyncEnumerable<ImdbRatingRecord> ReadRatingsAsync(
         StreamReader reader,
         DateTimeOffset importedAtUtc,
+        int savedCount,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var isHeader = true;
-        var hasRating = false;
+        var count = 0;
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             if (isHeader)
@@ -287,11 +289,12 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
                 continue;
             }
 
-            hasRating = true;
+            count++;
             yield return record;
         }
 
-        // The import replaces every saved rating, so an empty or changed dataset must fail instead of removing them all.
-        if (!hasRating) throw new InvalidDataException("IMDb ratings dataset contained no usable rating.");
+        // The import replaces every saved rating, so an empty, cut-off or changed dataset must fail instead of removing them.
+        if (count == 0 || count < savedCount / 2)
+            throw new InvalidDataException($"IMDb ratings dataset contained only {count} usable ratings; {savedCount} are saved.");
     }
 }

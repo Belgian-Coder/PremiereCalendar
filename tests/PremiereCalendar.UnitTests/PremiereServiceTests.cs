@@ -4371,6 +4371,7 @@ public sealed partial class PremiereServiceTests
         public IReadOnlyList<TmdbTitleSearchResult> TvTitleSearchResults { get; init; } = [];
         public ConcurrentBag<TitleSearchCall> TitleSearchCalls { get; } = [];
         public Dictionary<int, DateOnly> SeasonOneEpisodeOneDatesById { get; } = [];
+        public HashSet<int> MissingSeasonOneIds { get; } = [];
         public ConcurrentBag<SeasonDetailCall> TvSeasonDetailCalls { get; } = [];
         private int _activeMovieDiscoveries;
         private int _maxConcurrentMovieDiscoveries;
@@ -4545,9 +4546,11 @@ public sealed partial class PremiereServiceTests
             bool forceRefresh = false)
         {
             TvSeasonDetailCalls.Add(new SeasonDetailCall(id, seasonNumber, forceRefresh));
+            // Like the real client: null means TMDb confirmed that the season does not exist, every other miss is a failure.
+            if (MissingSeasonOneIds.Contains(id)) return Task.FromResult<TmdbSeasonDetails?>(null);
             if (seasonNumber != 1 || !SeasonOneEpisodeOneDatesById.TryGetValue(id, out var airDate))
             {
-                return Task.FromResult<TmdbSeasonDetails?>(null);
+                return Task.FromException<TmdbSeasonDetails?>(new ExternalApiException("TMDb TV season details failed."));
             }
 
             return Task.FromResult<TmdbSeasonDetails?>(new TmdbSeasonDetails

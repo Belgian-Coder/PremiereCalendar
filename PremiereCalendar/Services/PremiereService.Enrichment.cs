@@ -761,34 +761,36 @@ public sealed partial class PremiereService
 
     private async Task<FirstEpisodeValidation> ValidateFirstEpisodeDateAsync(int tmdbId, CancellationToken cancellationToken, bool forceRefresh)
     {
-        var season = await TryGetSeasonDetailsAsync(
+        // A season that TMDb confirms does not exist has no date. That is an answer, not a failed check: treating it as a
+        // failure marks the whole week as incomplete because of one removed title.
+        var (season, successful) = await TryGetSeasonDetailsAsync(
             () => _tmdbClient.GetTvSeasonDetailsAsync(tmdbId, 1, cancellationToken, forceRefresh),
             tmdbId,
             cancellationToken);
         var episode = season?.Episodes.FirstOrDefault(episode =>
             episode.SeasonNumber == 1 && episode.EpisodeNumber == 1);
 
-        return new(TryParseTmdbDate(episode?.AirDate, out var airDate) ? airDate : null, season is not null);
+        return new(TryParseTmdbDate(episode?.AirDate, out var airDate) ? airDate : null, successful);
     }
 
-    private async Task<TmdbSeasonDetails?> TryGetSeasonDetailsAsync(
+    private async Task<(TmdbSeasonDetails? Season, bool Successful)> TryGetSeasonDetailsAsync(
         Func<Task<TmdbSeasonDetails?>> getDetails,
         int tmdbId,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await getDetails();
+            return (await getDetails(), true);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Skipping TMDb season detail enrichment for series {TmdbId} after a request timeout.", tmdbId);
-            return null;
+            return (null, false);
         }
         catch (ExternalApiException ex)
         {
             _logger.LogWarning(ex, "Skipping TMDb season detail enrichment for series {TmdbId}.", tmdbId);
-            return null;
+            return (null, false);
         }
     }
 
