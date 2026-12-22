@@ -141,11 +141,9 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
 
         if (!forceRefresh && !refreshSourceLists)
         {
-            var snapshot = await ReadCalendarCacheAsync(start, end, filters, cancellationToken);
-            if (snapshot.Items is { } cached)
+            var (snapshot, hydrated, needsRemoteHydration) = await ReadCachedWeekAsync(start, end, filters, cancellationToken);
+            if (snapshot.Items is not null)
             {
-                var hydrated = await TraceEnrichmentStageAsync("cache.local_hydration",
-                    () => HydrateCachedImdbRatingsAsync(cached, filters, cancellationToken, allowRemote: false));
                 var items = ApplyRequestedFilters(hydrated, filters);
                 if (snapshot.CanReuseDegraded)
                 {
@@ -158,7 +156,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
                     yield return WithDegradedCoverage(CreateProgress("Week cache", items, items, isFinal: true, fromCache: true), snapshot.UnavailableSources, true);
                     yield break;
                 }
-                var isFinal = snapshot.IsComplete && !await NeedsRemoteCachedHydrationAsync(hydrated, filters, cancellationToken);
+                var isFinal = snapshot.IsComplete && !needsRemoteHydration;
                 _telemetry.RecordDiagnostic("calendar.cache.decision", details: new()
                 {
                     Outcome = isFinal ? "direct_complete" : "provisional", Count = items.Count,
@@ -211,6 +209,24 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
                 throw new ExternalApiException(update.Error ?? "Provider work failed.");
             }
         }
+    }
+
+    /// <summary>
+    /// The saved week with the ratings that are known locally. The steps share one session: each would otherwise read the
+    /// settings and every title of the week from the database again.
+    /// </summary>
+    private async Task<(CalendarCacheSnapshot Snapshot, IReadOnlyList<PremiereItem> Hydrated, bool NeedsRemoteHydration)> ReadCachedWeekAsync(
+        DateOnly start, DateOnly end, CalendarFilters? filters, CancellationToken cancellationToken)
+    {
+        await using var session = _itemEnrichmentCache is null ? null : await _itemEnrichmentCache.CreateSessionAsync(cancellationToken);
+        using var scope = UseItemCacheSession(session);
+        var snapshot = await ReadCalendarCacheAsync(start, end, filters, cancellationToken);
+        if (snapshot.Items is not { } cached) return (snapshot, [], false);
+
+        var hydrated = await TraceEnrichmentStageAsync("cache.local_hydration",
+            () => HydrateCachedImdbRatingsAsync(cached, filters, cancellationToken, allowRemote: false));
+        return (snapshot, hydrated, snapshot is { IsComplete: true, CanReuseDegraded: false }
+            && await NeedsRemoteCachedHydrationAsync(hydrated, filters, cancellationToken));
     }
 
     private async IAsyncEnumerable<PremiereLoadProgress> StreamCoreTrackedAsync(

@@ -1203,6 +1203,31 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task ASavedWeekReadsItsTitlesFromTheDatabaseOnce()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var settings = new ItemCacheSettingsStore();
+        var coordinator = ItemCacheCoordinator(store, clock, settings);
+        var filters = new CalendarFilters { ShowSeries = false };
+        var week = await CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"), itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, CancellationToken.None, filters: filters);
+        var scheduler = new RecordingWorkScheduler([]);
+        var service = CreateService(new FakeTmdbClient(), calendarCache: new FakeCalendarCache { Items = week },
+            itemEnrichmentCache: coordinator, workScheduler: scheduler);
+        store.ReservedBatches.Clear();
+        settings.Reads = 0;
+
+        var result = await service.GetPremieresAsync(date, date, CancellationToken.None, filters: filters);
+
+        Assert.Equal(week.Select(item => (item.CanonicalId, item.ImdbScore)), result.Select(item => (item.CanonicalId, item.ImdbScore)));
+        Assert.Equal(0, scheduler.EnqueueCount);
+        Assert.Single(store.ReservedBatches);
+        Assert.Equal(1, settings.Reads);
+    }
+
+    [Fact]
     public async Task AnOmdbKeyThatIsAddedLaterRefreshesTheRatings()
     {
         var date = new DateOnly(2026, 11, 2);
