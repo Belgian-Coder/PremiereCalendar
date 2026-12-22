@@ -246,6 +246,9 @@ public partial class Calendar
             return;
         }
 
+        // The browser can take up to a minute to answer the calls above. When the page is gone by then, its services are too.
+        if (_isDisposed) return;
+
         var diagnostic = BeginPageLoadDiagnostic(forceRefresh: false);
         if (!await LoadIntegrationSettingsAsync(diagnostic))
         {
@@ -884,6 +887,7 @@ public partial class Calendar
 
     private async Task LoadAsync(bool forceRefresh = false, PageLoadDiagnostic? diagnostic = null)
     {
+        if (_isDisposed) return;
         ResetDisplayedStateForScopeChange();
         diagnostic ??= BeginPageLoadDiagnostic(forceRefresh);
         if (!await EnsureIntegrationSettingsLoadedAsync(diagnostic))

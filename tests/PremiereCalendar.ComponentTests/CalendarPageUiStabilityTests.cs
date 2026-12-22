@@ -11,6 +11,27 @@ namespace PremiereCalendar.ComponentTests;
 // v1.2.19 UI work package: stable board, throttle flush, final sort, alias reconcile, filter dialog.
 public sealed partial class CalendarPageTests
 {
+    [Fact]
+    public async Task CalendarPage_APageThatClosedBeforeTheBrowserAnsweredLoadsNothing()
+    {
+        var answer = JSInterop.Setup<string>("premiereViewSync.getOrCreateDeviceId");
+        var service = new FakePremiereService();
+        Services.AddSingleton<IPremiereService>(service);
+        // In the live app the services of a closed page throw when they are asked for.
+        var asked = 0;
+        Services.AddTransient(_ => { asked++; return new PremiereTelemetry(); });
+        Render<PremiereCalendar.Components.Pages.Calendar>();
+        Assert.Single(answer.Invocations);
+
+        await DisposeComponentsAsync();
+        answer.SetResult("device-a");
+        // The page goes on in its own time, so give a load that should not be there the time to start.
+        await Task.Delay(300, Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, asked);
+        Assert.Empty(service.Calls);
+    }
+
     private static readonly DateOnly UiDay = new(2026, 5, 4);
     private static readonly TimeSpan UiWait = TimeSpan.FromSeconds(4);
 
@@ -113,7 +134,7 @@ public sealed partial class CalendarPageTests
                 Assert.Contains("Movies", card.TextContent);
                 // Neutral placeholder: the previous week's text is never shown as current.
                 Assert.Contains("checking", card.TextContent);
-                Assert.DoesNotContain("12 items", card.TextContent);
+                Assert.DoesNotContain("12 titles", card.TextContent);
                 Assert.Single(component.FindAll("[data-testid='calendar-status-row']"));
             }, UiWait);
 
