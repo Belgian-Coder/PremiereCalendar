@@ -151,7 +151,6 @@ public sealed partial class SettingsPageTests
         await ClickText(page, "Reload saved");
 
         Assert.Empty(page.FindAll(Conflict));
-        Assert.DoesNotContain("Settings not saved", page.Markup);
         Assert.False(HasUnsavedChanges(page));
         Assert.Equal(("import", "theirs"), (Value(page, SonarrTag), Value(page, "input[aria-label='Radarr tag on add']")));
         Assert.Contains("Saved.", Text(page, "[data-testid='secret-status-OmdbApiKey']"));
@@ -283,15 +282,21 @@ public sealed partial class SettingsPageTests
         var (store, simkl, _) = RegisterOverlap();
         var page = Render<SettingsPage>();
         await ClickText(page, "Connect SIMKL");
+        store.Saves.Clear();
         page.Find(SonarrTag).Change("mine");
         var check = Click(page, CheckCode);
         store.SaveGate = new TaskCompletionSource();
         var save = Click(page, SaveSettings);
+        var saveMayFinish = store.SaveGate;
+        store.SaveGate = null;
         simkl.FirstCheck!.SetResult(Authorized);
-        store.SaveGate.SetResult();
+        // Everything the page can do now is done in order on its dispatcher, so after these turns the token waits or is stored.
+        for (var turn = 0; turn < 20; turn++) await page.InvokeAsync(() => { });
+        Assert.Empty(store.Saves);
+        saveMayFinish.SetResult();
         await Task.WhenAll(check, save);
 
-        Assert.Equal(("mine", "new-token"), (store.Settings.Sonarr.TagOnAdd, store.Settings.Sources.Simkl.AccessToken));
+        Assert.Equal([("mine", ""), ("mine", "new-token")], store.Saves);
         Assert.Empty(page.FindAll(Conflict));
         Assert.False(HasUnsavedChanges(page));
         await Click(page, SaveSettings);
@@ -353,6 +358,24 @@ public sealed partial class SettingsPageTests
         Assert.False(HasUnsavedChanges(page));
         await Click(page, SaveSettings);
         Assert.Equal(("http://other.test/", "other-key", "backup"), (store.Settings.Sonarr.BaseUrl, store.Settings.Sonarr.ApiKey, store.Settings.Sonarr.TagOnAdd));
+    }
+
+    [Fact]
+    public async Task Overlap_ASaveChosenDuringAnImportDoesNothing()
+    {
+        var (store, _, _) = RegisterOverlap();
+        var page = Render<SettingsPage>();
+        page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings => settings.Sonarr.TagOnAdd = "backup"));
+        store.SaveGate = new TaskCompletionSource();
+        var saveButton = page.Find(SaveSettings);
+        var import = ClickText(page, "Import");
+        var save = saveButton.ClickAsync(new());
+        store.SaveGate.SetResult();
+        await Task.WhenAll(import, save);
+
+        Assert.Contains("Backup imported", page.Markup);
+        Assert.DoesNotContain("Settings saved", page.Markup);
+        Assert.Equal("backup", store.Settings.Sonarr.TagOnAdd);
     }
 
     [Fact]
@@ -549,6 +572,7 @@ public sealed partial class SettingsPageTests
 
         Assert.False(HasUnsavedChanges(page));
         Assert.Equal("", Value(page, "input[aria-label='Sonarr root folder path']") ?? "");
+        Assert.DoesNotContain("Sonarr connected", page.Markup);
     }
 
     [Fact]

@@ -1475,6 +1475,9 @@ public sealed partial class SettingsPageTests : BunitContext
         public IntegrationSettings Settings { get; set; } = new();
         public bool FailSave { get; set; }
 
+        /// <summary>What was stored, in order.</summary>
+        public List<(string SonarrTag, string SimklToken)> Saves { get; } = [];
+
         /// <summary>Holds every save until it is completed.</summary>
         public TaskCompletionSource? SaveGate { get; set; }
 
@@ -1505,6 +1508,7 @@ public sealed partial class SettingsPageTests : BunitContext
             }
 
             Settings = Clone(settings);
+            Saves.Add((settings.Sonarr.TagOnAdd, settings.Sources.Simkl.AccessToken));
             settings.Revision = ++_revision;
         }
 

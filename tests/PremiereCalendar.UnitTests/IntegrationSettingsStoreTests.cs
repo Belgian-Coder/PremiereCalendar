@@ -73,6 +73,20 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void ASaveWithoutChangesIsNotAChangeForAnotherPage()
+    {
+        // Saving writes down defaults and the usual spelling. The other page must not ask what to keep for that.
+        var stored = new IntegrationSettings();
+        stored.Sonarr.TagOnAdd = " import ";
+        stored.Sources.Tvmaze.ScheduleCountries = ["us", "US", " be"];
+        stored.Sources.Watchmode.EnableReleaseDiscovery = true;
+        stored.Sources.Simkl.MinimumActivityCheckMinutes = null;
+        var other = new PremiereCalendar.Components.Pages.SettingsForm(stored);
+
+        Assert.Empty(other.ChangedElsewhere(new PremiereCalendar.Components.Pages.SettingsForm(stored).BeginSave().Values));
+    }
+
+    [Fact]
     public async Task IntegrationSettingsStore_RoundTripsIntegrationParameters()
     {
         var store = new IntegrationSettingsStore(_database.Options);

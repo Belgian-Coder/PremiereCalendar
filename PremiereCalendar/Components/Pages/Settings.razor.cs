@@ -58,8 +58,6 @@ public partial class Settings
     /// <summary>What was saved elsewhere, and the version that a choice in the notice is about.</summary>
     private sealed record SettingsConflict(long Revision, IReadOnlyList<string> Parts);
 
-    private const string NotSavedTitle = "Settings not saved";
-
     private bool IsBusy => _actionsInTurn > 0;
 
     // Persistent (until dismissed) notices: a removed Arr key must not vanish with the 3 second toast.
@@ -122,7 +120,6 @@ public partial class Settings
             if (parts.Count > 0)
             {
                 _conflict = new SettingsConflict(current.Revision, parts);
-                ShowToast(ToastKind.Error, NotSavedTitle, "They were also changed on another page. Choose at the top of this page which ones to keep.");
                 return false;
             }
 
@@ -132,7 +129,7 @@ public partial class Settings
         }
 
         form.CompleteSave(save);
-        SettleConflict();
+        _conflict = null;
         foreach (var notice in save.Notices)
         {
             AddKeyNotice(notice);
@@ -144,12 +141,6 @@ public partial class Settings
         }
 
         return true;
-    }
-
-    private void SettleConflict()
-    {
-        _conflict = null;
-        _toasts.RemoveAll(toast => toast.Title == NotSavedTitle);
     }
 
     private Task ReloadSavedAsync(SettingsConflict shown) => ReplaceFormAsync(async () =>
@@ -176,7 +167,7 @@ public partial class Settings
                 loaded = await load();
                 if (loaded is null) return;
                 _form = loaded;
-                SettleConflict();
+                _conflict = null;
             }
             catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
             {
@@ -1085,7 +1076,7 @@ public partial class Settings
 
             settings.Sources.Simkl.AccessToken = token;
             await SettingsStore.SaveAsync(settings);
-            _form.AcceptSimklToken(settings, before, connection.TokenEditBefore);
+            _form.AcceptSimklToken(settings, connection.TokenEditBefore);
             if (_conflict?.Revision == before)
             {
                 _conflict = _conflict with { Revision = settings.Revision };
@@ -1130,7 +1121,7 @@ public partial class Settings
         }
         catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
         {
-            ShowToast(ToastKind.Error, NotSavedTitle, ex.Message);
+            ShowToast(ToastKind.Error, "Settings not saved", ex.Message);
         }
         finally
         {

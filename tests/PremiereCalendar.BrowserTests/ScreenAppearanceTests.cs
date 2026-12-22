@@ -23,12 +23,64 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         Assert.True(all.Count == 0, string.Join(Environment.NewLine, all));
     }
 
-    private async Task<List<string>> InspectScreensAsync(string device, ColorScheme theme)
+    [Fact]
+    public async Task Settings_saved_on_another_page_are_not_replaced_without_asking()
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        List<string> problems = [.. await SaveOnTwoPagesAsync("desktop", ColorScheme.Dark), .. await SaveOnTwoPagesAsync("phone", ColorScheme.Light)];
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    private async Task<List<string>> SaveOnTwoPagesAsync(string device, ColorScheme theme)
+    {
+        const string sonarrTag = "input[aria-label='Sonarr tag on add']";
+        const string radarrTag = "input[aria-label='Radarr tag on add']";
+        await using var browser = await LaunchAsync(device);
+        await using var context = await NewContextAsync(browser, device, theme);
+        var mine = await OpenSettingsAsync();
+        var theirs = await OpenSettingsAsync();
+        await theirs.Locator(radarrTag).FillAsync($"theirs-{device}");
+        await SaveAsync(theirs);
+        await Expect(theirs.GetByText("Settings saved")).ToBeVisibleAsync();
+
+        await mine.Locator(sonarrTag).FillAsync($"mine-{device}");
+        await SaveAsync(mine);
+        var question = mine.GetByTestId("settings-conflict");
+        await Expect(question).ToContainTextAsync("Radarr changed on another page");
+        await Expect(mine.Locator(sonarrTag)).ToHaveValueAsync($"mine-{device}");
+        var problems = new List<string>();
+        await InspectAsync(mine, device, theme, "settings-conflict", problems);
+
+        await question.GetByRole(AriaRole.Button, new() { Name = "Reload saved" }).ClickAsync();
+        await Expect(question).ToBeHiddenAsync();
+        await Expect(mine.Locator(radarrTag)).ToHaveValueAsync($"theirs-{device}");
+        await Expect(mine.Locator(sonarrTag)).Not.ToHaveValueAsync($"mine-{device}");
+        await Expect(mine.GetByRole(AriaRole.Button, new() { Name = "Save settings" })).ToBeFocusedAsync();
+
+        await mine.Locator(sonarrTag).FillAsync($"mine-{device}");
+        await SaveAsync(mine);
+        await Expect(mine.GetByText("Settings saved")).ToBeVisibleAsync();
+        await theirs.ReloadAsync();
+        await Expect(theirs.Locator(sonarrTag)).ToHaveValueAsync($"mine-{device}");
+        return problems;
+
+        static Task SaveAsync(IPage page) => page.GetByRole(AriaRole.Button, new() { Name = "Save settings" }).ClickAsync();
+
+        async Task<IPage> OpenSettingsAsync()
+        {
+            var page = await context.NewPageAsync();
+            page.SetDefaultTimeout(30_000);
+            await page.GotoAsync($"{application.BaseUrl}/settings");
+            await page.Locator("input[aria-label='This device name']").WaitForAsync();
+            return page;
+        }
+    }
+
+    private Task<IBrowser> LaunchAsync(string device) => (device == "phone" ? Playwright.Webkit : Playwright.Chromium).LaunchAsync();
+
+    private static Task<IBrowserContext> NewContextAsync(IBrowser browser, string device, ColorScheme theme)
+    {
         var phone = device == "phone";
-        await using var browser = await (phone ? Playwright.Webkit : Playwright.Chromium).LaunchAsync();
-        await using var context = await browser.NewContextAsync(new()
+        return browser.NewContextAsync(new()
         {
             ViewportSize = phone ? new() { Width = 440, Height = 956 } : new() { Width = 1080, Height = 1920 },
             DeviceScaleFactor = phone ? 3 : 1,
@@ -36,6 +88,13 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
             ColorScheme = theme,
             ReducedMotion = ReducedMotion.Reduce
         });
+    }
+
+    private async Task<List<string>> InspectScreensAsync(string device, ColorScheme theme)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await using var browser = await LaunchAsync(device);
+        await using var context = await NewContextAsync(browser, device, theme);
         var page = await context.NewPageAsync();
         page.SetDefaultTimeout(30_000);
         var problems = new List<string>();
@@ -48,42 +107,42 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
                 .First.WaitForAsync(new() { Timeout = 30_000 });
             // The test catalog only has short descriptions; a real one is longer than the three lines a card shows.
             await page.EvaluateAsync("document.querySelectorAll('.card-description').forEach((element, index) => { if (index % 2 === 0) element.textContent = 'A long description that needs more room than a card has. '.repeat(12); })");
-            await InspectAsync(name);
+            await InspectAsync(page, device, theme, name, problems);
         }
 
         await page.GotoAsync(application.BaseUrl);
         await page.Locator("[data-testid='premiere-card']").First.WaitForAsync(new() { Timeout = 30_000 });
         await page.GetByRole(AriaRole.Button, new() { Name = "Open tools and actions" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Use comfortable cards" })).ToBeVisibleAsync();
-        await InspectAsync("actions");
+        await InspectAsync(page, device, theme, "actions", problems);
         await page.Keyboard.PressAsync("Escape");
         await page.Locator(".filter-open-button").ClickAsync();
         await Expect(page.Locator("[data-testid='filter-pane']")).ToBeVisibleAsync();
-        await InspectAsync("filters");
+        await InspectAsync(page, device, theme, "filters", problems);
 
         output.WriteLine($"{device} {theme}: {clock.ElapsedMilliseconds} ms.");
         return problems;
+    }
 
-        async Task InspectAsync(string screen)
-        {
-            var folder = Path.Combine(BrowserAppFixture.FindRepositoryRoot(), "artifacts", "screenshots");
-            Directory.CreateDirectory(folder);
-            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"{device}-{theme.ToString().ToLowerInvariant()}-{screen}.png") });
+    private static async Task InspectAsync(IPage page, string device, ColorScheme theme, string screen, List<string> problems)
+    {
+        var folder = Path.Combine(BrowserAppFixture.FindRepositoryRoot(), "artifacts", "screenshots");
+        Directory.CreateDirectory(folder);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"{device}-{theme.ToString().ToLowerInvariant()}-{screen}.png") });
 
-            if (await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1"))
-                problems.Add($"{device} {theme} {screen}: the page scrolls sideways.");
-            // Text that is cut off must end at the content edge: an overflowing line stays visible inside the padding.
-            var clipped = await page.EvaluateAsync<int>("""
-                [...document.querySelectorAll('.card-description')].filter(element =>
-                    element.scrollHeight > element.clientHeight + 1 && parseFloat(getComputedStyle(element).paddingBottom) > 0).length
-                """);
-            if (clipped > 0) problems.Add($"{device} {theme} {screen}: {clipped} descriptions show part of a cut-off line.");
-            // Every card uses the same markup, so the scan covers the first ones only; all of them take four times as long.
-            await page.EvaluateAsync("document.querySelectorAll('[data-testid=\"premiere-card\"]').forEach((card, index) => card.toggleAttribute('data-scan-skipped', index >= 6))");
-            var axe = await page.RunAxe(new Deque.AxeCore.Commons.AxeRunContext { Exclude = [new("[data-scan-skipped]")] },
-                new Deque.AxeCore.Commons.AxeRunOptions { ResultTypes = new HashSet<Deque.AxeCore.Commons.ResultType> { Deque.AxeCore.Commons.ResultType.Violations } });
-            problems.AddRange(axe.Violations.Where(violation => violation.Impact is "critical" or "serious")
-                .SelectMany(violation => violation.Nodes.Select(node => $"{device} {theme} {screen}: {violation.Id}: {node.Target} {node.Html}")));
-        }
+        if (await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1"))
+            problems.Add($"{device} {theme} {screen}: the page scrolls sideways.");
+        // Text that is cut off must end at the content edge: an overflowing line stays visible inside the padding.
+        var clipped = await page.EvaluateAsync<int>("""
+            [...document.querySelectorAll('.card-description')].filter(element =>
+                element.scrollHeight > element.clientHeight + 1 && parseFloat(getComputedStyle(element).paddingBottom) > 0).length
+            """);
+        if (clipped > 0) problems.Add($"{device} {theme} {screen}: {clipped} descriptions show part of a cut-off line.");
+        // Every card uses the same markup, so the scan covers the first ones only; all of them take four times as long.
+        await page.EvaluateAsync("document.querySelectorAll('[data-testid=\"premiere-card\"]').forEach((card, index) => card.toggleAttribute('data-scan-skipped', index >= 6))");
+        var axe = await page.RunAxe(new Deque.AxeCore.Commons.AxeRunContext { Exclude = [new("[data-scan-skipped]")] },
+            new Deque.AxeCore.Commons.AxeRunOptions { ResultTypes = new HashSet<Deque.AxeCore.Commons.ResultType> { Deque.AxeCore.Commons.ResultType.Violations } });
+        problems.AddRange(axe.Violations.Where(violation => violation.Impact is "critical" or "serious")
+            .SelectMany(violation => violation.Nodes.Select(node => $"{device} {theme} {screen}: {violation.Id}: {node.Target} {node.Html}")));
     }
 }

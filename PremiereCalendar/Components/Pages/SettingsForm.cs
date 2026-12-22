@@ -53,12 +53,13 @@ public sealed class SettingsForm
 
     public SettingsForm(IntegrationSettings stored)
     {
-        _stored = stored.Copy();
-        _revision = stored.Revision;
-        Values = stored.Copy();
-        if (Values.Sources.Simkl.MinimumActivityCheckMinutes is null or <= 0) Values.Sources.Simkl.MinimumActivityCheckMinutes = 30;
         TvmazeScheduleCountries = string.Join(", ", stored.Sources.Tvmaze.ScheduleCountries);
         WatchmodeRegions = string.Join(", ", stored.Sources.Watchmode.Regions);
+        _revision = stored.Revision;
+        // As a save writes them. Otherwise a default that another page only wrote down looks like a change.
+        _stored = stored.Copy();
+        Normalize(_stored);
+        Values = _stored.Copy();
         EditContext = new EditContext(Values);
         EditContext.OnFieldChanged += (_, _) => MarkChanged();
     }
@@ -190,7 +191,7 @@ public sealed class SettingsForm
     /// <summary>The parts that hold other values in the store than when this page read or saved them last.</summary>
     public IReadOnlyList<string> ChangedElsewhere(IntegrationSettings current)
     {
-        return Parts(_stored).Zip(Parts(current))
+        return Parts(_stored).Zip(Parts(new SettingsForm(current)._stored))
             .Where(pair => JsonSerializer.Serialize(pair.First.Value) != JsonSerializer.Serialize(pair.Second.Value))
             .Select(pair => pair.First.Name)
             .ToArray();
@@ -210,16 +211,15 @@ public sealed class SettingsForm
     public object? SimklTokenEdit => _secrets.GetValueOrDefault(SecretField.SimklAccessToken);
 
     /// <summary>
-    /// The returned token was stored on top of <paramref name="before"/>. It replaces the token on this page, but not one
-    /// that was typed or cleared after <paramref name="editBefore"/>.
+    /// The returned token was stored. It replaces the token on this page, but not one that was typed or cleared after
+    /// <paramref name="editBefore"/>.
     /// </summary>
-    public void AcceptSimklToken(IntegrationSettings saved, long before, object? editBefore)
+    public void AcceptSimklToken(IntegrationSettings saved, object? editBefore)
     {
         var simkl = saved.Sources.Simkl;
         if (_stored.Sources.Simkl.ClientId.Trim() != simkl.ClientId.Trim()) return;
 
         _stored.Sources.Simkl.AccessToken = simkl.AccessToken;
-        if (_revision == before) _revision = saved.Revision;
         if (editBefore is not null && ReferenceEquals(SimklTokenEdit, editBefore)) _secrets.Remove(SecretField.SimklAccessToken);
     }
 

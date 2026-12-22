@@ -83,6 +83,7 @@ internal sealed class DeterministicBrowserFilterCatalogService : IFilterCatalogS
 
 internal sealed class DeterministicBrowserIntegrationSettingsStore : IIntegrationSettingsStore
 {
+    private readonly Lock _gate = new();
     private IntegrationSettings _settings = new()
     {
         Sources = new SourceIntegrationSettings
@@ -92,11 +93,19 @@ internal sealed class DeterministicBrowserIntegrationSettingsStore : IIntegratio
     };
 
     public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(_settings);
+    {
+        lock (_gate) return Task.FromResult(_settings.Copy());
+    }
 
+    // Like the database store: settings that were read before the last save are refused.
     public Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
     {
-        _settings = settings;
-        return Task.CompletedTask;
+        lock (_gate)
+        {
+            if (settings.Revision != _settings.Revision) return Task.FromException(new SettingsChangedException());
+            settings.Revision++;
+            _settings = settings.Copy();
+            return Task.CompletedTask;
+        }
     }
 }
