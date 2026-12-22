@@ -39,7 +39,7 @@ for the complete source-bound release gates in [Releasing](Releasing.md).
 
 Normal automated tests must not call live external providers. TMDb, OMDb, TVmaze, Fanart.tv, Trakt, Watchmode, SIMKL, TheTVDB, Wikimedia, Sonarr, and Radarr behavior must be covered with fake HTTP handlers, test doubles, and JSON fixtures.
 
-Supported application acceptance uses the SDK pinned by `global.json` in the Linux development image inside Ubuntu 24.04 on WSL, through the script described under [Run](#run). An installed native SDK does not replace that container qualification. The runner is xUnit.net 4.0.3 (package `xunit.v3`) on Microsoft.Testing.Platform v2; the test projects are executables and `Microsoft.NET.Test.Sdk` and `coverlet.collector` are no longer used (Playwright uses `Microsoft.Playwright.Xunit.v3`). For acceptance that includes browser timing budgets, run the suites one at a time; running the memory/CPU-intensive service fixtures concurrently with Playwright can distort those timings. Keep all existing assertions unchanged. See [speed and reliability validation](SpeedReliabilityValidation.md) for the measured workload, PostgreSQL and container evidence, and review results.
+Supported application acceptance uses the SDK pinned by `global.json` in the Linux development image inside Ubuntu 24.04 on WSL, through the script described under [Run](#run). An installed native SDK does not replace that container qualification. The runner is xUnit.net 4.0.4 (package `xunit.v3`) on Microsoft.Testing.Platform v2; the test projects are executables and `Microsoft.NET.Test.Sdk` and `coverlet.collector` are no longer used (Playwright uses `Microsoft.Playwright.Xunit.v3`). For acceptance that includes browser timing budgets, run the suites one at a time; running the memory/CPU-intensive service fixtures concurrently with Playwright can distort those timings. Keep all existing assertions unchanged. See [speed and reliability validation](SpeedReliabilityValidation.md) for the measured workload, PostgreSQL and container evidence, and review results.
 
 ## Layers
 
@@ -510,7 +510,7 @@ $distro = 'PC-MARC-Dev'   # Ubuntu-24.04 on WINDOWS11-VM
 $dockerfile = Join-Path (git rev-parse --show-toplevel) 'eng/browser-image/Dockerfile'
 $df = (Get-Content -Raw $dockerfile) -replace "`r", ''
 $hash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($df))) -replace '-', '').ToLowerInvariant().Substring(0, 12)
-$browserImage = "premierecalendar-ci-browser:1.65.2-resolute-$hash"
+$browserImage = "premierecalendar-ci-browser:1.66.1-resolute-$hash"
 $df | wsl.exe -d $distro --exec docker -H unix:///var/run/docker.sock build --platform linux/amd64 --pull -t $browserImage -
 ```
 

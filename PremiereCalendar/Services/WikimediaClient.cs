@@ -166,20 +166,20 @@ public sealed class WikimediaClient : IWikimediaClient
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new(null, IsSuccess: false);
+            return new(null, IsSuccess: false, new("timeout"));
         }
         catch (OperationCanceledException)
         {
             outcome = "cancelled";
             throw;
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            return new(null, IsSuccess: false);
+            return new(null, IsSuccess: false, ProviderFailure.FromException(exception));
         }
         catch (JsonException)
         {
-            return new(null, IsSuccess: false);
+            return new(null, IsSuccess: false, new("invalid_response"));
         }
         finally
         {
@@ -302,8 +302,13 @@ public sealed class WikimediaClient : IWikimediaClient
         if (!claims.TryGetProperty(propertyId, out var propertyClaims)) return new(null, true);
         if (propertyClaims.ValueKind != JsonValueKind.Array) return new(null, false);
         var malformed = false;
+        string? normal = null;
         foreach (var claim in propertyClaims.EnumerateArray())
         {
+            // Wikidata keeps superseded statements: a deprecated value is wrong and a preferred one replaces the others.
+            var rank = claim.ValueKind == JsonValueKind.Object && claim.TryGetProperty("rank", out var rankValue)
+                && rankValue.ValueKind == JsonValueKind.String ? rankValue.GetString() : null;
+            if (rank == "deprecated") continue;
             if (claim.ValueKind == JsonValueKind.Object && claim.TryGetProperty("mainsnak", out var mainSnak)
                 && mainSnak.ValueKind == JsonValueKind.Object
                 && mainSnak.TryGetProperty("datavalue", out var dataValue)
@@ -311,13 +316,15 @@ public sealed class WikimediaClient : IWikimediaClient
                 && dataValue.TryGetProperty("value", out var value)
                 && value.ValueKind == JsonValueKind.String)
             {
-                return new(value.GetString(), true);
+                if (rank == "preferred") return new(value.GetString(), true);
+                normal ??= value.GetString();
+                continue;
             }
             if (claim.ValueKind != JsonValueKind.Object || !claim.TryGetProperty("mainsnak", out var snak)
                 || snak.ValueKind != JsonValueKind.Object || !snak.TryGetProperty("snaktype", out var snakType)
                 || snakType.ValueKind != JsonValueKind.String || snakType.GetString() is not ("novalue" or "somevalue")) malformed = true;
         }
-        return new(null, !malformed);
+        return new(normal, normal is not null || !malformed);
     }
 
     private CacheFence GetCacheFence(string id)

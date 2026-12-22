@@ -405,13 +405,13 @@ public sealed class SettingsPageTests : BunitContext
 
         component.WaitForAssertion(() => Assert.Equal(1, arr.SonarrCallCount));
         component.Find("input[aria-label='Sonarr URL']").Change("http://evil.example/");
-        component.Find("button[aria-label='Load Sonarr quality profiles and root folders']").Click();
+        component.Find("button[aria-label='Load Sonarr options: quality profiles and root folders']").Click();
 
         component.WaitForAssertion(() => Assert.Contains("Sonarr API key required", component.Markup));
         Assert.Equal(1, arr.SonarrCallCount);
 
         component.Find("input[aria-label='Sonarr API key']").Change("typed-sonarr-key");
-        component.Find("button[aria-label='Load Sonarr quality profiles and root folders']").Click();
+        component.Find("button[aria-label='Load Sonarr options: quality profiles and root folders']").Click();
 
         component.WaitForAssertion(() =>
         {
@@ -660,11 +660,11 @@ public sealed class SettingsPageTests : BunitContext
 
         component.WaitForAssertion(() => Assert.Equal("stored-sonarr-key", arr.LastSonarrApiKey));
 
-        component.Find("button[aria-label='Load Sonarr quality profiles and root folders']").Click();
+        component.Find("button[aria-label='Load Sonarr options: quality profiles and root folders']").Click();
         component.WaitForAssertion(() => Assert.Equal("stored-sonarr-key", arr.LastSonarrApiKey));
 
         component.Find("input[aria-label='Sonarr API key']").Change("typed-sonarr-key");
-        component.Find("button[aria-label='Load Sonarr quality profiles and root folders']").Click();
+        component.Find("button[aria-label='Load Sonarr options: quality profiles and root folders']").Click();
 
         component.WaitForAssertion(() => Assert.Equal("typed-sonarr-key", arr.LastSonarrApiKey));
         Assert.Equal("stored-sonarr-key", store.Settings.Sonarr.ApiKey);
@@ -806,8 +806,8 @@ public sealed class SettingsPageTests : BunitContext
 
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
 
-        component.Find("button[aria-label='Load Sonarr quality profiles and root folders']").Click();
-        component.Find("button[aria-label='Load Radarr quality profiles and root folders']").Click();
+        component.Find("button[aria-label='Load Sonarr options: quality profiles and root folders']").Click();
+        component.Find("button[aria-label='Load Radarr options: quality profiles and root folders']").Click();
 
         component.WaitForAssertion(() =>
         {
@@ -837,6 +837,53 @@ public sealed class SettingsPageTests : BunitContext
             Assert.Equal("omdb-key", store.Settings.Sources.Omdb.ApiKey);
         });
     }
+
+    [Theory]
+    [InlineData("Sonarr quality profile", "7")]
+    [InlineData("Sonarr series type", "anime")]
+    [InlineData("Sonarr monitor mode", "future")]
+    [InlineData("Radarr quality profile", "6")]
+    [InlineData("Radarr minimum availability", "announced")]
+    public void SettingsPage_ChangedLibraryAppDropdownShowsUnsavedChanges(string label, string value)
+    {
+        Services.AddSingleton<IIntegrationSettingsStore>(new FakeIntegrationSettingsStore { Settings = ConfiguredLibraryApps(4, 5) });
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.WaitForAssertion(() => Assert.Contains("All changes saved", component.Find(".settings-dirty").TextContent));
+
+        component.Find($"select[aria-label='{label}']").Change(value);
+
+        Assert.Contains("Unsaved changes", component.Find(".settings-dirty").TextContent);
+    }
+
+    [Fact]
+    public void SettingsPage_AutoSelectedLibraryAppDefaultsShowUnsavedChanges()
+    {
+        Services.AddSingleton<IIntegrationSettingsStore>(new FakeIntegrationSettingsStore { Settings = ConfiguredLibraryApps(null, 5) });
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Equal("4", component.Find("select[aria-label='Sonarr quality profile']").GetAttribute("value"));
+            Assert.Contains("Unsaved changes", component.Find(".settings-dirty").TextContent);
+        });
+    }
+
+    private static IntegrationSettings ConfiguredLibraryApps(int? sonarrProfile, int? radarrProfile) => new()
+    {
+        Sonarr = new SonarrIntegrationSettings
+        {
+            Enabled = true, BaseUrl = "http://sonarr.test/", ApiKey = "sonarr-key", RootFolderPath = "/series", QualityProfileId = sonarrProfile
+        },
+        Radarr = new RadarrIntegrationSettings
+        {
+            Enabled = true, BaseUrl = "http://radarr.test/", ApiKey = "radarr-key", RootFolderPath = "/movies", QualityProfileId = radarrProfile
+        }
+    };
 
     [Fact]
     public void SettingsPage_RendersClearSimklConnectionFlowAndRecommendedActivityInterval()
@@ -1009,6 +1056,42 @@ public sealed class SettingsPageTests : BunitContext
             Assert.Equal(1, simklClient.CheckPinCodeCallCount);
             Assert.Equal("ABCD-EFGH", simklClient.LastCheckedUserCode);
         });
+    }
+
+    [Fact]
+    public async Task SettingsPage_LateSimklRejectionDoesNotHideASavedToken()
+    {
+        var store = new FakeIntegrationSettingsStore
+        {
+            Settings = new IntegrationSettings
+            {
+                Sources = new SourceIntegrationSettings
+                {
+                    Simkl = new SimklSourceSettings { Enabled = true, ClientId = "simkl-client-id", ClientSecret = "simkl-client-secret" }
+                }
+            }
+        };
+        var manualCheck = new TaskCompletionSource<SimklPinStatusResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var simklClient = new FakeSimklClient
+        {
+            PinCodeResult = new SimklPinCodeResult(true, "ABCD-EFGH", "https://simkl.com/pin/", ExpiresInSeconds: 60, IntervalSeconds: 1),
+            PinStatusResult = new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"),
+            FirstCheck = manualCheck.Task
+        };
+        Services.AddSingleton<IIntegrationSettingsStore>(store);
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(simklClient);
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        var click = component.Find("button[aria-label='Save SIMKL token after authorization']").ClickAsync(new());
+        // The automatic check finishes first and saves the token; SIMKL then rejects the used code for the manual check.
+        component.WaitForAssertion(() => Assert.Equal("simkl-access-token", store.Settings.Sources.Simkl.AccessToken), TimeSpan.FromSeconds(5));
+
+        manualCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Failed, Message: "The code is no longer valid."));
+        await click;
+
+        Assert.Contains("Connected", component.Find("[data-testid='simkl-auth-status']").TextContent);
+        Assert.DoesNotContain("The code is no longer valid.", component.Markup);
     }
 
     [Fact]
@@ -1287,7 +1370,7 @@ public sealed class SettingsPageTests : BunitContext
             Assert.NotEmpty(component.FindAll("[data-testid='view-sync-me-badge']"));
         });
         component.Find("input[aria-label='New view sync group name']").Change("Bedroom");
-        component.Find("button[aria-label='Create view sync group']").Click();
+        component.Find("button[aria-label='Create group for view sync']").Click();
         component.Find("button[aria-label='Ungroup this device']").Click();
 
         component.WaitForAssertion(() =>
@@ -1519,6 +1602,7 @@ public sealed class SettingsPageTests : BunitContext
         public SimklPinStatusResult PinStatusResult { get; set; } = new(SimklPinStatus.Pending);
         public Queue<SimklPinStatusResult> PinStatusResults { get; } = new();
         public Queue<Exception> PinStatusFailures { get; } = new();
+        public Task<SimklPinStatusResult>? FirstCheck { get; init; }
 
         public int RequestPinCodeCallCount { get; private set; }
         public int CheckPinCodeCallCount { get; private set; }
@@ -1539,6 +1623,11 @@ public sealed class SettingsPageTests : BunitContext
         {
             CheckPinCodeCallCount++;
             LastCheckedUserCode = userCode;
+            if (CheckPinCodeCallCount == 1 && FirstCheck is not null)
+            {
+                return FirstCheck;
+            }
+
             if (PinStatusFailures.Count > 0)
             {
                 throw PinStatusFailures.Dequeue();

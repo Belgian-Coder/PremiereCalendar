@@ -81,12 +81,14 @@ function observeLazyImages(roots = [document]) {
 }
 
 function cleanupObservedLazyImage(image) {
-  if (!observedLazyImages.has(image)) {
+  // A card that only moved (new sort order) is reported as removed and added; it must stay observed.
+  if (image.isConnected || !observedLazyImages.has(image)) {
     return;
   }
 
   window.premiereCalendarLazyImageObserver.unobserve(image);
   observedLazyImages.delete(image);
+  image.dataset.lazyObserved = "false";
 }
 
 function cleanupDetachedLazyImages(roots = []) {
@@ -113,10 +115,6 @@ function cleanupDetachedLazyImages(roots = []) {
   }
 
   for (const image of Array.from(observedLazyImages)) {
-    if (document.documentElement.contains(image)) {
-      continue;
-    }
-
     cleanupObservedLazyImage(image);
   }
 }

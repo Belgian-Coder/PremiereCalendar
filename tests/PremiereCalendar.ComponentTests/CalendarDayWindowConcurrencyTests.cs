@@ -153,6 +153,32 @@ public sealed class CalendarDayWindowConcurrencyTests : BunitContext
         AssertWindow(component, 1, 40, 45);
     }
 
+    [Theory]
+    [InlineData(8, 1, 8)] // Fewer items than the trimmed slice: everything fits from the start.
+    [InlineData(25, 11, 25)] // One slice stays trimmed; the rest is mounted again.
+    public async Task ShrinkingItemsBelowAScrolledWindow_KeepsAFullBatchMountedInBothDirections(int total, int first, int last)
+    {
+        var component = RenderDay();
+        for (var move = 0; move < 2; move++) await component.Find("[data-day-load-more]").ClickAsync(new MouseEventArgs());
+        AssertWindow(component, 21, 60);
+
+        // Item 25 or 8 keeps an overlap with the mounted cards, as when a source filter hides most of a day.
+        var items = Items(80).Skip(total == 8 ? 20 : 0).Take(total).ToArray();
+        component.Render(parameters => parameters.Add(x => x.Items, items).Add(x => x.InitialVisibleCount, 10));
+
+        string?[] Mounted() => component.FindAll("[data-testid='premiere-card']").Select(card => card.GetAttribute("data-canonical-id")).ToArray();
+        Assert.Equal(items[(first - 1)..last].Select(item => item.CanonicalId), Mounted());
+        if (first == 1)
+        {
+            Assert.Empty(component.FindAll("[data-day-window-spacer]"));
+            return;
+        }
+
+        await component.Find("[data-day-load-previous]").ClickAsync(new MouseEventArgs());
+        Assert.Equal(items[..15].Select(item => item.CanonicalId), Mounted());
+        Assert.Empty(component.FindAll("[data-day-window-spacer]"));
+    }
+
     private IRenderedComponent<CalendarDay> RenderDay()
     {
         var day = new DateOnly(2026, 5, 4);

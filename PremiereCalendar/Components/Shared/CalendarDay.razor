@@ -308,7 +308,11 @@
             _visibleCount = _visibleCount <= 0
                 ? InitialCount
                 : Math.Min(Items.Count, Math.Max(_visibleCount, InitialCount));
-            _windowStart = Math.Min(_windowStart, Math.Max(0, _visibleCount - 1));
+            // Fewer items can leave (almost) nothing mounted below the trimmed ones: mount trimmed slices again.
+            while (_trimmedSlices.Count > 0 && MountedItemCount < InitialCount)
+            {
+                RestoreTrimmedSlice();
+            }
         }
 
         if (!itemsChanged)
@@ -382,12 +386,17 @@
             return;
         }
 
-        var restored = _trimmedSlices.Pop();
-        _windowStart = Math.Max(0, _windowStart - restored.ItemCount);
-        _visibleCount = Math.Max(_windowStart, _visibleCount - restored.ItemCount);
-        _trimmedHeightPx = Math.Max(0, _trimmedHeightPx - restored.HeightPx);
+        _visibleCount -= RestoreTrimmedSlice();
         RebuildVisiblePartitions();
         _shouldRender = true;
+    }
+
+    private int RestoreTrimmedSlice()
+    {
+        var restored = _trimmedSlices.Pop();
+        _windowStart = Math.Max(0, _windowStart - restored.ItemCount);
+        _trimmedHeightPx = Math.Max(0, _trimmedHeightPx - restored.HeightPx);
+        return restored.ItemCount;
     }
 
     private async Task<double> MeasureTrimHeightAsync(int itemCount)

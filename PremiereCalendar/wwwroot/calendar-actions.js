@@ -9,7 +9,8 @@
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        // Safari reads the blob after the click returns; revoking it at once can cancel or empty the download.
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     };
 
     const copyText = async (text) => {

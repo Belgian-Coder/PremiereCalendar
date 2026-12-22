@@ -207,6 +207,30 @@ public sealed class ArrIntegrationServiceTests
     }
 
     [Fact]
+    public async Task AddAsync_ReportsAnEnabledAppWithoutApiKeyAsAFailedAdd()
+    {
+        var service = new ArrIntegrationService(
+            new HttpClient(new FakeHttpMessageHandler(_ => throw new InvalidOperationException("No request expected."))),
+            new FakeIntegrationSettingsStore(new IntegrationSettings
+            {
+                Sonarr = new SonarrIntegrationSettings { Enabled = true, BaseUrl = "http://sonarr.test/" },
+                Radarr = new RadarrIntegrationSettings { Enabled = true, BaseUrl = "http://radarr.test/" }
+            }),
+            NullLogger<ArrIntegrationService>.Instance);
+
+        foreach (var (media, target) in new[] { (PremiereMediaType.Movie, ArrIntegrationTarget.Radarr), (PremiereMediaType.Series, ArrIntegrationTarget.Sonarr) })
+        {
+            var result = await service.AddAsync(new PremiereItem
+            {
+                CanonicalId = "item:1", MediaType = media, TmdbId = 1, TvdbId = 2, Title = "Title", PremiereDate = new DateOnly(2026, 5, 4)
+            }, TestContext.Current.CancellationToken);
+            Assert.False(result.Succeeded);
+            Assert.Equal(target, result.Target);
+            Assert.Contains(target.ToString(), result.Message);
+        }
+    }
+
+    [Fact]
     public async Task AddAsync_ReturnsClearSonarrFailureWhenTvdbIdIsMissing()
     {
         var service = new ArrIntegrationService(

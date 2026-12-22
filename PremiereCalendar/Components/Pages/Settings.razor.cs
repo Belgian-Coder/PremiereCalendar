@@ -1065,6 +1065,12 @@ public partial class Settings
     private async Task<bool> CheckSimklAuthorizationCoreAsync(string userCode, bool showToast, CancellationToken cancellationToken)
     {
         var result = await SimklClient.CheckPinCodeAsync(userCode, cancellationToken);
+        if (result.Status != SimklPinStatus.Authorized && _simklPinCode?.UserCode != userCode)
+        {
+            // The automatic and the manual check can overlap: the other one already finished this code, or a newer code replaced it.
+            return true;
+        }
+
         switch (result.Status)
         {
             case SimklPinStatus.Authorized when !string.IsNullOrWhiteSpace(result.AccessToken):
@@ -1190,8 +1196,10 @@ public partial class Settings
             _sonarrOptions = await ArrService.GetSonarrOptionsAsync(
                 _settings.Sonarr with { ApiKey = EffectiveSecret(SecretField.SonarrApiKey) },
                 timeoutCts?.Token ?? default);
+            var selected = (_settings.Sonarr.RootFolderPath, _settings.Sonarr.QualityProfileId);
             _settings.Sonarr.RootFolderPath = FirstRootIfEmpty(_settings.Sonarr.RootFolderPath, _sonarrOptions);
             _settings.Sonarr.QualityProfileId ??= _sonarrOptions.QualityProfiles.FirstOrDefault()?.Id;
+            _isDirty |= selected != (_settings.Sonarr.RootFolderPath, _settings.Sonarr.QualityProfileId);
             if (showToast)
             {
                 ShowToast(ToastKind.Success, "Sonarr connected", "Root folders and quality profiles were loaded.");
@@ -1234,8 +1242,10 @@ public partial class Settings
             _radarrOptions = await ArrService.GetRadarrOptionsAsync(
                 _settings.Radarr with { ApiKey = EffectiveSecret(SecretField.RadarrApiKey) },
                 timeoutCts?.Token ?? default);
+            var selected = (_settings.Radarr.RootFolderPath, _settings.Radarr.QualityProfileId);
             _settings.Radarr.RootFolderPath = FirstRootIfEmpty(_settings.Radarr.RootFolderPath, _radarrOptions);
             _settings.Radarr.QualityProfileId ??= _radarrOptions.QualityProfiles.FirstOrDefault()?.Id;
+            _isDirty |= selected != (_settings.Radarr.RootFolderPath, _settings.Radarr.QualityProfileId);
             if (showToast)
             {
                 ShowToast(ToastKind.Success, "Radarr connected", "Root folders and quality profiles were loaded.");

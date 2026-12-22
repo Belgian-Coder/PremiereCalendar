@@ -131,12 +131,14 @@ function repumpWhenWindowSettles(day) {
 }
 
 function cleanupObservedDayAutoloadSentinel(sentinel) {
-  if (!observedDayAutoloadSentinels.has(sentinel)) {
+  // An element that only moved is reported as removed and added; it must stay observed.
+  if (sentinel.isConnected || !observedDayAutoloadSentinels.has(sentinel)) {
     return;
   }
 
   window.premiereCalendarDayAutoloadObserver.unobserve(sentinel);
   observedDayAutoloadSentinels.delete(sentinel);
+  sentinel.dataset.autoloadObserved = "false";
 }
 
 function cleanupDetachedDayAutoloadSentinels(roots = []) {
@@ -163,10 +165,6 @@ function cleanupDetachedDayAutoloadSentinels(roots = []) {
   }
 
   for (const sentinel of Array.from(observedDayAutoloadSentinels)) {
-    if (document.documentElement.contains(sentinel)) {
-      continue;
-    }
-
     cleanupObservedDayAutoloadSentinel(sentinel);
   }
 }

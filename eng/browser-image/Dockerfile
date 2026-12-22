@@ -7,7 +7,7 @@
 # Build and run commands: docs/Testing.md ("Prepared browser image").
 FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS sdk
 
-FROM mcr.microsoft.com/playwright/dotnet:v1.65.2-resolute@sha256:c0ba684c703cd8fe1f7fdb24a549e0d2795d3a666ab324bdcbd0d3400d2b7381
+FROM mcr.microsoft.com/playwright/dotnet:v1.66.1-resolute@sha256:cc8193ae7319c3d0b684e759227707f5468e48588492b1fc0f53c57b5042ebec
 COPY --from=sdk /usr/share/dotnet/ /usr/share/dotnet/
 ENV DOTNET_ROOT=/usr/share/dotnet \
     PATH=/usr/share/dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

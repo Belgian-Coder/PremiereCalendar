@@ -273,6 +273,7 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var isHeader = true;
+        var hasRating = false;
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             if (isHeader)
@@ -286,7 +287,11 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
                 continue;
             }
 
+            hasRating = true;
             yield return record;
         }
+
+        // The import replaces every saved rating, so an empty or changed dataset must fail instead of removing them all.
+        if (!hasRating) throw new InvalidDataException("IMDb ratings dataset contained no usable rating.");
     }
 }

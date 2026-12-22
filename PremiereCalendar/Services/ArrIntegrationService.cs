@@ -66,10 +66,9 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             return new ArrAddResult(false, false, ArrIntegrationTarget.Radarr, item.Title, "Radarr is disabled.");
         }
 
-        EnsureConfigured(settings.BaseUrl, settings.ApiKey, "Radarr");
-
         try
         {
+            EnsureConfigured(settings.BaseUrl, settings.ApiKey, "Radarr");
             var existing = await GetJsonAsync<List<RadarrMovieLookupDto>>(
                 settings.BaseUrl,
                 settings.ApiKey,
@@ -150,8 +149,6 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             return new ArrAddResult(false, false, ArrIntegrationTarget.Sonarr, item.Title, "Sonarr is disabled.");
         }
 
-        EnsureConfigured(settings.BaseUrl, settings.ApiKey, "Sonarr");
-
         if (item.TvdbId is not > 0)
         {
             return new ArrAddResult(false, false, ArrIntegrationTarget.Sonarr, item.Title, "Sonarr needs a TVDB ID for series adds. This item has no TVDB ID yet.");
@@ -159,6 +156,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
 
         try
         {
+            EnsureConfigured(settings.BaseUrl, settings.ApiKey, "Sonarr");
             var existing = await GetJsonAsync<List<SonarrSeriesLookupDto>>(
                 settings.BaseUrl,
                 settings.ApiKey,

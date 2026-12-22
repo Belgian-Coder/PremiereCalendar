@@ -244,7 +244,7 @@
                                 </label>
                                 <button class="tool-button settings-secondary"
                                         type="button"
-                                        aria-label="Create view sync group"
+                                        aria-label="Create group for view sync"
                                         @onclick="CreateViewSyncGroupAsync"
                                         disabled="@_isCreatingViewSyncGroup">
                                     @(_isCreatingViewSyncGroup ? "Creating..." : "Create group")
@@ -393,7 +393,7 @@
                         {
                             <label>
                                 <span>Quality profile</span>
-                                <select class="settings-input" aria-label="Sonarr quality profile" @bind="_settings.Sonarr.QualityProfileId">
+                                <InputSelect class="settings-input" aria-label="Sonarr quality profile" @bind-Value="_settings.Sonarr.QualityProfileId">
                                     <option value="">Select a profile</option>
                                     @if (_settings.Sonarr.QualityProfileId is > 0
                                                                     && !_sonarrOptions.QualityProfiles.Any(profile => profile.Id == _settings.Sonarr.QualityProfileId.Value))
@@ -404,7 +404,7 @@
                                     {
                                         <option value="@profile.Id">@profile.Name</option>
                                     }
-                                </select>
+                                </InputSelect>
                             </label>
                         }
                         else
@@ -431,16 +431,16 @@
 
                         <label>
                             <span>Series type</span>
-                            <select class="settings-input" aria-label="Sonarr series type" @bind="_settings.Sonarr.SeriesType">
+                            <InputSelect class="settings-input" aria-label="Sonarr series type" @bind-Value="_settings.Sonarr.SeriesType">
                                 <option value="standard">Standard</option>
                                 <option value="daily">Daily</option>
                                 <option value="anime">Anime</option>
-                            </select>
+                            </InputSelect>
                         </label>
 
                         <label>
                             <span>Monitor</span>
-                            <select class="settings-input" aria-label="Sonarr monitor mode" @bind="_settings.Sonarr.Monitor">
+                            <InputSelect class="settings-input" aria-label="Sonarr monitor mode" @bind-Value="_settings.Sonarr.Monitor">
                                 <option value="all">All episodes</option>
                                 <option value="future">Future episodes</option>
                                 <option value="missing">Missing episodes</option>
@@ -448,7 +448,7 @@
                                 <option value="firstSeason">First season</option>
                                 <option value="latestSeason">Latest season</option>
                                 <option value="none">None</option>
-                            </select>
+                            </InputSelect>
                         </label>
 
                         <label class="switch-row">
@@ -462,7 +462,7 @@
                         </label>
                     </div>
 
-                    <button class="tool-button settings-secondary" type="button" aria-label="Load Sonarr quality profiles and root folders" @onclick="LoadSonarrOptionsAsync" disabled="@_isLoadingSonarr">
+                    <button class="tool-button settings-secondary" type="button" aria-label="Load Sonarr options: quality profiles and root folders" @onclick="LoadSonarrOptionsAsync" disabled="@_isLoadingSonarr">
                         @(_isLoadingSonarr ? "Loading Sonarr..." : "Load Sonarr options")
                     </button>
                 </article>
@@ -514,7 +514,7 @@
                         {
                             <label>
                                 <span>Quality profile</span>
-                                <select class="settings-input" aria-label="Radarr quality profile" @bind="_settings.Radarr.QualityProfileId">
+                                <InputSelect class="settings-input" aria-label="Radarr quality profile" @bind-Value="_settings.Radarr.QualityProfileId">
                                     <option value="">Select a profile</option>
                                     @if (_settings.Radarr.QualityProfileId is > 0
                                                                     && !_radarrOptions.QualityProfiles.Any(profile => profile.Id == _settings.Radarr.QualityProfileId.Value))
@@ -525,7 +525,7 @@
                                     {
                                         <option value="@profile.Id">@profile.Name</option>
                                     }
-                                </select>
+                                </InputSelect>
                             </label>
                         }
                         else
@@ -552,12 +552,12 @@
 
                         <label>
                             <span>Minimum availability</span>
-                            <select class="settings-input" aria-label="Radarr minimum availability" @bind="_settings.Radarr.MinimumAvailability">
+                            <InputSelect class="settings-input" aria-label="Radarr minimum availability" @bind-Value="_settings.Radarr.MinimumAvailability">
                                 <option value="announced">Announced</option>
                                 <option value="inCinemas">In cinemas</option>
                                 <option value="released">Released</option>
                                 <option value="preDB">PreDB</option>
-                            </select>
+                            </InputSelect>
                         </label>
 
                         <label class="switch-row">
@@ -571,7 +571,7 @@
                         </label>
                     </div>
 
-                    <button class="tool-button settings-secondary" type="button" aria-label="Load Radarr quality profiles and root folders" @onclick="LoadRadarrOptionsAsync" disabled="@_isLoadingRadarr">
+                    <button class="tool-button settings-secondary" type="button" aria-label="Load Radarr options: quality profiles and root folders" @onclick="LoadRadarrOptionsAsync" disabled="@_isLoadingRadarr">
                         @(_isLoadingRadarr ? "Loading Radarr..." : "Load Radarr options")
                     </button>
                 </article>

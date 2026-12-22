@@ -151,7 +151,7 @@ public sealed class CalendarBrowserRegressionTests(BrowserAppFixture application
             await Expect(Page.Locator("[data-testid='local-status-center']")).ToBeVisibleAsync();
             await Expect(Page.GetByRole(AriaRole.Article, new() { Name = "View sync settings" })).ToBeVisibleAsync();
             await Page.GetByRole(AriaRole.Textbox, new() { Name = "New view sync group name" }).FillAsync($"Browser {width}");
-            await Page.GetByRole(AriaRole.Button, new() { Name = "Create view sync group" }).ClickAsync();
+            await Page.GetByRole(AriaRole.Button, new() { Name = "Create group for view sync" }).ClickAsync();
             await Expect(Page.GetByRole(AriaRole.Article, new() { Name = $"View sync group Browser {width}" })).ToBeVisibleAsync();
             await Page.GetByRole(AriaRole.Checkbox, new() { Name = "Sync viewing on this browser" }).CheckAsync();
             await Page.GetByRole(AriaRole.Button, new() { Name = "Save view sync settings" }).ClickAsync();
@@ -245,6 +245,42 @@ public sealed class CalendarBrowserRegressionTests(BrowserAppFixture application
         {
             Assert.True(clicks >= expectedClicks, $"Autoload stalled after {clicks} load(s) ({scenario}) while the sentinel stayed in view.");
         }
+    }
+
+    [Fact]
+    public async Task A_card_moved_by_a_new_sort_order_still_loads_its_poster_and_more_items()
+    {
+        await Page.GotoAsync(application.BaseUrl, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Page.Locator("[data-testid='premiere-card']").First.WaitForAsync(new() { Timeout = 10_000 });
+        // Blazor moves a keyed card with insertBefore, which reports the same node as removed and added.
+        var result = await Page.EvaluateAsync<string>("""
+            async () => {
+                const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+                const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+                const day = document.createElement('section');
+                day.setAttribute('data-testid', 'calendar-day');
+                day.dataset.dayWindowPending = 'false';
+                day.style.cssText = 'position:fixed;top:20000px;left:0;opacity:0';
+                day.innerHTML = `<article><img alt="" width="10" height="10" data-lazy-image data-lazy-src="${pixel}"></article><article></article>`
+                    + '<button type="button" data-day-load-more>more</button><div data-day-autoload-sentinel>sentinel</div>';
+                const image = day.querySelector('img');
+                const sentinel = day.querySelector('[data-day-autoload-sentinel]');
+                let clicks = 0;
+                day.querySelector('button').addEventListener('click', () => clicks++);
+                document.body.appendChild(day);
+                await wait(200);
+                const observed = image.dataset.lazyObserved === 'true' && sentinel.dataset.autoloadObserved === 'true' && !image.src && clicks === 0;
+                day.appendChild(day.firstElementChild);
+                day.insertBefore(sentinel, day.firstElementChild);
+                await wait(200);
+                day.style.top = '0';
+                const deadline = performance.now() + 3000;
+                while ((image.src !== pixel || clicks === 0) && performance.now() < deadline) await wait(25);
+                day.remove();
+                return `observed=${observed} poster=${image.src === pixel} autoload=${clicks > 0}`;
+            }
+            """);
+        Assert.Equal("observed=true poster=true autoload=true", result);
     }
 
     [Fact]

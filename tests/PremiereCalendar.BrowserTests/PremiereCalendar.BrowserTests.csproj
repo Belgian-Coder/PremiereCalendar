@@ -7,7 +7,7 @@
   <ItemGroup>
     <PackageReference Include="Deque.AxeCore.Playwright" Version="4.14.0" />
     <!-- Keep this aligned with the prepared browser image in eng/browser-image/Dockerfile. -->
-    <PackageReference Include="Microsoft.Playwright.Xunit.v3" Version="1.65.2" />
+    <PackageReference Include="Microsoft.Playwright.Xunit.v3" Version="1.66.1" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="PremiereCalendar.TestSupport" />
