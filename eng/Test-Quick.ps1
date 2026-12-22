@@ -41,6 +41,10 @@ if (-not $Class -and -not $Method) { throw 'Name the tests with -Class or -Metho
 $root = Split-Path -Parent $PSScriptRoot
 $name = "PremiereCalendar.${Project}Tests"
 $artifacts = Join-Path $root 'artifacts/quick'
+# One wrong name between good ones would be skipped without a word: a file can hold a part of another class.
+$source = (Get-ChildItem -LiteralPath (Join-Path $root "tests/$name") -Filter *.cs -File | Get-Content -Raw) -join "`n"
+foreach ($wanted in $Class) { if ($source -notmatch "\bclass $wanted\b") { throw "tests/$name has no class $wanted." } }
+foreach ($wanted in $Method) { if ($source -notmatch "(?i)\b(void|Task)\s+\w*$wanted\w*\s*\(") { throw "tests/$name has no test with $wanted in its name." } }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 
 function Invoke-QuickDocker([string] $Script, [int] $Seconds) {

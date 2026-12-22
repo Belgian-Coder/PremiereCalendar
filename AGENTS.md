@@ -56,6 +56,7 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
   this checkout's `artifacts/test-results/<timestamp>`.
 - While you work on Windows, `eng/Test-Quick.ps1 -Project Unit|Component|Integration -Class <name>` (or `-Method <part>`)
   runs a few tests in about 10 seconds, plus the build: natively built, with a throwaway PostgreSQL container. Feedback only.
+  `eng/Test-OnOldCode.ps1 -Base <commit> ...` proves in 30 to 45 seconds that new tests fail on the old code.
 - Use the smallest relevant project/filter for feedback. Razor/UI changes need
   component checks; navigation, layout or JS changes also need browser checks.
   This Blazor project has no separate npm frontend build.
