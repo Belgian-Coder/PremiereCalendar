@@ -82,6 +82,49 @@ public sealed partial class CalendarPageTests
     }
 
     [Fact]
+    public void ViewSync_BackToAnotherPageOpensTheNewerViewOfTheGroup()
+    {
+        const string mine = "/movies?week=2026-05-11&day=2026-05-12&movieLang=nl";
+        const string theirs = "/movies?week=2026-05-18&day=2026-05-19&movieLang=fr";
+        var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05&seriesLang=nl");
+        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "movies").SetResult(new ViewSyncLastSeen(mine, 10, "group-a"));
+        _viewSyncService.SetGroupState(StateOf("movies", theirs, 11));
+
+        // The address that this device published before it went to Series, as the Back button of the browser gives it.
+        component.InvokeAsync(() => navigation.NavigateTo(mine));
+
+        component.WaitForAssertion(() => Assert.EndsWith(theirs, navigation.Uri, StringComparison.Ordinal));
+        Assert.DoesNotContain(mine, _viewSyncService.PublishedUrls);
+    }
+
+    [Fact]
+    public void ViewSync_ALinkFromSomeoneElseStillWinsOverTheViewOfTheGroup()
+    {
+        const string link = "/movies?week=2026-05-25&day=2026-05-26&movieLang=de";
+        var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05&seriesLang=nl");
+        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "movies")
+            .SetResult(new ViewSyncLastSeen("/movies?week=2026-05-11&day=2026-05-12&movieLang=nl", 10, "group-a"));
+        _viewSyncService.SetGroupState(StateOf("movies", "/movies?week=2026-05-18&day=2026-05-19&movieLang=fr", 11));
+
+        component.InvokeAsync(() => navigation.NavigateTo(link));
+
+        component.WaitForAssertion(() => Assert.Contains(link, _viewSyncService.PublishedUrls));
+        Assert.EndsWith(link, navigation.Uri, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ViewSync_TheFirstPageReplacesNothingWhenTheGroupCannotBeRead()
+    {
+        _viewSyncService.GetLatestStateException = new TimeoutException("Database away.");
+
+        var (component, navigation) = RenderSynced("/series?week=2026-05-04", keepPublished: true);
+
+        component.WaitForAssertion(() => Assert.Contains("seriesLang=", navigation.Uri, StringComparison.Ordinal));
+        component.InvokeAsync(() => { }).GetAwaiter().GetResult();
+        Assert.Empty(_viewSyncService.PublishedUrls);
+    }
+
+    [Fact]
     public void SavedFilters_AnAnswerThatComesLateDoesNotPullTheUserBack()
     {
         var (component, navigation) = RenderSynced("/?week=2026-05-04&day=2026-05-05");
@@ -149,7 +192,7 @@ public sealed partial class CalendarPageTests
             Assert.DoesNotContain(old, navigation.Uri, StringComparison.Ordinal);
     }
 
-    private (IRenderedComponent<PremiereCalendar.Components.Pages.Calendar> Component, NavigationManager Navigation) RenderSynced(string url)
+    private (IRenderedComponent<PremiereCalendar.Components.Pages.Calendar> Component, NavigationManager Navigation) RenderSynced(string url, bool keepPublished = false)
     {
         var service = new FakePremiereService();
         Services.AddSingleton<IPremiereService>(service);
@@ -157,7 +200,7 @@ public sealed partial class CalendarPageTests
         navigation.NavigateTo(url);
         var component = Render<PremiereCalendar.Components.Pages.Calendar>();
         component.WaitForAssertion(() => Assert.Single(service.Calls));
-        _viewSyncService.PublishedUrls.Clear();
+        if (!keepPublished) _viewSyncService.PublishedUrls.Clear();
         return (component, navigation);
     }
 

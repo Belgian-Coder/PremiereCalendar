@@ -280,6 +280,8 @@ public partial class Calendar
         {
             // Mark the scope as displayed first so the location handler sees no change and does not reload.
             ResetDisplayedStateForScopeChange();
+            // After a failed read this address is not the choice of a user, so it may not replace the view of the group.
+            _applyingViewSyncNavigation = _viewSyncReadFailed;
             UpdateUrl(replace: true, forceLoadOnChange: false);
         }
 
@@ -821,10 +823,10 @@ public partial class Calendar
                 _viewSyncReadFailed = false;
 
                 // Only a menu link has no query at all; the page itself always names the week. As on a first visit, the
-                // page then follows the group. Publishing the bare link would replace the view of everyone else.
+                // page then follows the group. Publishing the bare link would replace the view of everyone else, and so
+                // would an old address of this device that the Back button opens.
                 if (!suppressViewSyncPublish
                     && (!HasAnyQuery(args.Location) || ResolvePageMode(args.Location) != _pageMode)
-                    && !HasMeaningfulFilterQuery(args.Location)
                     && await ApplyLatestSyncedUrlIfNeededAsync(args.Location))
                 {
                     return;
