@@ -182,37 +182,30 @@ public sealed class ProviderCacheStateStore : IProviderCacheStateStore
 
     public async Task<int> CleanupResponseCacheAsync(DateTimeOffset cutoffUtc, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            await EnsureInitializedAsync(cancellationToken);
-            await using var connection = CreateConnection();
-            await connection.OpenAsync(cancellationToken);
-            await using var transaction = (DbTransaction)await connection.BeginTransactionAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                DELETE FROM ProviderCacheState
-                WHERE Provider IN (@tmdb, @rottenTomatoes, @fanart, @watchmode, @tvmaze, @omdb)
-                  AND Scope = @scope
-                  AND LastCheckedUtc < @cutoffUtc
-                """;
-            DatabaseParameters.Add(command, "@tmdb", "responsecache-tmdb");
-            DatabaseParameters.Add(command, "@rottenTomatoes", "responsecache-rottentomatoes");
-            DatabaseParameters.Add(command, "@fanart", "responsecache-fanart");
-            DatabaseParameters.Add(command, "@watchmode", "responsecache-watchmode");
-            DatabaseParameters.Add(command, "@tvmaze", "responsecache-tvmaze");
-            DatabaseParameters.Add(command, "@omdb", "responsecache-omdb");
-            DatabaseParameters.Add(command, "@scope", ProviderCacheScope.Item.ToString());
-            DatabaseParameters.Add(command, "@cutoffUtc", cutoffUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
-            var removed = await command.ExecuteNonQueryAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return removed;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        // Without the gate: this can take a while, and it touches only old rows that no other operation here needs.
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = (DbTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM ProviderCacheState
+            WHERE Provider IN (@tmdb, @rottenTomatoes, @fanart, @watchmode, @tvmaze, @omdb)
+              AND Scope = @scope
+              AND LastCheckedUtc < @cutoffUtc
+            """;
+        DatabaseParameters.Add(command, "@tmdb", "responsecache-tmdb");
+        DatabaseParameters.Add(command, "@rottenTomatoes", "responsecache-rottentomatoes");
+        DatabaseParameters.Add(command, "@fanart", "responsecache-fanart");
+        DatabaseParameters.Add(command, "@watchmode", "responsecache-watchmode");
+        DatabaseParameters.Add(command, "@tvmaze", "responsecache-tvmaze");
+        DatabaseParameters.Add(command, "@omdb", "responsecache-omdb");
+        DatabaseParameters.Add(command, "@scope", ProviderCacheScope.Item.ToString());
+        DatabaseParameters.Add(command, "@cutoffUtc", cutoffUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        var removed = await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return removed;
     }
 
     public async Task SaveManyAsync(IEnumerable<ProviderCacheState> states, CancellationToken cancellationToken)
