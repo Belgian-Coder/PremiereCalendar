@@ -47,6 +47,8 @@ public partial class Calendar
     private DateOnly? _selectedDay;
     private bool _isLoading = true;
     private bool _isEnriching;
+    private bool _sourcesMissing;
+    private bool _isStillLoading;
     private bool _hasCalendarReadySnapshot;
     private bool _isRefreshingStaleCache;
     private bool _isQueryProgressExpanded;
@@ -1025,6 +1027,8 @@ public partial class Calendar
 
         _isLoading = true;
         _isEnriching = false;
+        _sourcesMissing = false;
+        _isStillLoading = false;
         _hasCalendarReadySnapshot = false;
         _isRefreshingStaleCache = false;
         _error = null;
@@ -1071,6 +1075,7 @@ public partial class Calendar
                 if (!hasCalendarReadyResult)
                 {
                     FinalizeOpenProgressEntries();
+                    _isStillLoading = true;
                     if (foregroundDeadline.Task.Result == "stale_cache_budget")
                     {
                         AddBackgroundRefreshProgressEntry(staleCacheBudgetSeconds);
@@ -1078,6 +1083,7 @@ public partial class Calendar
                     else
                     {
                         AddLoadBudgetProgressEntry(budgetSeconds);
+                        _sourcesMissing = true;
                     }
                 }
             }
@@ -1183,6 +1189,11 @@ public partial class Calendar
 
                         _items = update.Items;
                         latestUpdate = update;
+                        if (update.IsCalendarReady || update.IsFinal)
+                        {
+                            _sourcesMissing = false;
+                            _isStillLoading = false;
+                        }
                         if (update.IsCalendarReady)
                         {
                             hasCalendarReadyResult = true;
@@ -1357,6 +1368,7 @@ public partial class Calendar
                         if (!_isDisposed && ReferenceEquals(_loadCancellation, loadCancellation))
                         {
                             StopBackgroundObservationProgress(backgroundCompletionBudgetSeconds);
+                            _sourcesMissing = !hasCalendarReadyResult;
                         }
                     });
                 }
@@ -1416,6 +1428,7 @@ public partial class Calendar
                         {
                             _isLoading = false;
                             _isEnriching = false;
+                            _isStillLoading = false;
                             _isRefreshingStaleCache = false;
                             CalendarLoadCoordinator.UpdatePageState(_filters.WeekStart, _pageMode.ToString(), loading: false, _visibleItems.Count);
                             _loadCancellation = null;
@@ -1901,6 +1914,8 @@ public partial class Calendar
         _sourceProgressFilter = null;
         _isLoading = true;
         _isEnriching = false;
+        _sourcesMissing = false;
+        _isStillLoading = false;
         _hasCalendarReadySnapshot = false;
         _isRefreshingStaleCache = false;
         _preserveStreamedItemOrder = false;
@@ -2582,6 +2597,12 @@ public partial class Calendar
             return;
         }
 
+        if (string.IsNullOrWhiteSpace(_presetName))
+        {
+            ShowToast(ToastKind.Info, "Preset not saved", "Type a name for the preset first.");
+            return;
+        }
+
         _isSavingPreset = true;
         try
         {
@@ -2589,6 +2610,8 @@ public partial class Calendar
             _presetName = preset.Name;
             _selectedPresetId = preset.Id;
             await LoadPresetsAsync();
+            // A replaced preset keeps the date it was first saved.
+            ShowToast(ToastKind.Success, preset.CreatedUtc == preset.UpdatedUtc ? "Preset saved" : "Preset replaced", preset.Name);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2597,6 +2620,14 @@ public partial class Calendar
         finally
         {
             _isSavingPreset = false;
+        }
+    }
+
+    private async Task OnPresetNameKeyDownAsync(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !args.Repeat)
+        {
+            await SavePresetAsync();
         }
     }
 
@@ -2622,6 +2653,7 @@ public partial class Calendar
         _selectedDay = selectedDay;
         _selectedPresetId = preset.Id;
         _isCommandPaletteOpen = false;
+        ShowToast(ToastKind.Success, "Preset applied", preset.Name);
         RecalculateVisibleItems();
         var nextCriteriaKey = PremiereDiscoveryCriteria.FromFilters(_filters).CacheKey();
         var forceLoadOnChange = !string.Equals(previousCriteriaKey, nextCriteriaKey, StringComparison.Ordinal);

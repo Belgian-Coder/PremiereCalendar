@@ -57,6 +57,13 @@
             }
         </div>
     }
+    else if (FilteredEmpty)
+    {
+        <div class="empty-day">
+            <p>No premieres with these filters.</p>
+            <button class="tool-button" type="button" @onclick="OnOpenFilters">Open filters</button>
+        </div>
+    }
     else if (Items.Count == 0)
     {
         <p class="empty-day">No premieres</p>
@@ -185,6 +192,15 @@
     public bool IsEnriching { get; set; }
 
     [Parameter]
+    public int ActiveFilterCount { get; set; }
+
+    [Parameter]
+    public EventCallback OnOpenFilters { get; set; }
+
+    [Parameter]
+    public bool IsStillLoading { get; set; }
+
+    [Parameter]
     public int InitialVisibleCount { get; set; } = 10;
 
     [Parameter]
@@ -218,6 +234,8 @@
 
     // Cards that wait for details (for example ratings) show a reserved, muted placeholder.
     private bool DetailsPending => IsUpdating || IsEnriching;
+
+    private bool FilteredEmpty => Items.Count == 0 && ActiveFilterCount > 0 && !IsUpdating && !IsEnriching && !IsStillLoading;
 
     private bool ShowMovieCount => !string.Equals(WindowScope, nameof(CalendarPageMode.Series), StringComparison.Ordinal);
 
@@ -502,7 +520,7 @@
     {
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{_itemsSignature}|{WindowScope}|{ScoreSource}|{ImageCacheVersion}|{InitialVisibleCount}|{LoadBatchSize}|{MaxMountedItemCount}|{_windowStart}|{_visibleCount}|{_trimmedHeightPx}|{_windowMovePending}|{IntegrationSettings.Sonarr.Enabled}|{IntegrationSettings.Radarr.Enabled}|{Items.Count == 0 && IsUpdating}|{IsUpdating}|{IsEnriching}");
+            $"{_itemsSignature}|{WindowScope}|{ScoreSource}|{ImageCacheVersion}|{InitialVisibleCount}|{LoadBatchSize}|{MaxMountedItemCount}|{_windowStart}|{_visibleCount}|{_trimmedHeightPx}|{_windowMovePending}|{IntegrationSettings.Sonarr.Enabled}|{IntegrationSettings.Radarr.Enabled}|{Items.Count == 0 && IsUpdating}|{IsUpdating}|{IsEnriching}|{FilteredEmpty}");
     }
 
     private string BuildItemsSignature()
