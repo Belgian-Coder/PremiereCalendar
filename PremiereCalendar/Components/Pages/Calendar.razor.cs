@@ -515,13 +515,14 @@ public partial class Calendar
         var currentUrl = ToRelativeCalendarUrl(location);
         if (meaningful)
         {
-            // An explicit URL normally wins. It only follows the group when it is the URL this device
-            // itself last published or applied for the route and the group has moved on since (a reload).
+            // An explicit URL normally wins. It only follows the group when this device itself published or applied it
+            // for the route and there is a newer view since (a reload, or the Back button).
             lastSeen = await GetLastSeenViewSyncAsync(routeKey);
             // A record from another sync group (or from before groups were recorded) counts as unseen.
             if (lastSeen is null
-                || !string.Equals(lastSeen.Url, currentUrl, StringComparison.Ordinal)
-                || !string.Equals(lastSeen.GroupId, _viewSyncOverview.Device.GroupId, StringComparison.Ordinal))
+                || !string.Equals(lastSeen.GroupId, _viewSyncOverview.Device.GroupId, StringComparison.Ordinal)
+                || (!string.Equals(lastSeen.Url, currentUrl, StringComparison.Ordinal)
+                    && lastSeen.Earlier?.Contains(currentUrl, StringComparer.Ordinal) != true))
             {
                 return false;
             }
@@ -546,7 +547,9 @@ public partial class Calendar
             return false;
         }
 
-        if (lastSeen is not null && state.Revision <= lastSeen.Revision)
+        if (lastSeen is not null
+            && state.Revision <= lastSeen.Revision
+            && string.Equals(lastSeen.Url, currentUrl, StringComparison.Ordinal))
         {
             if (string.Equals(state.RelativeUrl, currentUrl, StringComparison.Ordinal))
             {

@@ -54,4 +54,22 @@ public sealed class KeyboardFlowTests(BrowserAppFixture application) : PageTest
         await Expect(pane).ToHaveCountAsync(0);
         await Expect(Page.Locator(".filter-open-button")).ToBeFocusedAsync();
     }
+
+    [Fact]
+    public async Task A_tab_remembers_its_earlier_synced_views_for_the_Back_button()
+    {
+        await Page.GotoAsync($"{application.BaseUrl}/about");
+        var remembered = await Page.EvaluateAsync<string>("""
+            (() => {
+                const sync = window.premiereViewSync;
+                for (const url of ['a', 'b', 'a', 'c']) sync.setLastSeen('test', url, 1, 'group-a');
+                const back = sync.getLastSeen('test');
+                for (let i = 0; i < 30; i++) sync.setLastSeen('test', `many-${i}`, 1, 'group-a');
+                const many = sync.getLastSeen('test').earlier.length;
+                sync.setLastSeen('test', 'd', 1, 'group-b');
+                return [back.url, ...back.earlier, many, sync.getLastSeen('test').earlier.length].join(' ');
+            })()
+            """);
+        Assert.Equal("c b a 20 0", remembered);
+    }
 }

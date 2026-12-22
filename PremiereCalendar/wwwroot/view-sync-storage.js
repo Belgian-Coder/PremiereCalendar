@@ -38,7 +38,8 @@ window.premiereViewSync = {
     }
   },
 
-  // The URL this device last published or applied for a route, with the group revision it carried.
+  // The URL this device last published or applied for a route, with the group revision it carried, and the
+  // latest 20 before it: the Back button can still open those.
   // Stored per tab (sessionStorage) so a second tab on the same device never inherits it;
   // localStorage is only a fallback when sessionStorage is unavailable.
   getLastSeen(routeKey) {
@@ -53,7 +54,8 @@ window.premiereViewSync = {
         return {
           url: value.url,
           revision: value.revision,
-          groupId: typeof value.groupId === "string" ? value.groupId : null
+          groupId: typeof value.groupId === "string" ? value.groupId : null,
+          earlier: Array.isArray(value.earlier) ? value.earlier.filter(item => typeof item === "string") : []
         };
       }
     } catch {
@@ -65,9 +67,12 @@ window.premiereViewSync = {
 
   setLastSeen(routeKey, url, revision, groupId) {
     try {
+      const last = this.getLastSeen(routeKey);
+      const seen = last && last.groupId === groupId ? [...last.earlier, last.url] : [];
+      const earlier = [...new Set(seen)].filter(item => item !== url).slice(-20);
       lastSeenStorage().setItem(
         `premiere-calendar:view-sync:last:${routeKey}`,
-        JSON.stringify({ url, revision, groupId }));
+        JSON.stringify({ url, revision, groupId, earlier }));
     } catch {
       // Storage can be unavailable; the page then simply follows the old behaviour.
     }
