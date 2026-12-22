@@ -133,6 +133,13 @@ try {
     if ($context.Config.version -cne $Version -or $context.Config.oldVersion -cne $ExpectedOldVersion -or $context.Config.oldImageDigest -cne $ExpectedOldDigest -or $context.Config.expectedStackRevision -ne $ExpectedStackRevision -or [bool]$context.Config.postgres19Candidate -ne $usePostgres19Candidate) {
         throw 'Initialized release configuration differs from the request parameters.'
     }
+    # The test helpers never pull. A build machine that never ran this PostgreSQL version would fail on every request,
+    # so fetch exactly the digest that the repository pins (Get-PinnedImages accepts no reference without a digest).
+    $postgresImage = [string]$context.Config.postgresImage
+    if ($Mode -eq 'validate' -and -not (Test-LocalDocker image inspect $postgresImage)) {
+        Write-Host "Pulling the pinned PostgreSQL image, which is missing on this machine: $postgresImage"
+        [void](Invoke-LocalDocker pull --quiet $postgresImage)
+    }
     if ($Mode -eq 'package') { Assert-FilesAbsent @($manifestPath) }
     $argv = $commands[$Mode]
     & $argv[0] @($argv[1..($argv.Count - 1)])
