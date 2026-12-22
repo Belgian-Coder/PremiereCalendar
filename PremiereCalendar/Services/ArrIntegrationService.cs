@@ -385,8 +385,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         string path,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(HttpMethod.Get, baseUrl, apiKey, path);
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(HttpMethod.Get, baseUrl, apiKey, path, payload: null, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
     }
@@ -397,8 +396,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         string path,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(HttpMethod.Get, baseUrl, apiKey, path);
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(HttpMethod.Get, baseUrl, apiKey, path, payload: null, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<JsonNode>(JsonOptions, cancellationToken);
     }
@@ -410,26 +408,48 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         JsonNode payload,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(HttpMethod.Post, baseUrl, apiKey, path);
-        request.Content = JsonContent.Create(payload, options: JsonOptions);
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(HttpMethod.Post, baseUrl, apiKey, path, payload, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<JsonNode>(JsonOptions, cancellationToken);
     }
 
-    private static HttpRequestMessage CreateRequest(
+    /// <summary>Follows a redirect only on the same server, because every request carries the API key.</summary>
+    private async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string baseUrl,
         string apiKey,
-        string path)
+        string path,
+        JsonNode? payload,
+        CancellationToken cancellationToken)
     {
         EnsureConfigured(baseUrl, apiKey, "Integration");
 
-        var requestUri = new Uri(new Uri(NormalizeBaseUrl(baseUrl)), path);
-        var request = new HttpRequestMessage(method, requestUri);
-        request.Headers.Add("X-Api-Key", apiKey.Trim());
-        return request;
+        var target = new Uri(new Uri(NormalizeBaseUrl(baseUrl)), path);
+        for (var redirects = 0; ; redirects++)
+        {
+            using var request = new HttpRequestMessage(method, target);
+            request.Headers.Add("X-Api-Key", apiKey.Trim());
+            if (payload is not null) request.Content = JsonContent.Create(payload, options: JsonOptions);
+            var response = await _httpClient.SendAsync(request, cancellationToken);
+            if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || response.Headers.Location is not { } location) return response;
+
+            var next = new Uri(target, location);
+            // After 301 to 303 a POST would become a GET, which adds nothing and still looks like a success.
+            var follow = redirects < 5 && IsSameServer(target, next) && (method == HttpMethod.Get || (int)response.StatusCode is 307 or 308);
+            response.Dispose();
+            if (!follow)
+            {
+                throw new HttpRequestException(
+                    $"The server sends requests on to {next.GetLeftPart(UriPartial.Authority)}. The API key was not sent there. When that address is right, enter it as the URL.");
+            }
+
+            target = next;
+        }
     }
+
+    private static bool IsSameServer(Uri from, Uri to) =>
+        string.Equals(from.Host, to.Host, StringComparison.OrdinalIgnoreCase)
+        && (from.Scheme == to.Scheme && from.Port == to.Port || from.Scheme == Uri.UriSchemeHttp && to.Scheme == Uri.UriSchemeHttps);
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {

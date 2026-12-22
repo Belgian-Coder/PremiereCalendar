@@ -124,7 +124,9 @@ public static class ProviderClientServiceExtensions
         {
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             client.Timeout = TimeSpan.FromSeconds(20);
-        });
+        })
+        // The default handler takes the API key along to any server. ArrIntegrationService follows redirects itself.
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         return services;
     }
 
