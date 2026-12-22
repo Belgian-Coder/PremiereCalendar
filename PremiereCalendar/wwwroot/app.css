@@ -665,6 +665,31 @@ html[data-density="comfortable"] .premiere-card {
     color: #b33f54;
 }
 
+.status-detail {
+    display: block;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+.status-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.status-actions .tool-button,
+.empty-day .tool-button {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+}
+
+/* Room for the longer of both labels, so the bar does not jump while a week updates. */
+.tool-button.update-week-command {
+    min-width: 7.5em;
+    white-space: nowrap;
+}
+
 .status-panel.refreshing {
     position: sticky;
     top: 4.1rem;

@@ -1,0 +1,193 @@
+using AngleSharp.Dom;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using PremiereCalendar.Models;
+using PremiereCalendar.Options;
+using PremiereCalendar.Services;
+
+namespace PremiereCalendar.ComponentTests;
+
+public sealed partial class CalendarPageTests
+{
+    private const string MissingNotice = "[data-testid='sources-missing']";
+    private const string FilteredUrl = "/movies?week=2026-05-04&movieWatchRegion=be";
+
+    private IRenderedComponent<PremiereCalendar.Components.Pages.Calendar> RenderStates(IPremiereService service, string url)
+    {
+        Services.AddSingleton(service);
+        Services.GetRequiredService<NavigationManager>().NavigateTo(url);
+        return Render<PremiereCalendar.Components.Pages.Calendar>();
+    }
+
+    private static IElement ButtonWithText(IElement parent, string text) =>
+        parent.QuerySelectorAll("button").Single(button => button.TextContent.Trim() == text);
+
+    [Fact]
+    public void States_FilteredEmptyDayOffersTheFilters()
+    {
+        var component = RenderStates(new FakePremiereService { Items = [] }, FilteredUrl);
+
+        component.WaitForAssertion(() =>
+            Assert.Contains("No premieres with these filters.", component.Find("[data-testid='calendar-day'] .empty-day").TextContent));
+        ButtonWithText(component.Find("[data-testid='calendar-day']"), "Open filters").Click();
+        component.WaitForAssertion(() => Assert.NotEmpty(component.FindAll("[role='dialog']")));
+    }
+
+    [Fact]
+    public void States_FilterHintWaitsForSourcesThatStillAnswer()
+    {
+        Services.Configure<CalendarLoadOptions>(options => options.ForegroundLoadBudgetSeconds = 1);
+        var component = RenderStates(new FakePremiereService
+        {
+            Items = [],
+            ReportPartialProgress = true,
+            DelayAfterPartialProgress = TimeSpan.FromSeconds(3)
+        }, FilteredUrl);
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.NotEmpty(component.FindAll(MissingNotice));
+            Assert.DoesNotContain("with these filters", component.Markup);
+        }, TimeSpan.FromSeconds(3));
+        component.WaitForAssertion(() =>
+        {
+            Assert.Empty(component.FindAll(MissingNotice));
+            Assert.Contains("No premieres with these filters.", component.Markup);
+        }, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void States_FailedWeekExplainsAndOffersRetryAndFilters()
+    {
+        var service = new FakePremiereService { FailuresLeft = 1 };
+        var component = RenderStates(service, "/movies?week=2026-05-04");
+
+        component.WaitForAssertion(() =>
+        {
+            var error = component.Find("[data-testid='error'][role='alert']");
+            Assert.Contains("This week could not be loaded.", error.TextContent);
+            Assert.Equal("Provider is unreachable", error.QuerySelector("small")!.TextContent);
+        });
+        ButtonWithText(component.Find("[data-testid='error']"), "Open filters").Click();
+        component.WaitForAssertion(() => Assert.NotEmpty(component.FindAll("[role='dialog']")));
+        ButtonWithText(component.Find("[data-testid='error']"), "Try again").Click();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Equal(2, service.Calls.Count);
+            Assert.Empty(component.FindAll("[data-testid='error']"));
+            Assert.NotEmpty(component.FindAll("[data-testid='premiere-card']"));
+        });
+    }
+
+    [Theory]
+    [InlineData("Try again")]
+    [InlineData("Next week")]
+    public void States_StoppedLoadShowsNoticeUntilANewLoadStarts(string action)
+    {
+        Services.Configure<CalendarLoadOptions>(options => options.ForegroundLoadBudgetSeconds = 1);
+        var service = new FakePremiereService
+        {
+            ReportPartialProgress = true,
+            DelayAfterPartialProgress = TimeSpan.FromSeconds(5),
+            SuppressFinalProgress = true
+        };
+        var component = RenderStates(service, "/movies?week=2026-05-04");
+
+        component.WaitForAssertion(() => Assert.Contains(
+            "Not every source answered in time, so titles can be missing.",
+            component.Find(MissingNotice).TextContent), TimeSpan.FromSeconds(3));
+        if (action == "Try again") ButtonWithText(component.Find(MissingNotice), action).Click();
+        else component.Find($"button[title='{action}']").Click();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Equal(2, service.Calls.Count);
+            Assert.Empty(component.FindAll(MissingNotice));
+        });
+    }
+
+    [Fact]
+    public async Task States_BackgroundStopShowsNotice()
+    {
+        ConfigureBackgroundCompletionBudget();
+        Services.Configure<CalendarLoadOptions>(options => options.BackgroundCompletionBudgetSeconds = 1);
+        var service = new GatedBackgroundPremiereService { WaitForCancellationAfterNonFinalUpdate = true };
+        var component = RenderStates(service, "/movies?week=2026-05-04");
+        WaitForForegroundRelease(component);
+        Assert.Empty(component.FindAll(MissingNotice));
+
+        service.Release.TrySetResult();
+        await service.FirstStreamFinished.Task.WaitAsync(TimeSpan.FromSeconds(3), Xunit.TestContext.Current.CancellationToken);
+
+        component.WaitForAssertion(() => Assert.NotEmpty(component.FindAll(MissingNotice)));
+    }
+
+    [Fact]
+    public async Task States_UpdateButtonSaysThatItIsUpdating()
+    {
+        var service = new GatedBackgroundPremiereService();
+        ConfigureBackgroundCompletionBudget();
+        Services.Configure<CalendarLoadOptions>(options => options.StaleCacheForegroundBudgetSeconds = 3);
+        var component = RenderStates(service, "/movies?week=2026-05-04");
+        IElement UpdateButton() => component.Find("button[title='Update visible week']");
+
+        component.WaitForAssertion(() => Assert.Equal("Updating...", UpdateButton().TextContent.Trim()));
+        Assert.Null(UpdateButton().GetAttribute("aria-label"));
+
+        service.Release.TrySetResult();
+        await service.FirstStreamFinished.Task.WaitAsync(TimeSpan.FromSeconds(3), Xunit.TestContext.Current.CancellationToken);
+        component.WaitForAssertion(() => Assert.Equal("Update week", UpdateButton().TextContent.Trim()));
+    }
+
+    private IRenderedComponent<PremiereCalendar.Components.Pages.Calendar> RenderPresetPalette()
+    {
+        var component = RenderStates(new FakePremiereService(), "/movies?week=2026-05-04");
+        component.Find("button[data-command-palette-toggle]").Click();
+        return component;
+    }
+
+    [Fact]
+    public async Task States_PresetWithoutNameIsNotSaved()
+    {
+        var component = RenderPresetPalette();
+
+        component.Find("button[title='Save current filters as preset']").Click();
+
+        component.WaitForAssertion(() =>
+            Assert.Contains("Type a name for the preset first.", component.Find(".toast-alerts").TextContent));
+        Assert.Null(await _appStateStore.GetValueAsync("Calendar.FilterPresets", CancellationToken.None));
+    }
+
+    [Fact]
+    public void States_PresetSaveReplaceAndApplyAreConfirmed()
+    {
+        var component = RenderPresetPalette();
+        string Toasts() => component.Find(".toast-polite").TextContent;
+
+        component.Find("input[aria-label='Preset name']").Input("Belgian movies");
+        component.Find("button[title='Save current filters as preset']").Click();
+        component.WaitForAssertion(() => Assert.Contains("Preset saved", Toasts()));
+        component.Find("button[title='Save current filters as preset']").Click();
+        component.WaitForAssertion(() => Assert.Contains("Preset replaced", Toasts()));
+        component.Find("button[title='Apply saved filter preset']").Click();
+        component.WaitForAssertion(() =>
+        {
+            var applied = Assert.Single(component.FindAll(".toast-message"), toast => toast.TextContent.Contains("Preset applied"));
+            Assert.Contains("Belgian movies", applied.TextContent);
+        });
+    }
+
+    [Fact]
+    public void States_EnterInThePresetNameSaves()
+    {
+        var component = RenderPresetPalette();
+
+        component.Find("input[aria-label='Preset name']").Input("Belgian movies");
+        component.Find("input[aria-label='Preset name']").KeyDown("Enter");
+
+        component.WaitForAssertion(() =>
+            Assert.Contains("Belgian movies", component.Find("select[aria-label='Saved filter presets']").TextContent));
+    }
+}

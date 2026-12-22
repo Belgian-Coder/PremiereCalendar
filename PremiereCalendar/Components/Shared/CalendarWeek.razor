@@ -65,7 +65,10 @@
                      OnAddToArr="OnAddToArr"
                      IsArrActionBusy="IsArrActionBusy"
                      IsUpdating="IsUpdating"
-                     IsEnriching="IsEnriching" />
+                     IsEnriching="IsEnriching"
+                     IsStillLoading="IsStillLoading"
+                     ActiveFilterCount="ActiveFilterCount"
+                     OnOpenFilters="OnOpenFilters" />
     </div>
 </div>
 
@@ -108,6 +111,10 @@
 
     [Parameter]
     public bool IsEnriching { get; set; }
+
+    // Sources still answer in the background, after the page stopped saying that it updates.
+    [Parameter]
+    public bool IsStillLoading { get; set; }
 
     [Parameter]
     public int InitialItemsPerDay { get; set; } = 10;

@@ -63,8 +63,8 @@
             </div>
 
             <div class="button-group refresh-mode-group" role="group" aria-label="Refresh mode">
-                <button class="tool-button compact-command" title="Update visible week" aria-label="Update week" @onclick="QuickRefreshAsync" aria-busy="@_isLoading">
-                    Update week
+                <button class="tool-button compact-command update-week-command" title="Update visible week" @onclick="QuickRefreshAsync" aria-busy="@_isLoading">
+                    @(_isLoading ? "Updating..." : "Update week")
                 </button>
                 <button class="tool-button primary-action compact-command full-refresh-command" title="Refresh release lists and reuse fresh ratings and artwork" aria-label="Refresh sources from providers" @onclick="RefreshAsync" aria-busy="@_isLoading">
                     Refresh sources
@@ -108,7 +108,8 @@
                            aria-label="Preset name"
                            placeholder="Preset name"
                            @bind="_presetName"
-                           @bind:event="oninput" />
+                           @bind:event="oninput"
+                           @onkeydown="OnPresetNameKeyDownAsync" />
                     <div class="command-palette-preset-actions">
                         <button class="tool-button compact-command"
                                 type="button"
@@ -303,10 +304,27 @@
 
     @if (!string.IsNullOrWhiteSpace(_error))
     {
-        <div class="status-panel error" role="alert" data-testid="error">@_error</div>
+        <div class="status-panel error" role="alert" data-testid="error">
+            <span>This week could not be loaded.</span>
+            <small class="status-detail">@_error</small>
+            <div class="status-actions">
+                <button class="tool-button" type="button" @onclick="QuickRefreshAsync">Try again</button>
+                <button class="tool-button" type="button" @onclick="OpenFilters">Open filters</button>
+            </div>
+        </div>
     }
     else
     {
+        @if (_sourcesMissing)
+        {
+            <div class="status-panel" role="status" data-testid="sources-missing">
+                <span>Not every source answered in time, so titles can be missing.</span>
+                <div class="status-actions">
+                    <button class="tool-button" type="button" @onclick="QuickRefreshAsync">Try again</button>
+                </div>
+            </div>
+        }
+
         <CalendarWeek WeekStart="_filters.WeekStart"
                       WindowScope="@_pageMode.ToString()"
                       Items="_visibleItems"
@@ -324,6 +342,7 @@
                       OnAddToArr="AddToArrAsync"
                       IsArrActionBusy="_arrAddInProgress.Count > 0"
                       IsUpdating="_isLoading"
-                      IsEnriching="_isEnriching" />
+                      IsEnriching="_isEnriching"
+                      IsStillLoading="_isStillLoading" />
     }
 </div>

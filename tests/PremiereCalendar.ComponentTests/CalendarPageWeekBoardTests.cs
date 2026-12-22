@@ -47,7 +47,7 @@ public sealed partial class CalendarPageTests
             Assert.Equal("2026-05-18", query["day"].ToString());
             Assert.Contains("active", component.Find("button[data-day-target='premiere-day-20260518']").ClassName);
             Assert.DoesNotContain("active", component.Find("button[data-day-target='premiere-day-20260520']").ClassName);
-            Assert.Equal("No premieres", component.Find("[data-testid='calendar-day'] .empty-day").TextContent.Trim());
+            Assert.Equal("No premieres with these filters.", component.Find("[data-testid='calendar-day'] .empty-day p").TextContent.Trim());
         });
     }
 

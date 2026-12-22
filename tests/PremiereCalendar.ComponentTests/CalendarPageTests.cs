@@ -3283,6 +3283,8 @@ public sealed partial class CalendarPageTests : BunitContext
 
         public bool SuppressFinalProgress { get; init; }
 
+        public int FailuresLeft { get; set; }
+
         public TimeSpan DelayAfterPartialProgress { get; init; }
 
         public TimeSpan DelayAfterStaleCacheProgress { get; init; }
@@ -3319,6 +3321,7 @@ public sealed partial class CalendarPageTests : BunitContext
             Calls.Add((start, end, forceRefresh, filters?.PriorityDate, refreshSourceLists));
             FilterSnapshots.Add(filters is null ? null : CalendarFilterState.Clone(filters));
             var items = BuildItems(start);
+            if (FailuresLeft-- > 0) throw new ExternalApiException("Provider is unreachable");
 
             if (ReportStaleCacheProgress)
             {
