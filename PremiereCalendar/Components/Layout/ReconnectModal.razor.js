@@ -2,6 +2,15 @@
 const reconnectModal = document.getElementById("components-reconnect-modal");
 reconnectModal.addEventListener("components-reconnect-state-changed", handleReconnectStateChanged);
 
+// Escape must not leave a dead page without a message or Retry button. Browsers skip "cancel" on a
+// second Escape, so the key itself is stopped as well.
+reconnectModal.addEventListener("cancel", (event) => event.preventDefault());
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && reconnectModal.open) {
+        event.preventDefault();
+    }
+});
+
 const retryButton = document.getElementById("components-reconnect-button");
 retryButton.addEventListener("click", () => retry());
 
@@ -59,6 +68,10 @@ function handleReconnectStateChanged(event) {
             reconnectModal.close();
         }
     } else if (event.detail.state === "failed") {
+        if (!reconnectModal.open) {
+            reconnectModal.showModal();
+        }
+
         automaticRetryAttempts = 0;
         enableAutomaticRetry();
     } else if (event.detail.state === "rejected") {

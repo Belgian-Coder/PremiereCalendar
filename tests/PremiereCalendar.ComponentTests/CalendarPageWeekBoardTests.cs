@@ -667,6 +667,86 @@ public sealed partial class CalendarPageTests
         }
     }
 
+    [Theory]
+    [InlineData("2026-05-11", "ArrowLeft", "20260510")]
+    [InlineData("2026-05-17", "ArrowRight", "20260518")]
+    public void CalendarPage_ArrowKeyAcrossTheWeekFocusesTheSelectedDay(string day, string key, string target)
+    {
+        var service = new ScriptedWeekService { ItemsFor = _ => [] };
+        Services.AddSingleton<IPremiereService>(service);
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/series?week=2026-05-11&day={day}");
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        component.WaitForAssertion(() => Assert.Single(service.Calls));
+        Assert.Empty(JSInterop.Invocations["premiereCalendarWeek.focusDayButton"]);
+
+        component.Find("button[data-day-button][aria-selected='true']").KeyDown(key);
+
+        component.WaitForAssertion(() =>
+        {
+            var focus = Assert.Single(JSInterop.Invocations["premiereCalendarWeek.focusDayButton"]);
+            Assert.Equal($"premiere-day-{target}", focus.Arguments[0]);
+        });
+    }
+
+    [Fact]
+    public async Task CalendarPage_SwipeOrClickAcrossTheWeekDoesNotTakeTheFocus()
+    {
+        var service = new ScriptedWeekService { ItemsFor = _ => [] };
+        Services.AddSingleton<IPremiereService>(service);
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/series?week=2026-05-11&day=2026-05-11");
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        component.WaitForAssertion(() => Assert.Single(service.Calls));
+        var board = component.FindComponent<PremiereCalendar.Components.Shared.CalendarWeek>();
+
+        await component.InvokeAsync(() => board.Instance.SelectAdjacentDayByScrollAsync(-1));
+        component.WaitForAssertion(() => Assert.Equal(2, service.Calls.Count));
+        component.Find("button[title='Next week']").Click();
+        component.WaitForAssertion(() => Assert.Equal(3, service.Calls.Count));
+
+        Assert.Empty(JSInterop.Invocations["premiereCalendarWeek.focusDayButton"]);
+    }
+
+    [Fact]
+    public void CalendarPage_SourceProgressBarIsNotInsideTheSourceButton()
+    {
+        Services.AddSingleton<IPremiereService>(new FakePremiereService
+        {
+            ReportPartialProgress = true,
+            ReportProgressDetails = true,
+            SuppressFinalProgress = true
+        });
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+
+        ExpandQueryProgress(component);
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.NotEmpty(component.FindAll("[role='progressbar']"));
+            Assert.Empty(component.FindAll("button [role='progressbar']"));
+        });
+    }
+
+    [Fact]
+    public void CalendarPage_ClosedPanelsAreNotNamedByTheirButtons()
+    {
+        var service = new ScriptedWeekService
+        {
+            ItemsFor = _ => [],
+            UnavailableSources = [new SourceUnavailableNotice("trakt", "outage", 503, DateTimeOffset.UtcNow.AddHours(1))]
+        };
+        Services.AddSingleton<IPremiereService>(service);
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        component.WaitForAssertion(() => Assert.Single(component.FindAll("[data-testid='source-coverage-warning']")));
+
+        foreach (var button in new[] { "button[data-command-palette-toggle]", "[data-testid='source-coverage-warning']" })
+        {
+            Assert.Null(component.Find(button).GetAttribute("aria-controls"));
+            component.Find(button).Click();
+            var panel = component.Find(button).GetAttribute("aria-controls");
+            Assert.Single(component.FindAll($"#{panel}"));
+        }
+    }
+
     private sealed class ScriptedWeekService : IPremiereService
     {
         public List<DateOnly> Calls { get; } = [];
@@ -680,6 +760,8 @@ public sealed partial class CalendarPageTests
         public bool ReadyIsStale { get; init; }
 
         public Task? FinalGate { get; init; }
+
+        public IReadOnlyList<SourceUnavailableNotice> UnavailableSources { get; init; } = [];
 
         public Task<IReadOnlyList<PremiereItem>> GetPremieresAsync(
             DateOnly start, DateOnly end, CancellationToken cancellationToken, bool forceRefresh = false,
@@ -719,7 +801,8 @@ public sealed partial class CalendarPageTests
 
             yield return new PremiereLoadProgress("Complete", items.Count, items.Count, items, IsFinal: true)
             {
-                IsCalendarReady = true
+                IsCalendarReady = true,
+                UnavailableSources = UnavailableSources
             };
         }
     }

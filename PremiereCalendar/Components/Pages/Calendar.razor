@@ -77,7 +77,7 @@
                     aria-label="Open tools and actions"
                     data-command-palette-toggle
                     aria-expanded="@AriaExpanded(_isCommandPaletteOpen)"
-                    aria-controls="calendar-command-palette"
+                    aria-controls="@(_isCommandPaletteOpen ? "calendar-command-palette" : null)"
                     @onclick="ToggleCommandPalette">
                 Actions
             </button>
@@ -172,38 +172,45 @@
                     <div class="query-progress-list" id="query-progress-details" data-testid="query-progress-details">
                         @foreach (var entry in GroupedLoadProgressEntries())
                         {
-                            <button type="button"
-                                    class="@QueryProgressClass(entry)"
-                                    title="@QueryProgressTitle(entry)"
-                                    aria-pressed="@IsSourceProgressFilterActive(entry)"
-                                    @onclick="() => ToggleSourceProgressFilter(entry)">
-                                <span>@entry.SourceName</span>
-                                <strong>@FormatSourceCardCount(entry.SourceItemCount)</strong>
-                                @if (entry.UnmappedCount is > 0)
-                                {
-                                    <small class="query-progress-detail">@FormatUnmappedCount(entry.UnmappedCount.Value)</small>
-                                }
+                            @* A progress bar inside a button is not read out, so the one for screen readers sits beside it. *@
+                            <div style="display: contents">
+                                <button type="button"
+                                        class="@QueryProgressClass(entry)"
+                                        title="@QueryProgressTitle(entry)"
+                                        aria-pressed="@IsSourceProgressFilterActive(entry)"
+                                        @onclick="() => ToggleSourceProgressFilter(entry)">
+                                    <span>@entry.SourceName</span>
+                                    <strong>@FormatSourceCardCount(entry.SourceItemCount)</strong>
+                                    @if (entry.UnmappedCount is > 0)
+                                    {
+                                        <small class="query-progress-detail">@FormatUnmappedCount(entry.UnmappedCount.Value)</small>
+                                    }
+                                    @if (entry.TotalWork is > 0)
+                                    {
+                                        <span class="query-progress-meter" aria-hidden="true">
+                                            <span style="@($"width: {QueryProgressWidth(entry)}")"></span>
+                                        </span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(entry.ProgressText))
+                                    {
+                                        <small class="query-progress-detail">@entry.ProgressText</small>
+                                    }
+                                    @if (entry.ElapsedMilliseconds is > 0)
+                                    {
+                                        <small class="query-progress-detail">@FormatElapsed(entry.ElapsedMilliseconds.Value)</small>
+                                    }
+                                </button>
                                 @if (entry.TotalWork is > 0)
                                 {
-                                    <span class="query-progress-meter"
+                                    <span class="visually-hidden"
                                           role="progressbar"
                                           aria-label="@($"{entry.SourceName} loading progress")"
                                           aria-valuemin="0"
                                           aria-valuemax="100"
                                           aria-valuenow="@QueryProgressPercent(entry)"
-                                          data-testid="query-progress-bar">
-                                        <span style="@($"width: {QueryProgressWidth(entry)}")"></span>
-                                    </span>
+                                          data-testid="query-progress-bar"></span>
                                 }
-                                @if (!string.IsNullOrWhiteSpace(entry.ProgressText))
-                                {
-                                    <small class="query-progress-detail">@entry.ProgressText</small>
-                                }
-                                @if (entry.ElapsedMilliseconds is > 0)
-                                {
-                                    <small class="query-progress-detail">@FormatElapsed(entry.ElapsedMilliseconds.Value)</small>
-                                }
-                            </button>
+                            </div>
                         }
 
                         @if (!string.IsNullOrWhiteSpace(_sourceProgressFilter))
@@ -262,7 +269,7 @@
                         data-testid="source-coverage-warning"
                         title="@SourceWarningText()"
                         aria-expanded="@AriaExpanded(_isSourceWarningExpanded)"
-                        aria-controls="source-coverage-detail"
+                        aria-controls="@(_isSourceWarningExpanded ? "source-coverage-detail" : null)"
                         @onclick="ToggleSourceWarning">
                     @SourceWarningText()
                 </button>
