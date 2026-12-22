@@ -54,7 +54,7 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
     [Fact]
     public async Task ASavedFormMatchesWhatTheStoreReturns()
     {
-        // Otherwise the Settings page would name parts as "changed on another page" that nobody changed.
+        // Otherwise the Settings page would name parts as changed that nobody changed.
         var store = new IntegrationSettingsStore(_database.Options);
         var token = TestContext.Current.CancellationToken;
         var form = new PremiereCalendar.Components.Pages.SettingsForm(await store.GetAsync(token));
@@ -67,9 +67,23 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
         await store.SaveAsync(save.Values, token);
         form.CompleteSave(save);
 
-        Assert.Empty(form.ChangedElsewhere(await store.GetAsync(token)));
-        Assert.Empty(form.ChangedElsewhere(await new IntegrationSettingsStore(_database.Options).GetAsync(token)));
         Assert.False(form.HasUnsavedChanges);
+        var next = SaveWithAChangeInEveryPart(form);
+        Assert.Empty(form.ChangedElsewhere(await store.GetAsync(token), next));
+        Assert.Empty(form.ChangedElsewhere(await new IntegrationSettingsStore(_database.Options).GetAsync(token), next));
+    }
+
+    // A part that already holds what the page saves is never named, so only a changed part shows whether the comparison is right.
+    private static PremiereCalendar.Components.Pages.SettingsForm.PendingSave SaveWithAChangeInEveryPart(PremiereCalendar.Components.Pages.SettingsForm form)
+    {
+        var sources = form.Values.Sources;
+        form.Values.Sonarr.TagOnAdd += "changed";
+        form.Values.Radarr.TagOnAdd += "changed";
+        sources.Tvmaze.Enabled = !sources.Tvmaze.Enabled;
+        sources.Watchmode.Enabled = !sources.Watchmode.Enabled;
+        sources.Simkl.Enabled = !sources.Simkl.Enabled;
+        form.TypeSecret(PremiereCalendar.Components.Pages.SecretField.OmdbApiKey, "changed");
+        return form.BeginSave();
     }
 
     [Fact]
@@ -83,7 +97,8 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
         stored.Sources.Simkl.MinimumActivityCheckMinutes = null;
         var other = new PremiereCalendar.Components.Pages.SettingsForm(stored);
 
-        Assert.Empty(other.ChangedElsewhere(new PremiereCalendar.Components.Pages.SettingsForm(stored).BeginSave().Values));
+        var saved = new PremiereCalendar.Components.Pages.SettingsForm(stored).BeginSave().Values;
+        Assert.Empty(other.ChangedElsewhere(saved, SaveWithAChangeInEveryPart(other)));
     }
 
     [Fact]

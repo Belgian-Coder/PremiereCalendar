@@ -1475,6 +1475,12 @@ public sealed partial class SettingsPageTests : BunitContext
         public IntegrationSettings Settings { get; set; } = new();
         public bool FailSave { get; set; }
 
+        /// <summary>The next save is stored, but the page gets an error, as when the connection breaks at the commit.</summary>
+        public bool LoseNextAnswer { get; set; }
+
+        /// <summary>Another page saves just before each of the next saves of this page.</summary>
+        public Queue<Action<IntegrationSettings>> ChangesJustBeforeASave { get; } = new();
+
         /// <summary>What was stored, in order.</summary>
         public List<(string SonarrTag, string SimklToken)> Saves { get; } = [];
 
@@ -1497,6 +1503,12 @@ public sealed partial class SettingsPageTests : BunitContext
                 await gate.Task.WaitAsync(cancellationToken);
             }
 
+            if (ChangesJustBeforeASave.TryDequeue(out var change))
+            {
+                change(Settings);
+                _revision++;
+            }
+
             if (settings.Revision != _revision)
             {
                 throw new SettingsChangedException();
@@ -1510,6 +1522,11 @@ public sealed partial class SettingsPageTests : BunitContext
             Settings = Clone(settings);
             Saves.Add((settings.Sonarr.TagOnAdd, settings.Sources.Simkl.AccessToken));
             settings.Revision = ++_revision;
+            if (LoseNextAnswer)
+            {
+                LoseNextAnswer = false;
+                throw new IOException("The connection was lost.");
+            }
         }
 
         public async Task ChangeElsewhereAsync(Action<IntegrationSettings> change)
@@ -1549,6 +1566,9 @@ public sealed partial class SettingsPageTests : BunitContext
 
         /// <summary>Holds the answer of Sonarr until it is completed.</summary>
         public TaskCompletionSource? SonarrGate { get; set; }
+
+        /// <summary>A connection that breaks when it is cancelled gives its own error instead of a cancellation.</summary>
+        public bool BreakWhenCancelled { get; set; }
         public int SonarrCallCount { get; private set; }
 
         public async Task<ArrConnectionOptions> GetSonarrOptionsAsync(
@@ -1559,7 +1579,14 @@ public sealed partial class SettingsPageTests : BunitContext
             SonarrCallCount++;
             if (SonarrGate is { } gate)
             {
-                await gate.Task.WaitAsync(cancellationToken);
+                try
+                {
+                    await gate.Task.WaitAsync(cancellationToken);
+                }
+                catch (OperationCanceledException) when (BreakWhenCancelled)
+                {
+                    throw new HttpRequestException("The connection was closed.");
+                }
             }
 
             return new ArrConnectionOptions(
@@ -1616,7 +1643,7 @@ public sealed partial class SettingsPageTests : BunitContext
             UsedClientIds.Add(clientId);
             if (CheckPinCodeCallCount == 1 && FirstCheck is not null)
             {
-                return FirstCheck.Task;
+                return FirstCheck.Task.WaitAsync(cancellationToken);
             }
 
             if (PinStatusFailures.Count > 0)
@@ -1743,6 +1770,7 @@ public sealed partial class SettingsPageTests : BunitContext
     private sealed class InMemoryAppStateStore : IAppStateStore
     {
         private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+        public bool FailGroups { get; set; }
 
         public Task<string?> GetValueAsync(string key, CancellationToken cancellationToken)
         {
@@ -1764,6 +1792,7 @@ public sealed partial class SettingsPageTests : BunitContext
 
         public Task<IReadOnlyDictionary<string, string>> GetValuesByPrefixAsync(string prefix, CancellationToken cancellationToken)
         {
+            if (FailGroups) throw new IOException("The calendar state is unavailable.");
             IReadOnlyDictionary<string, string> values = _values
                 .Where(entry => entry.Key.StartsWith(prefix, StringComparison.Ordinal))
                 .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);

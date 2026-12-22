@@ -99,8 +99,9 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
 
             // From here on the values may be stored even when the answer gets lost, so read them again next time.
             _cachedSettings = null;
-            settings.Revision = ++_revision;
+            var revision = ++_revision;
             await transaction.CommitAsync(CancellationToken.None);
+            settings.Revision = revision;
         }
         finally
         {

@@ -188,13 +188,19 @@ public sealed class SettingsForm
         _savedEdits = save.Edits;
     }
 
-    /// <summary>The parts that hold other values in the store than when this page read or saved them last.</summary>
-    public IReadOnlyList<string> ChangedElsewhere(IntegrationSettings current)
+    /// <summary>
+    /// The parts that hold other values in the store than when this page read or saved them last, and other values than
+    /// <paramref name="save"/> would store. A part that already holds what this page saves needs no choice: another page made
+    /// the same change, or an earlier save of this page was stored although its answer got lost.
+    /// </summary>
+    public IReadOnlyList<string> ChangedElsewhere(IntegrationSettings current, PendingSave save)
     {
-        return Parts(_stored).Zip(Parts(new SettingsForm(current)._stored))
-            .Where(pair => JsonSerializer.Serialize(pair.First.Value) != JsonSerializer.Serialize(pair.Second.Value))
-            .Select(pair => pair.First.Name)
+        return Parts(new SettingsForm(current)._stored).Zip(Parts(_stored), Parts(save.Values))
+            .Where(part => !Same(part.First.Value, part.Second.Value) && !Same(part.First.Value, part.Third.Value))
+            .Select(part => part.First.Name)
             .ToArray();
+
+        static bool Same(object left, object right) => JsonSerializer.Serialize(left) == JsonSerializer.Serialize(right);
 
         static (string Name, object Value)[] Parts(IntegrationSettings settings) =>
         [

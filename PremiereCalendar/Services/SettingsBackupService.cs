@@ -88,7 +88,16 @@ public sealed class SettingsBackupService
         var settings = MergeSecrets(backup.Settings, current, useImportedSecrets: backup.IncludeSecrets, notices);
         settings.Revision = current.Revision;
         await _settingsStore.SaveAsync(settings, cancellationToken);
-        await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
+        try
+        {
+            await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The settings are stored already, so this import did not fail as a whole.
+            notices.Add($"The settings were restored, but the saved calendar filters were not: {ex.Message} Import the backup again.");
+        }
+
         return notices;
     }
 

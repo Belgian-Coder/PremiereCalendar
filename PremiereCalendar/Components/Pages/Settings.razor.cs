@@ -21,8 +21,11 @@ public partial class Settings
     private readonly List<ToastMessage> _toasts = [];
     private bool _isLoading = true;
     private bool _isSaving;
-    private bool _isLoadingSonarr;
-    private bool _isLoadingRadarr;
+    // Counted: the load of a replaced form may still run when the new form starts its own.
+    private int _sonarrLoads;
+    private int _radarrLoads;
+    private bool _isLoadingSonarr => _sonarrLoads > 0;
+    private bool _isLoadingRadarr => _radarrLoads > 0;
     private bool _isRequestingSimklPin;
     private bool _isCheckingSimklPin;
     private SimklConnection? _simklConnection;
@@ -56,7 +59,12 @@ public partial class Settings
     private bool _includeBackupSecrets;
 
     /// <summary>What was saved elsewhere, and the version that a choice in the notice is about.</summary>
-    private sealed record SettingsConflict(long Revision, IReadOnlyList<string> Parts);
+    private sealed class SettingsConflict(long revision, IReadOnlyList<string> parts)
+    {
+        /// <summary>Moves along when this page stores a SIMKL token, so a choice that was already clicked still counts.</summary>
+        public long Revision { get; set; } = revision;
+        public IReadOnlyList<string> Parts { get; } = parts;
+    }
 
     private bool IsBusy => _actionsInTurn > 0;
 
@@ -109,27 +117,31 @@ public partial class Settings
     private async Task<bool> SaveFormAsync(SettingsForm form, long? overwriteRevision = null)
     {
         var save = form.BeginSave(overwriteRevision);
-        try
+        while (true)
         {
-            await SettingsStore.SaveAsync(save.Values);
-        }
-        catch (SettingsChangedException)
-        {
-            var current = await SettingsStore.GetAsync();
-            var parts = form.ChangedElsewhere(current);
-            if (parts.Count > 0)
+            try
             {
-                _conflict = new SettingsConflict(current.Revision, parts);
-                return false;
+                await SettingsStore.SaveAsync(save.Values);
+                break;
             }
+            catch (SettingsChangedException)
+            {
+                var current = await SettingsStore.GetAsync();
+                var parts = form.ChangedElsewhere(current, save);
+                if (parts.Count > 0)
+                {
+                    _conflict = new SettingsConflict(current.Revision, parts);
+                    return false;
+                }
 
-            // The other save stored the same values, so there is nothing to choose.
-            save = form.BeginSave(current.Revision);
-            await SettingsStore.SaveAsync(save.Values);
+                // Nothing to choose, so save on top of the other save.
+                save = form.BeginSave(current.Revision);
+            }
         }
 
         form.CompleteSave(save);
         _conflict = null;
+        EndSimklConnectionOfAnotherClient();
         foreach (var notice in save.Notices)
         {
             AddKeyNotice(notice);
@@ -168,6 +180,7 @@ public partial class Settings
                 if (loaded is null) return;
                 _form = loaded;
                 _conflict = null;
+                EndSimklConnectionOfAnotherClient();
             }
             catch (Exception ex) when (!_disposeCancellation.IsCancellationRequested)
             {
@@ -572,6 +585,8 @@ public partial class Settings
             AddKeyNotice(notice);
         }
 
+        // The backup was chosen later than the code, so a token that still arrives must not replace what it brought.
+        if (_simklConnection is not null) EndSimklConnection(_simklConnection, null);
         return form;
     }, "Import failed");
 
@@ -907,18 +922,19 @@ public partial class Settings
             _isRequestingSimklPin = true;
             try
             {
-                if (_simklConnection is not null) EndSimklConnection(_simklConnection, null);
                 if (!await SaveFormAsync(form)) return;
 
                 var clientId = form.ShownSecret(SecretField.SimklClientId).Trim();
                 var pin = await SimklClient.RequestPinCodeAsync(clientId, _disposeCancellation.Token);
                 if (!pin.Success || string.IsNullOrWhiteSpace(pin.UserCode))
                 {
-                    _simklAuthorizationStatus = null;
+                    if (_simklConnection is null) _simklAuthorizationStatus = null;
                     ShowToast(ToastKind.Error, "SIMKL PIN failed", pin.Error ?? "SIMKL did not return a PIN.");
                     return;
                 }
 
+                // Only now: until there is a new code, the old one or its token may still be used.
+                if (_simklConnection is not null) EndSimklConnection(_simklConnection, null);
                 _simklConnection = new SimklConnection(clientId, pin);
                 _simklAuthorizationStatus = "Waiting for authorization";
                 _ = PollSimklAuthorizationAsync(_simklConnection);
@@ -1012,7 +1028,8 @@ public partial class Settings
             if (connection.Token is null)
             {
                 connection.TokenEditBefore = _form.SimklTokenEdit;
-                var result = await SimklClient.CheckPinCodeAsync(connection.Pin.UserCode!, connection.ClientId, cancellationToken);
+                // Not cancelled when the page closes: SIMKL may already have handed out the token. The HTTP timeout still applies.
+                var result = await SimklClient.CheckPinCodeAsync(connection.Pin.UserCode!, connection.ClientId, CancellationToken.None);
                 if (!ReferenceEquals(connection, _simklConnection)) return true;
 
                 switch (result.Status)
@@ -1065,21 +1082,38 @@ public partial class Settings
         await _turn.WaitAsync();
         try
         {
-            var settings = await SettingsStore.GetAsync();
-            var before = settings.Revision;
-            if (settings.Sources.Simkl.ClientId.Trim() != connection.ClientId)
+            // An import or a newer code took its place while this one waited.
+            if (!ReferenceEquals(connection, _simklConnection)) return;
+
+            IntegrationSettings settings;
+            long before;
+            while (true)
             {
-                EndSimklConnection(connection, null);
-                ShowToast(ToastKind.Error, "SIMKL not connected", "The SIMKL client ID was changed in the meantime. Connect SIMKL again.");
-                return;
+                settings = await SettingsStore.GetAsync();
+                before = settings.Revision;
+                if (settings.Sources.Simkl.ClientId.Trim() != connection.ClientId)
+                {
+                    EndSimklConnection(connection, null);
+                    ShowToast(ToastKind.Error, "SIMKL not connected", "The SIMKL client ID was changed in the meantime. Connect SIMKL again.");
+                    return;
+                }
+
+                settings.Sources.Simkl.AccessToken = token;
+                try
+                {
+                    await SettingsStore.SaveAsync(settings);
+                    break;
+                }
+                catch (SettingsChangedException)
+                {
+                    // Another page saved between the two lines above. Put the token in what it stored.
+                }
             }
 
-            settings.Sources.Simkl.AccessToken = token;
-            await SettingsStore.SaveAsync(settings);
             _form.AcceptSimklToken(settings, connection.TokenEditBefore);
             if (_conflict?.Revision == before)
             {
-                _conflict = _conflict with { Revision = settings.Revision };
+                _conflict.Revision = settings.Revision;
             }
 
             EndSimklConnection(connection, null);
@@ -1088,6 +1122,15 @@ public partial class Settings
         finally
         {
             _turn.Release();
+        }
+    }
+
+    /// <summary>A shown code is of no use once this page saved or loaded another client ID.</summary>
+    private void EndSimklConnectionOfAnotherClient()
+    {
+        if (_simklConnection is { } connection && connection.ClientId != _form.ShownSecret(SecretField.SimklClientId).Trim())
+        {
+            EndSimklConnection(connection, null);
         }
     }
 
@@ -1141,7 +1184,7 @@ public partial class Settings
 
     private async Task LoadSonarrOptionsCoreAsync(SettingsForm form, bool showToast, TimeSpan? timeout = null)
     {
-        _isLoadingSonarr = true;
+        _sonarrLoads++;
         try
         {
             await LoadArrOptionsAsync(form, "Sonarr", SecretField.SonarrApiKey, () => form.Values.Sonarr.BaseUrl, showToast, timeout,
@@ -1149,7 +1192,7 @@ public partial class Settings
         }
         finally
         {
-            _isLoadingSonarr = false;
+            _sonarrLoads--;
         }
     }
 
@@ -1157,7 +1200,7 @@ public partial class Settings
 
     private async Task LoadRadarrOptionsCoreAsync(SettingsForm form, bool showToast, TimeSpan? timeout = null)
     {
-        _isLoadingRadarr = true;
+        _radarrLoads++;
         try
         {
             await LoadArrOptionsAsync(form, "Radarr", SecretField.RadarrApiKey, () => form.Values.Radarr.BaseUrl, showToast, timeout,
@@ -1165,7 +1208,7 @@ public partial class Settings
         }
         finally
         {
-            _isLoadingRadarr = false;
+            _radarrLoads--;
         }
     }
 
@@ -1212,8 +1255,9 @@ public partial class Settings
                 ShowToast(ToastKind.Error, $"{name} connection failed", ex.Message);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception) when (_disposeCancellation.IsCancellationRequested)
         {
+            // Nobody sees this page any more, and an error that gets out would end the whole session.
         }
     }
 

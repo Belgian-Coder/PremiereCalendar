@@ -45,7 +45,7 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         await mine.Locator(sonarrTag).FillAsync($"mine-{device}");
         await SaveAsync(mine);
         var question = mine.GetByTestId("settings-conflict");
-        await Expect(question).ToContainTextAsync("Radarr changed on another page");
+        await Expect(question).ToContainTextAsync("Radarr changed since this page loaded it");
         await Expect(mine.Locator(sonarrTag)).ToHaveValueAsync($"mine-{device}");
         var problems = new List<string>();
         await InspectAsync(mine, device, theme, "settings-conflict", problems);
