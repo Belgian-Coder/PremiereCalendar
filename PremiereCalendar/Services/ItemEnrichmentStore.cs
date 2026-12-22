@@ -218,9 +218,11 @@ public sealed class ItemEnrichmentStore : IItemEnrichmentStore
         WithConnectionAsync(async (connection, operationToken) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(operationToken);
+            const string unused = "LastSeenUtc < @cutoffUtc";
+            await LockInOrderAsync(connection, transaction, unused, rows => Add(rows, "@cutoffUtc", DbType.String, Format(cutoffUtc)), operationToken);
             await using var command = CreateCommand(connection);
             command.Transaction = transaction;
-            command.CommandText = "DELETE FROM ItemEnrichments WHERE LastSeenUtc < @cutoffUtc";
+            command.CommandText = $"DELETE FROM ItemEnrichments WHERE {unused}";
             Add(command, "@cutoffUtc", DbType.String, Format(cutoffUtc));
             var removed = await command.ExecuteNonQueryAsync(operationToken);
             await using var leases = CreateCommand(connection);
@@ -299,26 +301,34 @@ public sealed class ItemEnrichmentStore : IItemEnrichmentStore
                 expired.CommandText = "DELETE FROM ProviderCacheState WHERE Provider = @provider AND Watermark <= @now";
                 await expired.ExecuteNonQueryAsync(operationToken);
             }
-            await using var command = CreateCommand(connection);
-            command.Transaction = transaction;
-            command.CommandText = """
-                UPDATE ItemEnrichments
-                SET Generation = Generation + 1, TvmazeFenceUtc = @epochUtc,
-                    MetadataInvalidatedUtc = CASE
-                        WHEN MetadataJson IS NULL
-                            AND (MetadataInvalidatedUtc IS NULL OR MetadataInvalidatedUtc < @epochUtc)
-                        THEN @epochUtc ELSE MetadataInvalidatedUtc END
-                WHERE MediaType = @mediaType AND TvmazeShowId IS NULL
+            const string unmapped = """
+                MediaType = @mediaType AND TvmazeShowId IS NULL
                     AND (MetadataJson IS NULL OR EXISTS (
                         SELECT 1 FROM ProviderCacheState AS lookup
                         WHERE lookup.Provider = @lookupProvider AND lookup.Scope = ItemEnrichments.PartitionKey
                             AND lookup.ItemCount = ItemEnrichments.TmdbId AND lookup.Watermark > @now))
                     AND (TvmazeFenceUtc IS NULL OR TvmazeFenceUtc < @epochUtc)
                 """;
-            Add(command, "@mediaType", DbType.String, PremiereMediaType.Series.ToString());
-            Add(command, "@epochUtc", DbType.String, Format(epochUtc));
-            Add(command, "@lookupProvider", DbType.String, TvmazeLookupProvider);
-            Add(command, "@now", DbType.String, now);
+            void AddParameters(DbCommand target)
+            {
+                Add(target, "@mediaType", DbType.String, PremiereMediaType.Series.ToString());
+                Add(target, "@epochUtc", DbType.String, Format(epochUtc));
+                Add(target, "@lookupProvider", DbType.String, TvmazeLookupProvider);
+                Add(target, "@now", DbType.String, now);
+            }
+            await LockInOrderAsync(connection, transaction, unmapped, AddParameters, operationToken);
+            await using var command = CreateCommand(connection);
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                UPDATE ItemEnrichments
+                SET Generation = Generation + 1, TvmazeFenceUtc = @epochUtc,
+                    MetadataInvalidatedUtc = CASE
+                        WHEN MetadataJson IS NULL
+                            AND (MetadataInvalidatedUtc IS NULL OR MetadataInvalidatedUtc < @epochUtc)
+                        THEN @epochUtc ELSE MetadataInvalidatedUtc END
+                WHERE {unmapped}
+                """;
+            AddParameters(command);
             var updated = await command.ExecuteNonQueryAsync(operationToken);
             await transaction.CommitAsync(operationToken);
             return updated;
@@ -343,20 +353,9 @@ public sealed class ItemEnrichmentStore : IItemEnrichmentStore
         return WithConnectionAsync(async (connection, operationToken) =>
         {
             await using var transaction = await connection.BeginTransactionAsync(operationToken);
-            // Same order as LockWriteRowsAsync. TVmaze numbers have another order than TMDb numbers, so without this a
-            // calendar load and this update can each hold a row that the other one waits for.
-            await using (var rows = CreateCommand(connection))
-            {
-                rows.Transaction = transaction;
-                Add(rows, "@mediaType", DbType.String, mediaType.ToString());
-                rows.CommandText = $"""
-                    SELECT 1 FROM ItemEnrichments
-                    WHERE MediaType = @mediaType AND {idColumn} IN ({string.Join(", ", validChanges.Select(change => change.Key.ToString(CultureInfo.InvariantCulture)))})
-                    ORDER BY MediaType, TmdbId, PartitionKey FOR UPDATE
-                    """;
-                await using var reader = await rows.ExecuteReaderAsync(operationToken);
-                while (await reader.ReadAsync(operationToken)) { }
-            }
+            await LockInOrderAsync(connection, transaction,
+                $"MediaType = @mediaType AND {idColumn} IN ({string.Join(", ", validChanges.Select(change => change.Key.ToString(CultureInfo.InvariantCulture)))})",
+                rows => Add(rows, "@mediaType", DbType.String, mediaType.ToString()), operationToken);
 
             var updated = 0;
             foreach (var batch in validChanges.Chunk(ReadBatchSize))
@@ -384,6 +383,21 @@ public sealed class ItemEnrichmentStore : IItemEnrichmentStore
             await transaction.CommitAsync(operationToken);
             return updated;
         }, cancellationToken, (validChanges.Length + ReadBatchSize - 1) / ReadBatchSize * 2);
+    }
+
+    /// <summary>
+    /// Locks the rows in the order of LockWriteRowsAsync, before a change to many of them. A plain update or delete locks
+    /// them in the order it finds them, so it and a calendar load could each hold a row that the other one waits for.
+    /// </summary>
+    private static async Task LockInOrderAsync(DbConnection connection, DbTransaction transaction, string predicate,
+        Action<DbCommand> addParameters, CancellationToken cancellationToken)
+    {
+        await using var rows = CreateCommand(connection);
+        rows.Transaction = transaction;
+        addParameters(rows);
+        rows.CommandText = $"SELECT 1 FROM ItemEnrichments WHERE {predicate} ORDER BY MediaType, TmdbId, PartitionKey FOR UPDATE";
+        await using var reader = await rows.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) { }
     }
 
     private static async Task<IReadOnlyDictionary<ItemEnrichmentIdentity, ItemEnrichmentRecord>> ReadRecordsAsync(
