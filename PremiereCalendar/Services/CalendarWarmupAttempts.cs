@@ -19,11 +19,13 @@ public sealed class CalendarWarmupAttempts
     {
         var key = (profileKey, window.Start, window.End);
         if (completed) _failed.TryRemove(key, out _);
-        else _failed.AddOrUpdate(key, (nowUtc, 1), (_, last) => (nowUtc, last.Count + 1));
+        else _failed.AddOrUpdate(key, (nowUtc, 1), (_, last) => (nowUtc, IsOld(last.At) ? 1 : last.Count + 1));
 
         foreach (var (old, last) in _failed)
         {
-            if (nowUtc - last.At > TimeSpan.FromDays(1)) _failed.TryRemove(old, out _);
+            if (IsOld(last.At)) _failed.TryRemove(old, out _);
         }
+
+        bool IsOld(DateTimeOffset at) => nowUtc - at > TimeSpan.FromDays(1);
     }
 }

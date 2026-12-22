@@ -335,6 +335,34 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
         Assert.Equal(windows.Count * 2, pipeline.Loads.Distinct().Count());
     }
 
+    [Fact]
+    public async Task RunOnceAsync_AWindowThatWasRefreshedSinceItFailedStartsAgainWithTheShortestWait()
+    {
+        var start = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
+        var window = CurrentWeekCalendarWarmupRunner.BuildWarmupWindows(new DateOnly(2026, 5, 8))[0];
+        var attempts = new CalendarWarmupAttempts();
+        for (var failure = 0; failure < 3; failure++) attempts.Record("default:series", window, start, completed: false);
+
+        await PipelineRunner(new CapturingLoadPipeline(), new RecordingFilterUsageStore(), start.AddMinutes(10), new RecordingCalendarCacheMaintenance(
+            _ => new CalendarCacheMetadata(start, 1, 8, CalendarCacheCompleteness.Complete)), attempts).RunOnceAsync(CancellationToken.None);
+        attempts.Record("default:series", window, start.AddHours(1), completed: false);
+
+        Assert.True(attempts.MustWait("default:series", window, start.AddMinutes(119), TimeSpan.FromHours(1)));
+        Assert.False(attempts.MustWait("default:series", window, start.AddMinutes(121), TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public void Attempts_AFailureOfMoreThanADayAgoDoesNotCount()
+    {
+        var start = new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero);
+        var window = CurrentWeekCalendarWarmupRunner.BuildWarmupWindows(new DateOnly(2026, 5, 8))[0];
+        var attempts = new CalendarWarmupAttempts();
+        for (var failure = 0; failure < 3; failure++) attempts.Record("default:series", window, start, completed: false);
+        attempts.Record("default:series", window, start.AddHours(25), completed: false);
+
+        Assert.False(attempts.MustWait("default:series", window, start.AddHours(26.5), TimeSpan.FromHours(1)));
+    }
+
     private static CurrentWeekCalendarWarmupRunner PipelineRunner(CapturingLoadPipeline pipeline, RecordingFilterUsageStore usage,
         DateTimeOffset now, ICalendarCacheMaintenance? maintenance, CalendarWarmupAttempts? attempts = null) => new(
         new RecordingPremiereService(), usage, new CalendarLoadCoordinator(),
