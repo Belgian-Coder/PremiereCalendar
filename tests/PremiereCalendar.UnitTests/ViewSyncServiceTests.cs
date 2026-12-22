@@ -34,6 +34,20 @@ public sealed class ViewSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ChangingTheGroupOfADeviceTellsItsOtherTabs()
+    {
+        var service = CreateService(new TestTimeProvider(DateTimeOffset.Parse("2026-05-10T10:00:00Z")));
+        var group = await service.CreateGroupAsync("Shared screens", CancellationToken.None);
+        var changes = new List<(string DeviceId, string? GroupId, bool SyncEnabled)>();
+        service.DeviceChanged += (_, device) => changes.Add((device.DeviceId, device.GroupId, device.SyncEnabled));
+
+        await service.SaveDeviceAsync("device-a", "Office PC", syncEnabled: true, group.GroupId, CancellationToken.None);
+        await service.UngroupDeviceAsync("device-a", CancellationToken.None);
+
+        Assert.Equal([("device-a", group.GroupId, true), ("device-a", null, false)], changes);
+    }
+
+    [Fact]
     public async Task GetOverviewAsync_CreatesDisabledDeviceWithoutAGroup()
     {
         var service = CreateService(new TestTimeProvider(DateTimeOffset.Parse("2026-05-10T10:00:00Z")));

@@ -1,0 +1,109 @@
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using PremiereCalendar.Models;
+using PremiereCalendar.Services;
+
+namespace PremiereCalendar.ComponentTests;
+
+public sealed partial class CalendarPageTests
+{
+    [Fact]
+    public void ViewSync_AMenuLinkOpensTheViewOfTheGroupInsteadOfReplacingIt()
+    {
+        var (component, navigation) = RenderSynced("/?week=2026-05-04&day=2026-05-05");
+        _viewSyncService.SetGroupState(StateOf("series", "/series?week=2026-05-11&day=2026-05-12&seriesLang=nl", 10));
+
+        component.InvokeAsync(() => navigation.NavigateTo("/series"));
+
+        component.WaitForAssertion(() => Assert.EndsWith("/series?week=2026-05-11&day=2026-05-12&seriesLang=nl", navigation.Uri, StringComparison.Ordinal));
+        Assert.Empty(_viewSyncService.PublishedUrls);
+    }
+
+    [Fact]
+    public void ViewSync_AMenuLinkStillOpensThePageWhenTheGroupCannotBeRead()
+    {
+        var (component, navigation) = RenderSynced("/?week=2026-05-04&day=2026-05-05");
+        _viewSyncService.GetLatestStateException = new TimeoutException("Database away.");
+
+        component.InvokeAsync(() => navigation.NavigateTo("/series"));
+
+        component.WaitForAssertion(() => Assert.Equal("Series", component.Find(".calendar-mode-pill").TextContent.Trim()));
+        Assert.EndsWith("/series", navigation.Uri, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ViewSync_TheMessageAboutAWaitingViewDisappearsOnAnotherPage()
+    {
+        var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05");
+        QueueAView(component);
+
+        component.InvokeAsync(() => navigation.NavigateTo("/movies?week=2026-05-04&day=2026-05-05"));
+
+        component.WaitForAssertion(() => Assert.Empty(component.FindAll("[data-testid='view-sync-queued']")));
+    }
+
+    [Fact]
+    public void ViewSync_TheMessageAboutAWaitingViewDisappearsAfterANewerChoiceHere()
+    {
+        var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05");
+        QueueAView(component);
+
+        component.InvokeAsync(() => navigation.NavigateTo("/series?week=2026-05-18&day=2026-05-19"));
+
+        component.WaitForAssertion(() => Assert.Empty(component.FindAll("[data-testid='view-sync-queued']")));
+        Assert.Contains("week=2026-05-18", navigation.Uri, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ViewSync_ATabFollowsTheNewGroupAfterAnotherTabChangedIt()
+    {
+        var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05");
+        component.InvokeAsync(() => _viewSyncService.RaiseStateChanged(StateOf("series", "/series?week=2026-05-11&day=2026-05-12", 10)));
+        component.WaitForAssertion(() => Assert.Contains("week=2026-05-11", navigation.Uri, StringComparison.Ordinal));
+
+        component.InvokeAsync(() => _viewSyncService.MoveDevice("device-a", "group-b"));
+        component.InvokeAsync(() => _viewSyncService.RaiseStateChanged(StateOf("series", "/series?week=2026-05-18&day=2026-05-19", 11)));
+        // The first change in the other group has a lower number than the last one of the old group.
+        component.InvokeAsync(() => _viewSyncService.RaiseStateChanged(StateOf("series", "/series?week=2026-05-25&day=2026-05-26", 1) with { GroupId = "group-b" }));
+
+        component.WaitForAssertion(() => Assert.Contains("week=2026-05-25", navigation.Uri, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Filters_SavingRemovesTheSharedFiltersOfAnOldLink()
+    {
+        var (component, navigation) = RenderSynced("/?week=2026-05-04&day=2026-05-05&lang=nl&genres=18&q=dune&runtimeMin=30");
+        component.Find("button[title='Open filters']").Click();
+        component.WaitForAssertion(() => Assert.Single(component.FindAll("[data-testid='filter-pane']")));
+
+        component.Find("button[title='Save filters']").Click();
+
+        component.WaitForAssertion(() => Assert.Contains("seriesLang=nl", navigation.Uri, StringComparison.Ordinal));
+        foreach (var old in new[] { "&lang=", "?lang=", "&genres=", "&q=", "&runtimeMin=" })
+            Assert.DoesNotContain(old, navigation.Uri, StringComparison.Ordinal);
+    }
+
+    private (IRenderedComponent<PremiereCalendar.Components.Pages.Calendar> Component, NavigationManager Navigation) RenderSynced(string url)
+    {
+        var service = new FakePremiereService();
+        Services.AddSingleton<IPremiereService>(service);
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo(url);
+        var component = Render<PremiereCalendar.Components.Pages.Calendar>();
+        component.WaitForAssertion(() => Assert.Single(service.Calls));
+        _viewSyncService.PublishedUrls.Clear();
+        return (component, navigation);
+    }
+
+    private void QueueAView(IRenderedComponent<PremiereCalendar.Components.Pages.Calendar> component)
+    {
+        component.Find("button[title='Open filters']").Click();
+        component.InvokeAsync(() => _viewSyncService.RaiseStateChanged(StateOf("series", "/series?week=2026-05-11&day=2026-05-12", 10)));
+        component.Find("button[title='Cancel filter changes']").Click();
+        component.WaitForAssertion(() => Assert.Single(component.FindAll("[data-testid='view-sync-queued']")));
+    }
+
+    private static ViewSyncGroupState StateOf(string route, string url, long revision) =>
+        new("group-a", route, url, revision, DateTimeOffset.Parse("2026-05-10T10:01:00Z"), "device-b", "Tablet");
+}

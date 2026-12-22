@@ -205,6 +205,7 @@ public partial class Calendar
         RecalculateVisibleItems();
         Navigation.LocationChanged += OnLocationChanged;
         ViewSyncService.StateChanged += OnViewSyncStateChanged;
+        ViewSyncService.DeviceChanged += OnViewSyncDeviceChanged;
         await LoadPresetsAsync();
     }
 
@@ -515,10 +516,20 @@ public partial class Calendar
             }
         }
 
-        if (await ViewSyncService.GetLatestStateForDeviceAsync(
-                _viewSyncDeviceId,
-                routeKey,
-                _disposeCancellation.Token) is not { } state)
+        ViewSyncGroupState? state;
+        try
+        {
+            state = await ViewSyncService.GetLatestStateForDeviceAsync(_viewSyncDeviceId, routeKey, _disposeCancellation.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The page itself must still open.
+            Logger.LogWarning(ex, "The synced view could not be read.");
+            return false;
+        }
+
+        // The user can go to another page while the view is read.
+        if (state is null || !string.Equals(ToRelativeCalendarUrl(Navigation.Uri), currentUrl, StringComparison.Ordinal))
         {
             return false;
         }
@@ -572,6 +583,37 @@ public partial class Calendar
     private void OnViewSyncStateChanged(object? sender, ViewSyncStateChangedEventArgs args)
     {
         _ = HandleViewSyncStateChangedAsync(args);
+    }
+
+    private void OnViewSyncDeviceChanged(object? sender, ViewSyncDevice device)
+    {
+        _ = HandleViewSyncDeviceChangedAsync(device);
+    }
+
+    // Another tab of this browser changed the group in Settings.
+    private async Task HandleViewSyncDeviceChangedAsync(ViewSyncDevice device)
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (_isDisposed || _viewSyncOverview is null || !string.Equals(device.DeviceId, _viewSyncDeviceId, StringComparison.Ordinal)) return;
+
+                var groupChanged = !string.Equals(device.GroupId, _viewSyncOverview.Device.GroupId, StringComparison.Ordinal);
+                _viewSyncOverview = _viewSyncOverview with { Device = device };
+                if (groupChanged)
+                {
+                    // Every group counts its changes from one, so what was seen in the old group says nothing here.
+                    _lastAppliedViewSyncRevisions.Clear();
+                    _lastPublishedViewSyncUrl = null;
+                }
+                if (groupChanged || !device.SyncEnabled) _queuedViewSyncState = null;
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or JSDisconnectedException)
+        {
+        }
     }
 
     private async Task HandleViewSyncStateChangedAsync(ViewSyncStateChangedEventArgs args)
@@ -666,6 +708,7 @@ public partial class Calendar
                 _viewSyncOverview = _viewSyncOverview with { GroupState = result.State };
                 _lastAppliedViewSyncRevisions.TryGetValue(result.State.RouteKey, out var lastAppliedRevision);
                 _lastAppliedViewSyncRevisions[result.State.RouteKey] = Math.Max(lastAppliedRevision, result.State.Revision);
+                if (_queuedViewSyncState is { } queued && queued.Revision <= result.State.Revision) _queuedViewSyncState = null;
             }
 
             if (result.Published || result.State is not null)
@@ -754,6 +797,26 @@ public partial class Calendar
         {
             await InvokeAsync(async () =>
             {
+                if (!IsLatestLocationChange(revision))
+                {
+                    return;
+                }
+
+                if (!string.Equals(_queuedViewSyncState?.RouteKey, ViewSyncRouteKeyFor(args.Location), StringComparison.OrdinalIgnoreCase))
+                {
+                    _queuedViewSyncState = null;
+                }
+
+                // A menu link opens another page without filters. As on a first visit, that page follows the group.
+                // Publishing the bare link would replace the view of everyone else.
+                if (!suppressViewSyncPublish
+                    && ResolvePageMode(args.Location) != _pageMode
+                    && !HasMeaningfulFilterQuery(args.Location)
+                    && await ApplyLatestSyncedUrlIfNeededAsync(args.Location))
+                {
+                    return;
+                }
+
                 if (!IsLatestLocationChange(revision))
                 {
                     return;
@@ -2647,6 +2710,8 @@ public partial class Calendar
         var previousCriteriaKey = PremiereDiscoveryCriteria.FromFilters(_filters).CacheKey();
         CalendarFilterState.NormalizeForCalendar(savedFilters);
         CalendarFilterState.ApplyPageMode(savedFilters, _pageMode);
+        // The dialog cannot show these, and it has them already as filters for series and movies.
+        CalendarFilterState.ClearSharedLinkFilters(savedFilters);
         _filters = CalendarFilterState.Clone(savedFilters);
         _filters.WeekStart = weekStart;
         _isFilterPaneOpen = false;
@@ -3463,6 +3528,7 @@ public partial class Calendar
         _isDisposed = true;
         Navigation.LocationChanged -= OnLocationChanged;
         ViewSyncService.StateChanged -= OnViewSyncStateChanged;
+        ViewSyncService.DeviceChanged -= OnViewSyncDeviceChanged;
         _disposeCancellation.Cancel();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();

@@ -127,6 +127,21 @@ public static class CalendarFilterState
         filters.SeriesFilters.SeriesDateMode = SeriesDateMode.NewSeriesOnly;
     }
 
+    /// <summary>Removes the filters for series and movies together that only old links can hold, such as "?lang=nl".</summary>
+    public static void ClearSharedLinkFilters(CalendarFilters filters)
+    {
+        var none = new CalendarFilters();
+        filters.Language = none.Language;
+        filters.OriginGroup = none.OriginGroup;
+        filters.GenreIds = none.GenreIds;
+        filters.SelectedSources = none.SelectedSources;
+        filters.NetworkText = none.NetworkText;
+        filters.KeywordText = none.KeywordText;
+        filters.SearchText = none.SearchText;
+        filters.RuntimeMinMinutes = none.RuntimeMinMinutes;
+        filters.RuntimeMaxMinutes = none.RuntimeMaxMinutes;
+    }
+
     public static void NormalizeVisibleFilterState(CalendarFilters filters)
     {
         filters.IncludeUnknownScores = true;

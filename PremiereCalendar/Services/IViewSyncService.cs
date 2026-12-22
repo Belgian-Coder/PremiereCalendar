@@ -21,6 +21,9 @@ public interface IViewSyncService
 {
     event EventHandler<ViewSyncStateChangedEventArgs>? StateChanged;
 
+    /// <summary>A device joined or left a group, or switched syncing on or off.</summary>
+    event EventHandler<ViewSyncDevice>? DeviceChanged { add { } remove { } }
+
     Task<ViewSyncOverview> GetOverviewAsync(
         string deviceId,
         CancellationToken cancellationToken);

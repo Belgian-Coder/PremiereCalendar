@@ -3803,6 +3803,13 @@ public sealed partial class CalendarPageTests : BunitContext
     {
         public event EventHandler<ViewSyncStateChangedEventArgs>? StateChanged;
 
+        public event EventHandler<ViewSyncDevice>? DeviceChanged;
+
+        public Exception? GetLatestStateException { get; set; }
+
+        public void MoveDevice(string deviceId, string? groupId) =>
+            DeviceChanged?.Invoke(this, Overview(deviceId).Device with { GroupId = groupId, SyncEnabled = groupId is not null });
+
         public List<string> PublishedUrls { get; } = [];
 
         public Queue<TaskCompletionSource> PublishGates { get; } = [];
@@ -3871,6 +3878,7 @@ public sealed partial class CalendarPageTests : BunitContext
 
         public Task<ViewSyncGroupState?> GetLatestStateForDeviceAsync(string deviceId, string? routeKey, CancellationToken cancellationToken)
         {
+            if (GetLatestStateException is not null) return Task.FromException<ViewSyncGroupState?>(GetLatestStateException);
             return Task.FromResult(routeKey is null
                 ? GroupState
                 : _statesByRoute.GetValueOrDefault(routeKey));

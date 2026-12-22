@@ -15,6 +15,8 @@ public sealed class ViewSyncService : IViewSyncService
 
     public event EventHandler<ViewSyncStateChangedEventArgs>? StateChanged;
 
+    public event EventHandler<ViewSyncDevice>? DeviceChanged;
+
     public async Task<ViewSyncOverview> GetOverviewAsync(
         string deviceId,
         CancellationToken cancellationToken)
@@ -46,6 +48,7 @@ public sealed class ViewSyncService : IViewSyncService
             groupId,
             _timeProvider.GetUtcNow(),
             cancellationToken);
+        DeviceChanged?.Invoke(this, device);
 
         return await BuildOverviewAsync(device, cancellationToken);
     }
@@ -62,7 +65,9 @@ public sealed class ViewSyncService : IViewSyncService
         CancellationToken cancellationToken)
     {
         await _store.UngroupDeviceAsync(deviceId, _timeProvider.GetUtcNow(), cancellationToken);
-        return await GetOverviewAsync(deviceId, cancellationToken);
+        var overview = await GetOverviewAsync(deviceId, cancellationToken);
+        DeviceChanged?.Invoke(this, overview.Device);
+        return overview;
     }
 
     public async Task<ViewSyncPublishResult> PublishUrlAsync(
