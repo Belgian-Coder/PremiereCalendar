@@ -79,6 +79,8 @@ public partial class Calendar
     private string? _lastPublishedViewSyncUrl;
     private readonly Dictionary<string, long> _lastAppliedViewSyncRevisions = new(StringComparer.OrdinalIgnoreCase);
     private long _locationChangeRevision;
+    // The page of the last address. _pageMode follows later, after the browser and the database answered.
+    private CalendarPageMode _locationMode;
 
     private string PageTitleText()
     {
@@ -205,7 +207,7 @@ public partial class Calendar
 
     protected override async Task OnInitializedAsync()
     {
-        _pageMode = ResolvePageMode();
+        _locationMode = _pageMode = ResolvePageMode();
         ApplyQueryParameters();
         ApplyPageMode();
         RecalculateVisibleItems();
@@ -800,14 +802,18 @@ public partial class Calendar
         var suppressViewSyncPublish = _applyingViewSyncNavigation;
         _forceLoadOnNextLocationChange = false;
         _applyingViewSyncNavigation = false;
-        _ = HandleLocationChangedAsync(args, revision, forceLoad, suppressViewSyncPublish);
+        var nextMode = ResolvePageMode(args.Location);
+        var opensAnotherPage = nextMode != _locationMode;
+        _locationMode = nextMode;
+        _ = HandleLocationChangedAsync(args, revision, forceLoad, suppressViewSyncPublish, opensAnotherPage);
     }
 
     private async Task HandleLocationChangedAsync(
         LocationChangedEventArgs args,
         long revision,
         bool forceLoad,
-        bool suppressViewSyncPublish)
+        bool suppressViewSyncPublish,
+        bool opensAnotherPage)
     {
         try
         {
@@ -829,7 +835,7 @@ public partial class Calendar
                 // page then follows the group. Publishing the bare link would replace the view of everyone else, and so
                 // would an old address of this device that the Back button opens.
                 if (!suppressViewSyncPublish
-                    && (!HasAnyQuery(args.Location) || ResolvePageMode(args.Location) != _pageMode)
+                    && (!HasAnyQuery(args.Location) || opensAnotherPage)
                     && await ApplyLatestSyncedUrlIfNeededAsync(args.Location))
                 {
                     return;

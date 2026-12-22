@@ -117,6 +117,29 @@ public sealed partial class CalendarPageTests
     }
 
     [Fact]
+    public void ViewSync_TwoQuickBackPressesDoNotBringAnOlderViewBack()
+    {
+        const string older = "/series?week=2026-05-04&day=2026-05-05&seriesLang=nl";
+        const string newest = "/series?week=2026-05-18&day=2026-05-19&seriesLang=nl";
+        const string movies = "/movies?week=2026-05-11&day=2026-05-12&movieLang=nl";
+        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "movies").SetResult(new ViewSyncLastSeen(movies, 10, "group-a"));
+        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "series").SetResult(new ViewSyncLastSeen(newest, 11, "group-a", [older]));
+        _viewSyncService.SetGroupState(StateOf("movies", movies, 10));
+        _viewSyncService.SetGroupState(StateOf("series", newest, 11));
+        var (component, navigation) = RenderSynced(newest);
+        var firstRead = _viewSyncService.LatestStateGate = new TaskCompletionSource();
+
+        component.InvokeAsync(() => navigation.NavigateTo(movies));
+        component.WaitForAssertion(() => Assert.Null(_viewSyncService.LatestStateGate));
+        component.InvokeAsync(() => navigation.NavigateTo(older));
+        firstRead.SetResult();
+
+        component.WaitForAssertion(() => Assert.Contains("/series?week=2026-05-18", navigation.Uri, StringComparison.Ordinal));
+        component.InvokeAsync(() => { }).GetAwaiter().GetResult();
+        Assert.DoesNotContain(older, _viewSyncService.PublishedUrls);
+    }
+
+    [Fact]
     public void ViewSync_ALinkFromSomeoneElseStillWinsOverTheViewOfTheGroup()
     {
         const string link = "/movies?week=2026-05-25&day=2026-05-26&movieLang=de";

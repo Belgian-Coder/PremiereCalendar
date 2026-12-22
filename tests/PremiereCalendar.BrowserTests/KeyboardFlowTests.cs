@@ -64,12 +64,12 @@ public sealed class KeyboardFlowTests(BrowserAppFixture application) : PageTest
                 const sync = window.premiereViewSync;
                 for (const url of ['a', 'b', 'a', 'c']) sync.setLastSeen('test', url, 1, 'group-a');
                 const back = sync.getLastSeen('test');
-                for (let i = 0; i < 30; i++) sync.setLastSeen('test', `many-${i}`, 1, 'group-a');
+                for (let i = 0; i < 120; i++) sync.setLastSeen('test', `many-${i}`, 1, 'group-a');
                 const many = sync.getLastSeen('test').earlier.length;
                 sync.setLastSeen('test', 'd', 1, 'group-b');
                 return [back.url, ...back.earlier, many, sync.getLastSeen('test').earlier.length].join(' ');
             })()
             """);
-        Assert.Equal("c b a 20 0", remembered);
+        Assert.Equal("c b a 100 0", remembered);
     }
 }
