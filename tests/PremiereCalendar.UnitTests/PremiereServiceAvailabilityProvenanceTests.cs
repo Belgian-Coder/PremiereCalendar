@@ -21,8 +21,11 @@ public sealed partial class PremiereServiceTests
         var before = Assert.Single(store.Records.Values);
         SetOptionalOwnershipMetadata(store, metadata => metadata with
         {
-            AvailabilityComplete = false, OptionalMetadataComplete = false, ArtworkComplete = false,
-            AvailabilityOwnedByWatchmode = false, OptionalFreshnessTracked = false
+            AvailabilityComplete = false,
+            OptionalMetadataComplete = false,
+            ArtworkComplete = false,
+            AvailabilityOwnedByWatchmode = false,
+            OptionalFreshnessTracked = false
         });
         // An earlier availability failure defers only that component. Artwork
         // can recover during its cooldown without establishing source ownership.
@@ -66,10 +69,16 @@ public sealed partial class PremiereServiceTests
         var tmdb = ItemCacheMovie(date);
         tmdb.MovieDetailsById[901] = tmdb.MovieDetailsById[901] with
         {
-            WatchProviders = new TmdbWatchProviders { Results = new() { ["BE"] = new TmdbWatchProviderRegion
+            WatchProviders = new TmdbWatchProviders
             {
-                Flatrate = [new TmdbWatchProvider { ProviderId = 8, ProviderName = "TMDb provider" }]
-            } } }
+                Results = new()
+                {
+                    ["BE"] = new TmdbWatchProviderRegion
+                    {
+                        Flatrate = [new TmdbWatchProvider { ProviderId = 8, ProviderName = "TMDb provider" }]
+                    }
+                }
+            }
         };
         var watchmode = new FakeWatchmodeClient();
         var filters = new CalendarFilters { ShowSeries = false };

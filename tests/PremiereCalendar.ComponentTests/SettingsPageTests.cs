@@ -113,6 +113,8 @@ public sealed partial class SettingsPageTests : BunitContext
         var page = Render<PremiereCalendar.Components.Pages.Settings>();
         page.WaitForState(() => page.FindAll(".integration-status").All(badge => !badge.TextContent.EndsWith(": Loading", StringComparison.Ordinal))
             && !new[] { "Loading settings...", "Loading Sonarr...", "Loading Radarr..." }.Any(page.Markup.Contains));
+        // The wait can end inside a render that still runs. An event sent then waits for that render, and the test does not.
+        page.InvokeAsync(() => { }).GetAwaiter().GetResult();
         return page;
     }
 
