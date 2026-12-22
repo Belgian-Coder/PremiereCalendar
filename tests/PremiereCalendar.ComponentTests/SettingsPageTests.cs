@@ -522,8 +522,8 @@ public sealed class SettingsPageTests : BunitContext
 
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
 
-        component.WaitForElement("button[aria-label='Connect SIMKL']");
-        component.Find("button[aria-label='Connect SIMKL']").Click();
+        component.WaitForElement("button[aria-label='Reconnect SIMKL']");
+        component.Find("button[aria-label='Reconnect SIMKL']").Click();
         component.WaitForElement("button[aria-label='I authorized SIMKL - save token']");
 
         component.Find("input[aria-label='SIMKL access token']").Change("typed-token-draft");
@@ -1236,7 +1236,7 @@ public sealed class SettingsPageTests : BunitContext
         component.Find("input[aria-label='Sync viewing on this browser']").Change(true);
         component.Find("input[aria-label='This device name']").Change("Kitchen tablet");
         component.Find("select[aria-label='View sync group']").Change("group-a");
-        component.Find("button[aria-label='Add this browser to view sync']").Click();
+        component.Find("button[aria-label='Save view sync settings']").Click();
 
         component.WaitForAssertion(() =>
         {
@@ -1318,7 +1318,7 @@ public sealed class SettingsPageTests : BunitContext
             Assert.NotEmpty(component.FindAll("[data-testid='view-sync-me-badge']"));
         });
         component.Find("input[aria-label='New view sync group name']").Change("Bedroom");
-        component.Find("button[aria-label='Create view sync group']").Click();
+        component.Find("button[aria-label='Create group for view sync']").Click();
         component.Find("button[aria-label='Ungroup this device']").Click();
 
         component.WaitForAssertion(() =>
