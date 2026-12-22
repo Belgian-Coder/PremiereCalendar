@@ -12,7 +12,8 @@ Queue: when every allowed machine is busy, validate/package wait (default 120 mi
 stopping the command (Ctrl+C) cancels it cleanly. The folder must be clean when you start
 the command; after that you may go on editing and committing, because every target builds
 the commit from that moment. Once a build has started on a machine,
-stopping this command does not stop that build; it finishes or hits its timeout.
+stopping this command does not stop that build; it finishes or hits its time limit
+(default 75 minutes, --limit-minutes). A build that hangs keeps other projects waiting.
 Load: when every allowed machine is over the load limit (70% CPU or under 8 GiB free),
 it first waits for one to calm down (default 30 minutes, --load-wait-minutes), then
 starts on the least loaded one anyway.
@@ -110,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_id", nargs="?", help="GitHub run id for cancel")
     parser.add_argument("--queue-minutes", type=int, default=120, help="wait this long for a free machine (0 = fail at once)")
     parser.add_argument("--load-wait-minutes", type=int, default=30, help="wait this long for an overloaded machine to calm down (0 = start at once)")
+    parser.add_argument("--limit-minutes", type=int, default=75, choices=range(1, 241), metavar="1..240",
+                        help="the machine stops a started build after this long (longest good build in 2026: 38 minutes)")
     parser.add_argument("--target", action="append", help="target name (repeatable); default: every target")
     parser.add_argument("--version", help="release version for targets that declare a version parameter")
     parser.add_argument("--host", default="auto", help="auto (default) or an explicit host name")
@@ -154,7 +157,7 @@ def run_targets(args: argparse.Namespace, root: Path, data: dict, targets: list[
             print(f"{name:24} SKIP  no package step")
             continue
         command = [sys.executable, "-B", str(client), "--target", name, "--mode", args.mode,
-                   "--host", args.host, "--execution-context", "console", "--timeout-seconds", "14400",
+                   "--host", args.host, "--execution-context", "console", "--timeout-seconds", str(args.limit_minutes * 60),
                    "--queue-seconds", str(max(0, args.queue_minutes) * 60),
                    "--load-wait-seconds", str(max(0, args.load_wait_minutes) * 60)]
         command += source
