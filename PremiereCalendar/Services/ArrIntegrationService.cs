@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -34,27 +35,57 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         SonarrIntegrationSettings settings,
         CancellationToken cancellationToken = default)
     {
-        EnsureConfigured(settings.BaseUrl, settings.ApiKey, "Sonarr");
-
-        var rootsTask = GetRootFoldersAsync(settings.BaseUrl, settings.ApiKey, cancellationToken);
-        var profilesTask = GetQualityProfilesAsync(settings.BaseUrl, settings.ApiKey, cancellationToken);
-
-        await Task.WhenAll(rootsTask, profilesTask);
-        return new ArrConnectionOptions(await rootsTask, await profilesTask);
+        return await LoadOptionsAsync("Sonarr", settings.BaseUrl, settings.ApiKey, cancellationToken);
     }
 
     public async Task<ArrConnectionOptions> GetRadarrOptionsAsync(
         RadarrIntegrationSettings settings,
         CancellationToken cancellationToken = default)
     {
-        EnsureConfigured(settings.BaseUrl, settings.ApiKey, "Radarr");
-
-        var rootsTask = GetRootFoldersAsync(settings.BaseUrl, settings.ApiKey, cancellationToken);
-        var profilesTask = GetQualityProfilesAsync(settings.BaseUrl, settings.ApiKey, cancellationToken);
-
-        await Task.WhenAll(rootsTask, profilesTask);
-        return new ArrConnectionOptions(await rootsTask, await profilesTask);
+        return await LoadOptionsAsync("Radarr", settings.BaseUrl, settings.ApiKey, cancellationToken);
     }
+
+    private async Task<ArrConnectionOptions> LoadOptionsAsync(
+        string serviceName,
+        string baseUrl,
+        string apiKey,
+        CancellationToken cancellationToken)
+    {
+        EnsureConfigured(baseUrl, apiKey, serviceName);
+
+        try
+        {
+            var rootsTask = GetRootFoldersAsync(baseUrl, apiKey, cancellationToken);
+            var profilesTask = GetQualityProfilesAsync(baseUrl, apiKey, cancellationToken);
+
+            await Task.WhenAll(rootsTask, profilesTask);
+            return new ArrConnectionOptions(await rootsTask, await profilesTask);
+        }
+        catch (Exception ex) when (IsRequestFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to test the {Service} connection.", serviceName);
+            throw new HttpRequestException(UserMessage(serviceName, ex), ex);
+        }
+    }
+
+    // A cancellation that the caller did not ask for is the time limit of the HTTP client.
+    private static bool IsRequestFailure(Exception ex, CancellationToken cancellationToken) =>
+        ex is HttpRequestException or JsonException
+        || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested;
+
+    private static string UserMessage(string serviceName, Exception ex) => ex switch
+    {
+        ArrResponseException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } =>
+            $"{serviceName} rejected the API key. Check it in Settings.",
+        // An answer that is no JSON comes from something else at this address.
+        ArrResponseException { StatusCode: HttpStatusCode.NotFound } or JsonException =>
+            $"{serviceName} was not found at this address. Check the URL in Settings.",
+        ArrResponseException { ValidationText: { } text } => text,
+        ArrResponseException response => $"{serviceName} answered with an error ({(int)response.StatusCode!.Value}).",
+        ArrRedirectException or InvalidOperationException => ex.Message,
+        OperationCanceledException => $"{serviceName} did not answer in time. Try again.",
+        _ => $"{serviceName} could not be reached. Check that it runs and that the URL in Settings is right."
+    };
 
     private async Task<ArrAddResult> AddMovieAsync(
         PremiereItem item,
@@ -132,10 +163,10 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             var title = created?["title"]?.GetValue<string>() ?? item.Title;
             return new ArrAddResult(true, false, ArrIntegrationTarget.Radarr, title, $"{title} was added to Radarr.");
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException || IsRequestFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to add TMDb movie {TmdbId} to Radarr.", item.TmdbId);
-            return new ArrAddResult(false, false, ArrIntegrationTarget.Radarr, item.Title, $"Radarr add failed: {ex.Message}");
+            return new ArrAddResult(false, false, ArrIntegrationTarget.Radarr, item.Title, UserMessage("Radarr", ex));
         }
     }
 
@@ -224,10 +255,10 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             var title = created?["title"]?.GetValue<string>() ?? item.Title;
             return new ArrAddResult(true, false, ArrIntegrationTarget.Sonarr, title, $"{title} was added to Sonarr.");
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException || IsRequestFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to add TVDB series {TvdbId} to Sonarr.", item.TvdbId);
-            return new ArrAddResult(false, false, ArrIntegrationTarget.Sonarr, item.Title, $"Sonarr add failed: {ex.Message}");
+            return new ArrAddResult(false, false, ArrIntegrationTarget.Sonarr, item.Title, UserMessage("Sonarr", ex));
         }
     }
 
@@ -386,7 +417,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         CancellationToken cancellationToken)
     {
         using var response = await SendAsync(HttpMethod.Get, baseUrl, apiKey, path, payload: null, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await EnsureSuccessAsync(response, apiKey, cancellationToken);
         return await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken);
     }
 
@@ -397,7 +428,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         CancellationToken cancellationToken)
     {
         using var response = await SendAsync(HttpMethod.Get, baseUrl, apiKey, path, payload: null, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await EnsureSuccessAsync(response, apiKey, cancellationToken);
         return await response.Content.ReadFromJsonAsync<JsonNode>(JsonOptions, cancellationToken);
     }
 
@@ -409,7 +440,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         CancellationToken cancellationToken)
     {
         using var response = await SendAsync(HttpMethod.Post, baseUrl, apiKey, path, payload, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await EnsureSuccessAsync(response, apiKey, cancellationToken);
         return await response.Content.ReadFromJsonAsync<JsonNode>(JsonOptions, cancellationToken);
     }
 
@@ -439,7 +470,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             response.Dispose();
             if (!follow)
             {
-                throw new HttpRequestException(
+                throw new ArrRedirectException(
                     $"The server sends requests on to {next.GetLeftPart(UriPartial.Authority)}. The API key was not sent there. When that address is right, enter it as the URL.");
             }
 
@@ -451,21 +482,48 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         string.Equals(from.Host, to.Host, StringComparison.OrdinalIgnoreCase)
         && (from.Scheme == to.Scheme && from.Port == to.Port || from.Scheme == Uri.UriSchemeHttp && to.Scheme == Uri.UriSchemeHttps);
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, string apiKey, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
         {
             return;
         }
 
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        // The text goes to the log, and some servers repeat the request in their error page.
+        var body = (await response.Content.ReadAsStringAsync(cancellationToken))
+            .Replace(apiKey.Trim(), "***", StringComparison.Ordinal);
         var detail = string.IsNullOrWhiteSpace(body)
             ? response.ReasonPhrase
             : body.Length > 400
                 ? body[..400]
                 : body;
 
-        throw new HttpRequestException($"{(int)response.StatusCode} {response.ReasonPhrase}: {detail}");
+        throw new ArrResponseException(
+            $"{(int)response.StatusCode} {response.ReasonPhrase}: {detail}",
+            response.StatusCode,
+            response.StatusCode == HttpStatusCode.BadRequest ? ValidationText(body) : null);
+    }
+
+    /// <summary>The errorMessage texts of a Sonarr or Radarr validation answer, or null.</summary>
+    private static string? ValidationText(string body)
+    {
+        try
+        {
+            if (JsonNode.Parse(body) is not JsonArray errors) return null;
+
+            var texts = errors
+                .Select(error => error is JsonObject entry && entry["errorMessage"] is JsonValue value
+                    && value.TryGetValue(out string? text) ? text?.Trim().TrimEnd('.') : null)
+                .Where(text => !string.IsNullOrEmpty(text))
+                .Distinct()
+                .Select(text => $"{text}.")
+                .ToArray();
+            return texts.Length == 0 ? null : string.Join(" ", texts);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string NormalizeBaseUrl(string baseUrl)
@@ -492,6 +550,14 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             throw new InvalidOperationException($"{serviceName} URL must be an absolute http or https URL.");
         }
     }
+
+    private sealed class ArrResponseException(string message, HttpStatusCode statusCode, string? validationText)
+        : HttpRequestException(message, null, statusCode)
+    {
+        public string? ValidationText { get; } = validationText;
+    }
+
+    private sealed class ArrRedirectException(string message) : HttpRequestException(message);
 
     private sealed record ArrRootFolderDto(int Id, string Path, long? FreeSpace);
 

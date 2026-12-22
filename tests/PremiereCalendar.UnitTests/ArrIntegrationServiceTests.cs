@@ -263,6 +263,86 @@ public sealed class ArrIntegrationServiceTests
         Assert.Contains("TVDB ID", result.Message);
     }
 
+    [Theory]
+    [InlineData(401, "secret page", "Radarr rejected the API key. Check it in Settings.")]
+    [InlineData(403, "<html>no</html>", "Radarr rejected the API key. Check it in Settings.")]
+    [InlineData(404, "<html>no</html>", "Radarr was not found at this address. Check the URL in Settings.")]
+    [InlineData(400, """[{"errorMessage":"Root folder does not exist"},{"errorMessage":"Profile is missing."}]""", "Root folder does not exist. Profile is missing.")]
+    [InlineData(400, """{"message":"bad"}""", "Radarr answered with an error (400).")]
+    [InlineData(500, """{"message":"boom","description":"stack"}""", "Radarr answered with an error (500).")]
+    [InlineData(200, "<html>login</html>", "Radarr was not found at this address. Check the URL in Settings.")]
+    public async Task ArrErrors_AnswersArePlainForAddAndTestAndTheLogHidesTheKey(int status, string body, string expected)
+    {
+        var log = new ListLogger();
+        var service = FailingService(_ => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)
+        {
+            Content = new StringContent(body.Replace("secret", "radarr-key"), Encoding.UTF8)
+        }), log);
+
+        await AssertBothPathsAsync(service, expected);
+
+        Assert.Equal(2, log.Entries.Count);
+        Assert.DoesNotContain(log.Entries, entry => entry.Contains("radarr-key", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ArrErrors_NoConnectionAndTimeoutArePlain()
+    {
+        await AssertBothPathsAsync(
+            FailingService(_ => throw new HttpRequestException("No route to host."), new ListLogger()),
+            "Radarr could not be reached. Check that it runs and that the URL in Settings is right.");
+        await AssertBothPathsAsync(
+            FailingService(_ => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."), new ListLogger()),
+            "Radarr did not answer in time. Try again.");
+    }
+
+    [Fact]
+    public async Task ArrErrors_ACancellationByTheUserStaysACancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var service = FailingService(_ =>
+        {
+            cancellation.Cancel();
+            throw new TaskCanceledException();
+        }, new ListLogger());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.AddAsync(Movie(), cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.GetRadarrOptionsAsync(Radarr(), cancellation.Token));
+    }
+
+    private static async Task AssertBothPathsAsync(ArrIntegrationService service, string expected)
+    {
+        var added = await service.AddAsync(Movie(), TestContext.Current.CancellationToken);
+        Assert.False(added.Succeeded);
+        Assert.Equal(expected, added.Message);
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => service.GetRadarrOptionsAsync(Radarr(), TestContext.Current.CancellationToken));
+        Assert.Equal(expected, error.Message);
+    }
+
+    private static RadarrIntegrationSettings Radarr() =>
+        new() { Enabled = true, BaseUrl = "http://radarr.test/", ApiKey = "radarr-key" };
+
+    private static PremiereItem Movie() =>
+        new() { CanonicalId = "movie:550", MediaType = PremiereMediaType.Movie, TmdbId = 550, Title = "Fight Club", PremiereDate = new DateOnly(1999, 10, 15) };
+
+    private static ArrIntegrationService FailingService(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer, ListLogger log) =>
+        new(new HttpClient(new FakeHttpMessageHandler(answer)),
+            new FakeIntegrationSettingsStore(new IntegrationSettings { Radarr = Radarr() }),
+            log);
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<ArrIntegrationService>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Entries { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+            TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Enqueue($"{formatter(state, exception)} {exception}");
+    }
+
     private static HttpResponseMessage Json(string json)
     {
         return new HttpResponseMessage(HttpStatusCode.OK)
