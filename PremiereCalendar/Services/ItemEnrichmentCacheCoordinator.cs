@@ -334,8 +334,11 @@ public sealed class ItemEnrichmentCacheCoordinator
             if (successful) owner._componentRetryAfter.TryRemove(key, out _);
             else owner._componentRetryAfter[key] = deadline > Now ? deadline.Value : Now.AddMinutes(
                 Math.Max(1, provider is "omdb" or "rottentomatoes" or "imdb_dataset" ? owner._options.RatingsFailureRetryMinutes : owner._options.MetadataFailureRetryMinutes));
+            // Past waits go first and then the longest ones: those are mostly sources that are switched off, where asking
+            // again costs nothing. A short wait protects a source that has just failed.
             if (owner._componentRetryAfter.Count > 8192)
-                foreach (var entry in owner._componentRetryAfter.OrderBy(entry => entry.Value).Take(owner._componentRetryAfter.Count - 8192))
+                foreach (var entry in owner._componentRetryAfter.OrderByDescending(entry => entry.Value <= Now ? DateTimeOffset.MaxValue : entry.Value)
+                             .Take(owner._componentRetryAfter.Count - 8192))
                     owner._componentRetryAfter.TryRemove(entry.Key, out _);
         }
         public bool TvmazeRefreshNeeded(ItemEnrichmentIdentity identity) => Find(identity)?.Metadata is { TvmazeComplete: false }

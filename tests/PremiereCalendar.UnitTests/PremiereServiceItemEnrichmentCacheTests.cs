@@ -1203,6 +1203,20 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task AFullListOfWaitsKeepsTheWaitOfASourceThatJustFailed()
+    {
+        var clock = new ItemCacheClock();
+        var session = await ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock).CreateSessionAsync(CancellationToken.None);
+        var failed = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 1);
+        session.RecordComponentOutcome(failed, "omdb", false);
+        for (var id = 2; id <= 8_300; id++)
+            session.RecordComponentOutcome(new(PremiereMediaType.Movie, id), "rottentomatoes", false, clock.GetUtcNow().AddDays(1));
+
+        Assert.False(session.ComponentRetryAllowed(failed, "omdb"));
+        Assert.Contains(Enumerable.Range(2, 8_299), id => session.ComponentRetryAllowed(new(PremiereMediaType.Movie, id), "rottentomatoes"));
+    }
+
+    [Fact]
     public async Task ASavedWeekReadsItsTitlesFromTheDatabaseOnce()
     {
         var date = new DateOnly(2026, 11, 2);
