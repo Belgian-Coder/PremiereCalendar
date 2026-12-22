@@ -278,6 +278,9 @@ try {
     Assert-Harness ($global:HarnessWslCalls -eq $callsBeforeStopped + 2 -and ($global:HarnessCapturedArgv[-1] -join '|') -eq '--list|--running|--quiet') 'Stopped-distro refusal invoked a distro transport.'
     $global:HarnessRunningDistros = @("pC-mARC-dEV`0")
     # A host at full load needs more than 5 seconds for these questions; a caller with less time left keeps its own limit.
+    $clientAst = @([Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'eng/Wsl.Transport.ps1'), [ref]$null, [ref]$null).FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-HarnessWslClient' }, $false))[0]
+    $clientLimit = @($clientAst.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'TimeoutSeconds' })[0].DefaultValue.Value
+    Assert-Harness ($clientLimit -eq 60) "The stand-in for the WSL client has another default limit than the real one: $clientLimit."
     $global:HarnessQuestionLimits = @()
     ConvertTo-WslPath $root -WslDistribution PC-MARC-Dev | Out-Null
     Invoke-HarnessWsl 'true' -WslDistribution PC-MARC-Dev
@@ -457,6 +460,7 @@ dotnet() {
     # A small explicit -TimeoutSeconds stays usable: the guest cleanup grace scales to a third of it (300 s only from 900 s).
     $smallTimeout = & $cacheRun @{ Project = 'Unit'; Filter = 'ViewSync'; NoCache = $true; TimeoutSeconds = 120; MaxThreads = 2 }
     $executeArgv = @($global:HarnessCapturedArgv | Where-Object { $_ -contains '--signal=TERM' })[-1]
+    Assert-Harness (($global:HarnessCapturedScripts -join "`n") -match 'flock -w 40 9' -and $testScript -match 'flock -w 500 9') 'Waiting for another check can use up the deadline of the run.'
     Assert-Harness ($null -eq $smallTimeout.Failure -and $executeArgv -contains '--kill-after=40s') "A 120 s -TimeoutSeconds was refused or did not scale the cleanup grace: $($smallTimeout.Failure)"
     $tooSmall = ''
     try { Invoke-HarnessFixtureScript (Join-Path $root 'eng/Test-WithPostgres.ps1') @{ Project = 'Unit'; NoCache = $true; TimeoutSeconds = 45 } 6>$null | Out-Null } catch { $tooSmall = $_.Exception.Message }
