@@ -94,6 +94,23 @@ public sealed class ImdbDatasetImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportRatingsAsync_ComparesWithTheRatingsThatAreReallySaved()
+    {
+        var store = new ImdbRatingsStore(_database.Options);
+        await store.ReplaceAllAsync([new ImdbRatingRecord("tt0000001", 7.5, 10, DateTimeOffset.UtcNow)], DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        // v1.2.26 also counted repeated rows.
+        await store.SaveStateAsync(await store.GetStateAsync(TestContext.Current.CancellationToken) with { RatingCount = 100 }, TestContext.Current.CancellationToken);
+        var importer = new ImdbDatasetImporter(
+            new HttpClient(new GzipHandler("tconst\taverageRating\tnumVotes\ntt0000001\t7.6\t10\n")) { BaseAddress = new Uri("https://datasets.imdbws.com/") },
+            store,
+            Microsoft.Extensions.Options.Options.Create(new ImdbDatasetOptions { RatingsUrl = "title.ratings.tsv.gz" }),
+            TimeProvider.System,
+            NullLogger<ImdbDatasetImporter>.Instance);
+
+        Assert.Equal(1, await importer.ImportRatingsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task ImportRatingsAsync_KeepsTheSavedRatingsWhenTheDownloadIsCutOff()
     {
         var store = new ImdbRatingsStore(_database.Options);

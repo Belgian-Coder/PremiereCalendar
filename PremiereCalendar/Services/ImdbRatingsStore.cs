@@ -236,6 +236,17 @@ public sealed class ImdbRatingsStore : IImdbRatingsStore
         await Task.CompletedTask;
     }
 
+    public async Task<int> CountAsync(CancellationToken cancellationToken)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.CommandText = "SELECT COUNT(*) FROM ImdbRatings";
+        return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+    }
+
     public async Task<ImdbDatasetState> GetStateAsync(CancellationToken cancellationToken)
     {
         await EnsureInitializedAsync(cancellationToken);

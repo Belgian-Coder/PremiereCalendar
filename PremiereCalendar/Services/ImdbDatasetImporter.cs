@@ -65,7 +65,7 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
             compressedDataset.Position = 0;
             using var gzip = new GZipStream(compressedDataset, CompressionMode.Decompress, leaveOpen: true);
             using var reader = new StreamReader(gzip);
-            var savedCount = (await _ratingsStore.GetStateAsync(cancellationToken)).RatingCount;
+            var savedCount = await _ratingsStore.CountAsync(cancellationToken);
             var count = await _ratingsStore.ReplaceAllStreamingAsync(
                 ReadRatingsAsync(reader, importedAtUtc, savedCount, cancellationToken),
                 importedAtUtc,

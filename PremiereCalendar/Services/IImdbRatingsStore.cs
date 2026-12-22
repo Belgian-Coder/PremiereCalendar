@@ -53,6 +53,9 @@ public interface IImdbRatingsStore
         return buffered.Count;
     }
 
+    /// <summary>The number of ratings that are really saved. Before v1.2.27 the count in the state included repeated rows.</summary>
+    async Task<int> CountAsync(CancellationToken cancellationToken) => (await GetStateAsync(cancellationToken)).RatingCount;
+
     Task<ImdbDatasetState> GetStateAsync(CancellationToken cancellationToken);
 
     Task SaveStateAsync(ImdbDatasetState state, CancellationToken cancellationToken);

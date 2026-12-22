@@ -28,6 +28,16 @@
     </div>
 }
 
+@foreach (var field in _serverConflicts.Order().ToArray())
+{
+    var name = ServerName(field);
+    <div class="settings-help update-result failed" role="alert" data-testid="server-conflict">
+        <span>@name was changed on another page and is now @SavedServerUrl(field). Your @name changes on this page are not saved.</span>
+        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => SaveAsync(field)">Save my @name settings</button>
+        <button type="button" class="tool-button compact-command" disabled="@_isSaving" @onclick="() => UseSavedServer(field)">Drop my @name changes</button>
+    </div>
+}
+
 <div class="settings-shell">
     <header class="calendar-header">
         <div>
@@ -60,7 +70,7 @@
         <EditForm EditContext="_editContext">
             <div class="settings-actions sticky" aria-live="polite">
                 <span class="@SettingsDirtyClass">@SettingsDirtyText</span>
-                <button class="tool-button primary-action" type="button" title="Save integration settings" @onclick="SaveAsync" disabled="@_isSaving">
+                <button class="tool-button primary-action" type="button" title="Save integration settings" @onclick="() => SaveAsync()" disabled="@_isSaving">
                     @(_isSaving ? "Saving..." : "Save settings")
                 </button>
             </div>
@@ -346,7 +356,7 @@
                 </article>
 
                 <SettingsIntegrationsPanel>
-                <article class="settings-panel">
+                <article class="settings-panel" @key="SectionKey(SecretField.SonarrApiKey)">
                     <div class="settings-panel-header">
                         <div>
                             <p class="eyebrow">Series</p>
@@ -467,7 +477,7 @@
                     </button>
                 </article>
 
-                <article class="settings-panel">
+                <article class="settings-panel" @key="SectionKey(SecretField.RadarrApiKey)">
                     <div class="settings-panel-header">
                         <div>
                             <p class="eyebrow">Movies</p>
@@ -670,7 +680,7 @@
                             </label>
                         </section>
 
-                        <section class="settings-provider-group" aria-label="Sync provider settings">
+                        <section class="settings-provider-group" aria-label="Sync provider settings" @key="SectionKey(SecretField.SimklAccessToken)">
                             <div class="settings-provider-group-header">
                                 <div>
                                     <p class="eyebrow">Watch state</p>

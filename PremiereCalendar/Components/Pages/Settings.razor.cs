@@ -131,11 +131,50 @@ public partial class Settings
         }
     }
 
-    // Servers that were changed here and on another page. Only the Save button settles which version stays.
+    // Servers that were changed here and on another page. Only the two buttons of the notice settle which version stays.
     private readonly HashSet<SecretField> _serverConflicts = [];
 
-    private static string ServerConflictNotice(string name) =>
-        $"{name} was changed on another page, so your {name} changes are not saved yet. Save again to use what this page shows, or reload the page to drop your changes.";
+    // Sections that took over values of another page. A new number rebuilds the section, so text that is still being typed
+    // for the previous server or client is dropped instead of being used with the new one.
+    private readonly Dictionary<SecretField, int> _takenOver = [];
+
+    private string SectionKey(SecretField field) => $"{field}-{_takenOver.GetValueOrDefault(field)}";
+
+    private static string ServerName(SecretField field) => field == SecretField.SonarrApiKey ? "Sonarr" : "Radarr";
+
+    private string SavedServerUrl(SecretField field)
+    {
+        var url = field == SecretField.SonarrApiKey ? _loaded.Sonarr.BaseUrl : _loaded.Radarr.BaseUrl;
+        return string.IsNullOrWhiteSpace(url) ? "not set" : url;
+    }
+
+    /// <summary>Drops the edits of this page for one server and shows what is stored.</summary>
+    private void UseSavedServer(SecretField field)
+    {
+        _secretDrafts.Remove(field);
+        _clearedSecrets.Remove(field);
+        _serverConflicts.Remove(field);
+        TakeOver(field);
+        if (field == SecretField.SonarrApiKey)
+        {
+            _settings.Sonarr = _loaded.Sonarr with { };
+            _sonarrOptions = new([], []);
+            _autoFilledSonarr = null;
+        }
+        else
+        {
+            _settings.Radarr = _loaded.Radarr with { };
+            _radarrOptions = new([], []);
+            _autoFilledRadarr = null;
+        }
+
+        _isDirty = HasUnsavedEdits;
+    }
+
+    private void TakeOver(SecretField field) => _takenOver[field] = _takenOver.GetValueOrDefault(field) + 1;
+
+    private bool HasUnsavedEdits =>
+        _secretDrafts.Count > 0 || _clearedSecrets.Count > 0 || !IntegrationSettingsMerge.Same(_settings, _loaded);
 
     // The servers as they were after this page chose the first folder and profile itself; that is not an edit of the user.
     private SonarrIntegrationSettings? _autoFilledSonarr;
@@ -205,7 +244,7 @@ public partial class Settings
     /// another open page or the SIMKL check can have changed it. Values that belong together are never mixed: when a server
     /// or the SIMKL keys were changed both here and elsewhere, the stored ones stay.
     /// </summary>
-    private IntegrationSettings MergeWithStored(PendingEdits edits, IntegrationSettings stored, bool settleConflicts, HashSet<SecretField> conflicts, List<string> notices)
+    private IntegrationSettings MergeWithStored(PendingEdits edits, IntegrationSettings stored, SecretField? settle, HashSet<SecretField> conflicts, HashSet<SecretField> takenOver, List<string> notices)
     {
         NormalizeSettings(stored);
         var next = IntegrationSettingsMerge.Apply(edits.Page, _loaded, stored);
@@ -216,7 +255,9 @@ public partial class Settings
         next.Radarr = MergeServer(SecretField.RadarrApiKey, "Radarr", edits.Page.Radarr, _loaded.Radarr, stored.Radarr, _autoFilledRadarr,
             edits.Page.Radarr.BaseUrl, stored.Radarr.BaseUrl, key => edits.Page.Radarr with { ApiKey = key });
 
-        if (SimklKeys.Any(edits.Has) && !SameSimklKeys(stored.Sources.Simkl, _loaded.Sources.Simkl))
+        var simklChangedElsewhere = !SameSimklKeys(stored.Sources.Simkl, _loaded.Sources.Simkl);
+        if (simklChangedElsewhere) takenOver.Add(SecretField.SimklAccessToken);
+        if (simklChangedElsewhere && SimklKeys.Any(edits.Has))
         {
             foreach (var field in SimklKeys) StoreSecret(next, field, StoredSecret(stored, field));
             notices.Add("The SIMKL keys were changed on another page, so the SIMKL keys changed here were not saved. Enter them again if you still need them.");
@@ -232,13 +273,16 @@ public partial class Settings
         // A server's address, key and choices belong together, so they are saved together or not at all.
         T MergeServer<T>(SecretField field, string name, T page, T loaded, T storedServer, T? autoFilled, string pageUrl, string storedUrl, Func<string, T> withKey)
         {
-            if (!edits.Has(field) && IntegrationSettingsMerge.Same(page, loaded)) return storedServer;
             var changedElsewhere = !IntegrationSettingsMerge.Same(storedServer, loaded);
-            if (changedElsewhere && !edits.Has(field) && IntegrationSettingsMerge.Same(page, autoFilled)) return storedServer;
-            if (changedElsewhere || (_serverConflicts.Contains(field) && !settleConflicts))
+            if (!edits.Has(field) && (IntegrationSettingsMerge.Same(page, loaded) || (changedElsewhere && IntegrationSettingsMerge.Same(page, autoFilled))))
+            {
+                if (changedElsewhere) takenOver.Add(field);
+                return storedServer;
+            }
+
+            if (changedElsewhere || (_serverConflicts.Contains(field) && settle != field))
             {
                 conflicts.Add(field);
-                notices.Add(ServerConflictNotice(name));
                 return storedServer;
             }
 
@@ -267,8 +311,11 @@ public partial class Settings
         notices.Add("The SIMKL client ID changed, so its access token was removed. Connect SIMKL again.");
     }
 
-    /// <summary>Saves the edits of this page; they only leave the pending state once the save succeeded.</summary>
-    private async Task PersistSettingsAsync(bool settleConflicts)
+    /// <summary>
+    /// Saves the edits of this page; they only leave the pending state once the save succeeded. <paramref name="settle"/> is
+    /// the server for which the user chose to replace what another page saved. Returns whether everything was saved as shown.
+    /// </summary>
+    private async Task<bool> PersistSettingsAsync(SecretField? settle = null)
     {
         // A SIMKL token can arrive while the page is saving; taking turns keeps the pending changes of both apart.
         await _saveGate.WaitAsync();
@@ -276,17 +323,17 @@ public partial class Settings
         {
             var notices = new List<string>();
             var conflicts = new HashSet<SecretField>();
+            var takenOver = new HashSet<SecretField>();
             NormalizeSettings();
             var edits = TakePendingEdits();
-            var saved = await SettingsStore.UpdateAsync(stored => MergeWithStored(edits, stored, settleConflicts, conflicts, notices));
+            var saved = await SettingsStore.UpdateAsync(stored => MergeWithStored(edits, stored, settle, conflicts, takenOver, notices));
 
             NormalizeSettings();
-            KeepServerEditedDuringSave(SecretField.SonarrApiKey, "Sonarr", _settings.Sonarr, edits.Page.Sonarr, edits.Page.Sonarr.BaseUrl, saved.Sonarr.BaseUrl);
-            KeepServerEditedDuringSave(SecretField.RadarrApiKey, "Radarr", _settings.Radarr, edits.Page.Radarr, edits.Page.Radarr.BaseUrl, saved.Radarr.BaseUrl);
+            KeepServerEditedDuringSave(SecretField.SonarrApiKey, _settings.Sonarr, edits.Page.Sonarr, edits.Page.Sonarr.BaseUrl, saved.Sonarr.BaseUrl);
+            KeepServerEditedDuringSave(SecretField.RadarrApiKey, _settings.Radarr, edits.Page.Radarr, edits.Page.Radarr.BaseUrl, saved.Radarr.BaseUrl);
             _serverConflicts.Clear();
             _serverConflicts.UnionWith(conflicts);
-            _keyNotices.Remove(ServerConflictNotice("Sonarr"));
-            _keyNotices.Remove(ServerConflictNotice("Radarr"));
+            foreach (var field in takenOver.Except(conflicts)) TakeOver(field);
 
             // Something changed on the page while the save ran is newer than what was saved, so it stays pending.
             foreach (var field in Enum.GetValues<SecretField>().Except(conflicts))
@@ -304,8 +351,18 @@ public partial class Settings
 
             // The form keeps its model object, so the page does not rebuild and lose the focus. A server that was not saved
             // keeps showing the edits of this page.
-            if (!conflicts.Contains(SecretField.SonarrApiKey)) _settings.Sonarr = shown.Sonarr;
-            if (!conflicts.Contains(SecretField.RadarrApiKey)) _settings.Radarr = shown.Radarr;
+            if (!conflicts.Contains(SecretField.SonarrApiKey))
+            {
+                _settings.Sonarr = shown.Sonarr;
+                _autoFilledSonarr = null;
+            }
+
+            if (!conflicts.Contains(SecretField.RadarrApiKey))
+            {
+                _settings.Radarr = shown.Radarr;
+                _autoFilledRadarr = null;
+            }
+
             _settings.Sources = shown.Sources;
             foreach (var field in Enum.GetValues<SecretField>())
             {
@@ -314,16 +371,17 @@ public partial class Settings
 
             HydrateDerivedSettingsFields();
             if (!_secretDrafts.ContainsKey(SecretField.SimklAccessToken)) ForgetUnsavedSimklToken();
-            _isDirty = _secretDrafts.Count > 0 || _clearedSecrets.Count > 0 || !IntegrationSettingsMerge.Same(_settings, _loaded);
+            _isDirty = HasUnsavedEdits;
             foreach (var notice in notices) AddKeyNotice(notice);
+            return notices.Count == 0 && conflicts.Count == 0;
 
             // Input that was made for the server this page showed must not move to the server another page saved.
-            void KeepServerEditedDuringSave<T>(SecretField field, string name, T now, T before, string shownUrl, string savedUrl)
+            void KeepServerEditedDuringSave<T>(SecretField field, T now, T before, string shownUrl, string savedUrl)
             {
                 var edited = !IntegrationSettingsMerge.Same(now, before)
                     || _secretDrafts.GetValueOrDefault(field, "") != edits.Drafts.GetValueOrDefault(field, "")
                     || _clearedSecrets.Contains(field) != edits.Cleared.Contains(field);
-                if (edited && !SecretHostBinding.SameBaseUrl(shownUrl, savedUrl) && conflicts.Add(field)) notices.Add(ServerConflictNotice(name));
+                if (edited && !SecretHostBinding.SameBaseUrl(shownUrl, savedUrl)) conflicts.Add(field);
             }
         }
         finally
@@ -361,6 +419,12 @@ public partial class Settings
         if (!SimklKeys.Contains(field)) return;
         _simklKeyEdits++;
         if (field == SecretField.SimklAccessToken) ForgetUnsavedSimklToken();
+        if (_simklPinCode is null) return;
+
+        // The code belongs to the keys that were saved when the connection started.
+        _simklPinCode = null;
+        StopSimklAuthorizationPolling();
+        _simklAuthorizationStatus = "Connecting stopped, because you changed a SIMKL key. Save and connect SIMKL again.";
     }
 
     private void ForgetUnsavedSimklToken()
@@ -399,7 +463,7 @@ public partial class Settings
             builder.AddAttribute(21, "role", "status");
             builder.AddAttribute(22, "data-testid", $"secret-url-hint-{field}");
             builder.AddContent(23, hasDraft
-                ? "URL changed \u2013 the API key typed here goes to the new URL."
+                ? $"This API key goes to {(field == SecretField.SonarrApiKey ? _settings.Sonarr.BaseUrl : _settings.Radarr.BaseUrl)}."
                 : "URL changed \u2013 enter the API key again.");
             builder.CloseElement();
         }
@@ -1084,14 +1148,20 @@ public partial class Settings
         try
         {
             StopSimklAuthorizationPolling();
-            await PersistSettingsAsync(settleConflicts: false);
-
+            await PersistSettingsAsync();
+            var edits = _simklKeyEdits;
             var result = await SimklClient.RequestPinCodeAsync(_disposeCancellation.Token);
             if (!result.Success)
             {
                 _simklPinCode = null;
                 _simklAuthorizationStatus = null;
                 ShowToast(ToastKind.Error, "SIMKL PIN failed", result.Error ?? "SIMKL did not return a PIN.");
+                return;
+            }
+
+            if (edits != _simklKeyEdits)
+            {
+                ShowToast(ToastKind.Error, "SIMKL not connected", "You changed a SIMKL key in the meantime. Connect SIMKL again.");
                 return;
             }
 
@@ -1144,10 +1214,8 @@ public partial class Settings
             // SIMKL does not return this token again, so leaving the page or stopping the check must not cancel this save.
             // Keys that were changed or saved while SIMKL answered are newer than this token.
             var unchanged = false;
-            var sameClient = false;
             await SettingsStore.UpdateAsync(persisted =>
             {
-                sameClient = persisted.Sources.Simkl.ClientId == before.ClientId;
                 unchanged = edits == _simklKeyEdits && SameSimklKeys(persisted.Sources.Simkl, before);
                 return !unchanged ? persisted : persisted with
                 {
@@ -1161,8 +1229,7 @@ public partial class Settings
             {
                 if (_simklPinCode is null)
                 {
-                    ShowToast(ToastKind.Error, "SIMKL not connected",
-                        $"The SIMKL {(sameClient ? "access token" : "client ID")} was changed in the meantime. Connect SIMKL again if needed.");
+                    ShowToast(ToastKind.Error, "SIMKL not connected", "The SIMKL keys were changed in the meantime. Connect SIMKL again if needed.");
                 }
 
                 return;
@@ -1351,12 +1418,13 @@ public partial class Settings
         cancellation.Dispose();
     }
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(SecretField? settle = null)
     {
+        if (_isSaving) return;
         _isSaving = true;
         try
         {
-            await PersistSettingsAsync(settleConflicts: true);
+            var savedAsShown = await PersistSettingsAsync(settle);
 
             if (!HasMissingTmdbToken())
             {
@@ -1365,12 +1433,12 @@ public partial class Settings
 
             if (_serverConflicts.Count > 0)
             {
-                ShowToast(ToastKind.Error, "Not everything was saved", "A server was changed on another page. See the notice at the top of the page.");
+                ShowToast(ToastKind.Info, "Not everything was saved", "A server was changed on another page. Choose at the top of the page which settings to keep.");
                 return;
             }
 
             ShowToast(ToastKind.Success, "Settings saved", "Integration and source API parameters were saved to the local database.");
-            if (!_isDirty && !HasMissingTmdbToken() && !string.IsNullOrWhiteSpace(_tmdbReturnUrl))
+            if (savedAsShown && !_isDirty && !HasMissingTmdbToken() && !string.IsNullOrWhiteSpace(_tmdbReturnUrl))
             {
                 Navigation.NavigateTo(_tmdbReturnUrl, replace: true);
             }
@@ -1406,15 +1474,23 @@ public partial class Settings
         using var timeoutCts = timeout is null ? null : new CancellationTokenSource(timeout.Value);
         try
         {
-            _sonarrOptions = await ArrService.GetSonarrOptionsAsync(
+            var url = _settings.Sonarr.BaseUrl;
+            var options = await ArrService.GetSonarrOptionsAsync(
                 _settings.Sonarr with { ApiKey = EffectiveSecret(SecretField.SonarrApiKey) },
                 timeoutCts?.Token ?? default);
+            // The folders and profiles of one server mean nothing on another.
+            if (!SecretHostBinding.SameBaseUrl(url, _settings.Sonarr.BaseUrl)) return;
+            _sonarrOptions = options;
             var selected = (_settings.Sonarr.RootFolderPath, _settings.Sonarr.QualityProfileId);
             var untouched = IntegrationSettingsMerge.Same(_settings.Sonarr, _loaded.Sonarr);
             _settings.Sonarr.RootFolderPath = FirstRootIfEmpty(_settings.Sonarr.RootFolderPath, _sonarrOptions);
             _settings.Sonarr.QualityProfileId ??= _sonarrOptions.QualityProfiles.FirstOrDefault()?.Id;
-            if (untouched) _autoFilledSonarr = _settings.Sonarr with { };
-            _isDirty |= selected != (_settings.Sonarr.RootFolderPath, _settings.Sonarr.QualityProfileId);
+            if (selected != (_settings.Sonarr.RootFolderPath, _settings.Sonarr.QualityProfileId))
+            {
+                _autoFilledSonarr = untouched ? _settings.Sonarr with { } : null;
+                _isDirty = true;
+            }
+
             if (showToast)
             {
                 ShowToast(ToastKind.Success, "Sonarr connected", "Root folders and quality profiles were loaded.");
@@ -1454,15 +1530,22 @@ public partial class Settings
         using var timeoutCts = timeout is null ? null : new CancellationTokenSource(timeout.Value);
         try
         {
-            _radarrOptions = await ArrService.GetRadarrOptionsAsync(
+            var url = _settings.Radarr.BaseUrl;
+            var options = await ArrService.GetRadarrOptionsAsync(
                 _settings.Radarr with { ApiKey = EffectiveSecret(SecretField.RadarrApiKey) },
                 timeoutCts?.Token ?? default);
+            if (!SecretHostBinding.SameBaseUrl(url, _settings.Radarr.BaseUrl)) return;
+            _radarrOptions = options;
             var selected = (_settings.Radarr.RootFolderPath, _settings.Radarr.QualityProfileId);
             var untouched = IntegrationSettingsMerge.Same(_settings.Radarr, _loaded.Radarr);
             _settings.Radarr.RootFolderPath = FirstRootIfEmpty(_settings.Radarr.RootFolderPath, _radarrOptions);
             _settings.Radarr.QualityProfileId ??= _radarrOptions.QualityProfiles.FirstOrDefault()?.Id;
-            if (untouched) _autoFilledRadarr = _settings.Radarr with { };
-            _isDirty |= selected != (_settings.Radarr.RootFolderPath, _settings.Radarr.QualityProfileId);
+            if (selected != (_settings.Radarr.RootFolderPath, _settings.Radarr.QualityProfileId))
+            {
+                _autoFilledRadarr = untouched ? _settings.Radarr with { } : null;
+                _isDirty = true;
+            }
+
             if (showToast)
             {
                 ShowToast(ToastKind.Success, "Radarr connected", "Root folders and quality profiles were loaded.");
@@ -1553,6 +1636,10 @@ public partial class Settings
     private void MarkSettingsDirty(object? sender, FieldChangedEventArgs args)
     {
         _isDirty = true;
+
+        // From here on it is a choice of the user, also when it equals the automatic one.
+        if (args.FieldIdentifier.Model is SonarrIntegrationSettings) _autoFilledSonarr = null;
+        if (args.FieldIdentifier.Model is RadarrIntegrationSettings) _autoFilledRadarr = null;
     }
 
     private static string[] ParseCountryCodes(string value)
