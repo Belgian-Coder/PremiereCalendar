@@ -54,6 +54,8 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
   `Component`, `Integration`, `Browser` or `All` (alias `-Suite`); `-Filter` takes test-name
   substrings and `-QueryFilter` an xUnit.net query filter. Results (TRX, CTRF, log) go to
   this checkout's `artifacts/test-results/<timestamp>`.
+- While you work on Windows, `eng/Test-Quick.ps1 -Project Unit|Component|Integration -Class <name>` (or `-Method <part>`)
+  runs a few tests in about 10 seconds, plus the build: natively built, with a throwaway PostgreSQL container. Feedback only.
 - Use the smallest relevant project/filter for feedback. Razor/UI changes need
   component checks; navigation, layout or JS changes also need browser checks.
   This Blazor project has no separate npm frontend build.
