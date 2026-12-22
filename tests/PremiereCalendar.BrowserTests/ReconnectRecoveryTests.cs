@@ -83,6 +83,36 @@ public sealed class ReconnectRecoveryTests(BrowserAppFixture application) : Page
         await navigation.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task Escape_does_not_close_the_connection_lost_message()
+    {
+        await PrepareRecoveryPageAsync();
+        await DispatchStateAsync("show");
+
+        // Twice: browsers ignore a prevented "cancel" the second time.
+        await Page.Keyboard.PressAsync("Escape");
+        await Page.Keyboard.PressAsync("Escape");
+
+        await Expect(Page.Locator("#components-reconnect-modal")).ToHaveAttributeAsync("open", "");
+    }
+
+    [Fact]
+    public async Task Failed_state_shows_a_closed_message_again()
+    {
+        await PrepareRecoveryPageAsync();
+        await DispatchStateAsync("show");
+        await Page.EvaluateAsync("document.getElementById('components-reconnect-modal').close()");
+
+        await DispatchStateAsync("failed");
+
+        await Expect(Page.Locator("#components-reconnect-modal")).ToHaveAttributeAsync("open", "");
+    }
+
+    private Task DispatchStateAsync(string state) => Page.EvaluateAsync("""
+        state => document.getElementById('components-reconnect-modal').dispatchEvent(
+            new CustomEvent('components-reconnect-state-changed', { detail: { state } }))
+        """, state);
+
     private async Task PrepareRecoveryPageAsync()
     {
         var response = await Page.APIRequest.GetAsync($"{application.BaseUrl}/Components/Layout/ReconnectModal.razor.js");

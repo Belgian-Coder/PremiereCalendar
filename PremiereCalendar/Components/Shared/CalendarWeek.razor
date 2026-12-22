@@ -142,6 +142,7 @@
     private bool _hasUserSelectedDay;
     private bool _scrollSelectedDayIntoView;
     private bool _focusSelectedDayButton;
+    private DateOnly? _keyboardTargetDay;
 
     private IReadOnlyList<PremiereItem> SelectedDayItems => _dayGroups.TryGetValue(_selectedDay, out var group) ? group.Items : [];
 
@@ -179,6 +180,13 @@
         }
 
         _lastExternalSelectedDay = externallySelectedDay;
+
+        // The arrow key that left the week gets its focus once that day is shown; the buttons are reused.
+        if (weekChanged && _keyboardTargetDay is { } target)
+        {
+            _keyboardTargetDay = null;
+            _focusSelectedDayButton = target == _selectedDay;
+        }
 
         var groupKey = string.Create(
             CultureInfo.InvariantCulture,
@@ -375,6 +383,7 @@
         _hasUserSelectedDay = true;
         _scrollSelectedDayIntoView = true;
         _focusSelectedDayButton = focusSelectedDayButton;
+        _keyboardTargetDay = null;
         await OnSelectedDayChanged.InvokeAsync(day);
         StateHasChanged();
     }
@@ -395,6 +404,7 @@
             return;
         }
 
+        _keyboardTargetDay = null;
         await OnAdjacentCalendarDayRequested.InvokeAsync(nextDay);
     }
 
@@ -416,6 +426,7 @@
 
         if (value < WeekStart || value > WeekStart.AddDays(6))
         {
+            _keyboardTargetDay = value;
             await OnAdjacentCalendarDayRequested.InvokeAsync(value);
             return;
         }

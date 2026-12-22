@@ -438,6 +438,7 @@ function initializeFilterPane(pane) {
         : null;
     let startX = 0;
     let startY = 0;
+    let swipeTouchId = null;
 
     requestAnimationFrame(() => {
         const firstFocusable = pane.querySelector(focusableSelector);
@@ -509,14 +510,28 @@ function initializeFilterPane(pane) {
         }
     });
 
+    // A pinch, or a drag inside a field or slider, must not close the pane and drop the choices.
     pane.addEventListener("touchstart", (event) => {
+        const inField = event.target instanceof Element
+            && event.target.closest("input, textarea, select, [contenteditable]");
+        if (event.touches.length !== 1 || inField) {
+            swipeTouchId = null;
+            return;
+        }
+
         const touch = event.changedTouches[0];
+        swipeTouchId = touch.identifier;
         startX = touch.clientX;
         startY = touch.clientY;
     }, { passive: true });
 
     pane.addEventListener("touchend", (event) => {
-        const touch = event.changedTouches[0];
+        const touch = Array.from(event.changedTouches).find(candidate => candidate.identifier === swipeTouchId);
+        if (!touch) {
+            return;
+        }
+
+        swipeTouchId = null;
         const deltaX = touch.clientX - startX;
         const deltaY = touch.clientY - startY;
         const horizontalSwipe = deltaX < -80 && Math.abs(deltaX) > Math.abs(deltaY) * 1.4;
