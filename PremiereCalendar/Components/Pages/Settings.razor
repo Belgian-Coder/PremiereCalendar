@@ -64,7 +64,7 @@
             {
                 <div class="settings-conflict" role="alert" data-testid="settings-conflict">
                     <strong>Not saved: @string.Join(", ", conflict.Parts) changed since this page loaded it.</strong>
-                    <span>Reload saved drops the changes on this page. Overwrite with mine replaces what is saved now.</span>
+                    <span>Reload saved drops the changes on this page. Overwrite with mine saves this whole page, so keys and other changes that were saved elsewhere since are lost.</span>
                     <div class="settings-action-row compact">
                         <button type="button" class="tool-button compact-command" disabled="@IsBusy" @onclick="() => ReloadSavedAsync(conflict)">Reload saved</button>
                         <button type="button" class="tool-button compact-command" disabled="@IsBusy" @onclick="() => OverwriteSavedAsync(conflict)">Overwrite with mine</button>
