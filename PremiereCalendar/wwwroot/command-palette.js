@@ -166,6 +166,13 @@
     }
   });
 
+  // A click on the button itself opens or closes Actions where it is, so an earlier keyboard place no longer counts.
+  document.addEventListener("click", (event) => {
+    if (event.isTrusted && event.target instanceof Element && event.target.closest(toggleSelector)) {
+      opened = null;
+    }
+  }, true);
+
   window.premiereCommandPalette = {
     initialized: true,
     open: openPalette,

@@ -21,7 +21,9 @@ public static class CalendarFilterSummary
         Add(filters.MinScore > 0 || filters.MaxScore < 10, $"Score {Number(filters.MinScore)} to {Number(filters.MaxScore)}");
         Add(filters.MinVoteCount > 0, $"At least {Number(filters.MinVoteCount)} votes");
         Add(filters.Language != LanguageFilter.Both, $"Language {CalendarFilterState.LanguageValue(filters.Language).ToUpperInvariant()}");
-        Add(filters.OriginGroup != OriginGroupFilter.AllConfigured, "Origin country");
+        Add(filters.OriginGroup != OriginGroupFilter.AllConfigured, filters.OriginGroup == OriginGroupFilter.DutchLanguage
+            ? "Dutch language"
+            : $"Country {Codes(CalendarFilterState.OriginCountryValues(filters.OriginGroup))}");
         Add(filters.GenreIds.Count > 0, Choices("Genres", filters.GenreIds.Count));
         Add(filters.SelectedSources.Count > 0, Choices("Where to watch", filters.SelectedSources.Count));
         Add(!string.IsNullOrWhiteSpace(filters.NetworkText), $"Network \"{filters.NetworkText.Trim()}\"");

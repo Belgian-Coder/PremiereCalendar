@@ -1157,6 +1157,66 @@ public sealed class SettingsPageTests : BunitContext
         Assert.Contains("Connect SIMKL again", component.Markup);
     }
 
+    [Fact]
+    public async Task SettingsPage_DropsAnUnsavedSimklTokenWhenTheClientIdChanges()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        store.FailSave = true;
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "simkl-access-token"));
+        await component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+
+        store.FailSave = false;
+        component.Find("input[aria-label='SIMKL client ID']").Change("new-client-id");
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("new-client-id", store.Settings.Sources.Simkl.ClientId);
+        Assert.Contains("Connect SIMKL again", component.Markup);
+        Assert.Equal("", store.Settings.Sources.Simkl.AccessToken);
+    }
+
+    [Fact]
+    public async Task SettingsPage_KeepsATokenClearedDuringASaveThatFails()
+    {
+        var (store, _, _) = RegisterSimklAuthorization();
+        store.Settings.Sources.Simkl.AccessToken = "old-token";
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        store.SaveRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var save = component.Find("button[title='Save integration settings']").ClickAsync(new());
+        await store.SaveStarted.Task;
+        component.Find("button[aria-label='Clear SIMKL access token']").Click();
+        store.SaveRelease.SetException(new IOException("Settings database is unavailable."));
+        await save;
+
+        store.SaveRelease = null;
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("", store.Settings.Sources.Simkl.AccessToken);
+    }
+
+    [Fact]
+    public async Task SettingsPage_KeepsATokenTypedWhileTheReturnedTokenWaitsForAnotherSave()
+    {
+        var (store, _, firstCheck) = RegisterSimklAuthorization();
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+        var manual = component.Find("button[aria-label='I authorized SIMKL - save token']").ClickAsync(new());
+        store.SaveRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var save = component.Find("button[title='Save integration settings']").ClickAsync(new());
+        await store.SaveStarted.Task;
+        firstCheck.SetResult(new SimklPinStatusResult(SimklPinStatus.Authorized, AccessToken: "returned-token"));
+        // Give the returned token time to reach the queue behind the running save.
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        component.Find("input[aria-label='SIMKL access token']").Change("typed-token");
+        store.SaveRelease.SetResult();
+        await save;
+        await manual;
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Equal("typed-token", store.Settings.Sources.Simkl.AccessToken);
+    }
+
     [Theory]
     [InlineData("typed-token")]
     [InlineData("")]
@@ -1186,11 +1246,13 @@ public sealed class SettingsPageTests : BunitContext
     {
         var (store, _, _) = RegisterSimklAuthorization();
         var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        store.Settings.Sources.Simkl.ClientId = "client-from-the-phone";
         store.Settings.Sources.Simkl.AccessToken = "token-from-the-phone";
         component.Find("input[aria-label='OMDb API key']").Change("typed-omdb-key");
         await component.Find("button[title='Save integration settings']").ClickAsync(new());
 
         Assert.Equal("typed-omdb-key", store.Settings.Sources.Omdb.ApiKey);
+        Assert.Equal("client-from-the-phone", store.Settings.Sources.Simkl.ClientId);
         Assert.Equal("token-from-the-phone", store.Settings.Sources.Simkl.AccessToken);
 
         await component.Find("button[aria-label='Clear SIMKL access token']").ClickAsync(new());

@@ -23,36 +23,28 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
         _configuration = configuration;
     }
 
-    public async Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
+    public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default) =>
+        InTurnAsync(() => ReadAsync(cancellationToken), cancellationToken);
+
+    public Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default) =>
+        InTurnAsync(() => WriteAsync(settings, cancellationToken), cancellationToken);
+
+    public Task<IntegrationSettings> UpdateAsync(
+        Func<IntegrationSettings, IntegrationSettings> change,
+        CancellationToken cancellationToken = default) =>
+        InTurnAsync(async () =>
+        {
+            var current = await ReadAsync(cancellationToken);
+            var updated = change(current);
+            return ReferenceEquals(updated, current) ? current : await WriteAsync(updated, cancellationToken);
+        }, cancellationToken);
+
+    private async Task<IntegrationSettings> InTurnAsync(Func<Task<IntegrationSettings>> action, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            await EnsureInitializedAsync(cancellationToken);
-            if (_cachedSettings is not null)
-            {
-                return CloneSettings(_cachedSettings);
-            }
-
-            await using var connection = CreateConnection();
-            await connection.OpenAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT Key, Value
-                FROM AppParameters
-                WHERE Key LIKE 'Integrations.%'
-                   OR Key LIKE 'Sources.%'
-                """;
-
-            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                values[reader.GetString(0)] = reader.GetString(1);
-            }
-
-            _cachedSettings = CloneSettings(MapSettings(values));
-            return CloneSettings(_cachedSettings);
+            return await action();
         }
         finally
         {
@@ -60,44 +52,66 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
         }
     }
 
-    public async Task SaveAsync(IntegrationSettings settings, CancellationToken cancellationToken = default)
+    private async Task<IntegrationSettings> ReadAsync(CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
-        try
+        await EnsureInitializedAsync(cancellationToken);
+        if (_cachedSettings is not null)
         {
-            await EnsureInitializedAsync(cancellationToken);
-            await using var connection = CreateConnection();
-            await connection.OpenAsync(cancellationToken);
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-            var parameters = FlattenSettings(settings);
-
-            foreach (var parameter in parameters)
-            {
-                await using var command = connection.CreateCommand();
-                command.Transaction = (DbTransaction)transaction;
-                command.CommandText = """
-                    INSERT INTO AppParameters (Key, Value, UpdatedUtc)
-                    VALUES (@key, @value, @updatedUtc)
-                    ON CONFLICT(Key) DO UPDATE SET
-                        Value = excluded.Value,
-                        UpdatedUtc = excluded.UpdatedUtc
-                    """;
-                DatabaseParameters.Add(command, "@key", parameter.Key);
-                DatabaseParameters.Add(command, "@value", parameter.Value);
-                DatabaseParameters.Add(command, "@updatedUtc", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-                await command.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            _cachedSettings = CloneSettings(MapSettings(parameters.ToDictionary(
-                parameter => parameter.Key,
-                parameter => parameter.Value,
-                StringComparer.OrdinalIgnoreCase)));
+            return CloneSettings(_cachedSettings);
         }
-        finally
+
+        await using var connection = CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Key, Value
+            FROM AppParameters
+            WHERE Key LIKE 'Integrations.%'
+               OR Key LIKE 'Sources.%'
+            """;
+
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
         {
-            _gate.Release();
+            values[reader.GetString(0)] = reader.GetString(1);
         }
+
+        _cachedSettings = CloneSettings(MapSettings(values));
+        return CloneSettings(_cachedSettings);
+    }
+
+    private async Task<IntegrationSettings> WriteAsync(IntegrationSettings settings, CancellationToken cancellationToken)
+    {
+        await EnsureInitializedAsync(cancellationToken);
+        await using var connection = CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var parameters = FlattenSettings(settings);
+
+        foreach (var parameter in parameters)
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = (DbTransaction)transaction;
+            command.CommandText = """
+                INSERT INTO AppParameters (Key, Value, UpdatedUtc)
+                VALUES (@key, @value, @updatedUtc)
+                ON CONFLICT(Key) DO UPDATE SET
+                    Value = excluded.Value,
+                    UpdatedUtc = excluded.UpdatedUtc
+                """;
+            DatabaseParameters.Add(command, "@key", parameter.Key);
+            DatabaseParameters.Add(command, "@value", parameter.Value);
+            DatabaseParameters.Add(command, "@updatedUtc", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        _cachedSettings = CloneSettings(MapSettings(parameters.ToDictionary(
+            parameter => parameter.Key,
+            parameter => parameter.Value,
+            StringComparer.OrdinalIgnoreCase)));
+        return CloneSettings(_cachedSettings);
     }
 
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
@@ -224,7 +238,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
         };
     }
 
-    private static IntegrationSettings CloneSettings(IntegrationSettings settings)
+    internal static IntegrationSettings CloneSettings(IntegrationSettings settings)
     {
         return new IntegrationSettings
         {

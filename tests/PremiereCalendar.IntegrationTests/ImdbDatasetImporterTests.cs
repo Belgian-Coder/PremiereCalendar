@@ -73,7 +73,8 @@ public sealed class ImdbDatasetImporterTests : IDisposable
     [InlineData("tconst\taverageRating\tnumVotes\n")]
     [InlineData("tconst\tnumVotes\taverageRating\ntt0000001\tmany\t7.6\n")]
     [InlineData("tconst\taverageRating\tnumVotes\ntt0000001\t7.6\t10\n")]
-    public async Task ImportRatingsAsync_KeepsTheSavedRatingsWhenMostOfTheDatasetIsMissing(string dataset)
+    [InlineData("tconst\taverageRating\tnumVotes\ntt0000001\t7.6\t10\ntt0000002\t7.6\t10\n")]
+    public async Task ImportRatingsAsync_KeepsTheSavedRatingsWhenPartOfTheDatasetIsMissing(string dataset)
     {
         var store = new ImdbRatingsStore(_database.Options);
         await store.ReplaceAllAsync(Enumerable.Range(7, 3).Select(id => new ImdbRatingRecord($"tt{id:0000000}", 7.5, 10, DateTimeOffset.UtcNow)).ToArray(),

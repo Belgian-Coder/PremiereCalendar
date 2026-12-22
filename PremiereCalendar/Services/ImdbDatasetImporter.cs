@@ -294,7 +294,8 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
         }
 
         // The import replaces every saved rating, so an empty, cut-off or changed dataset must fail instead of removing them.
-        if (count == 0 || count < savedCount - count)
+        // IMDb adds titles every day; a dataset that lost more than a tenth of them is not complete.
+        if (count == 0 || count < savedCount * 0.9)
             throw new InvalidDataException($"IMDb ratings dataset contained only {count} usable ratings; {savedCount} are saved.");
     }
 }

@@ -122,7 +122,8 @@ public sealed class SimklClient : ISimklClient
         var body = await SendPublicTextWithRetryAsync(HttpMethod.Get, path, cancellationToken);
         if (body is null)
         {
-            return new SimklPinStatusResult(SimklPinStatus.Failed, Message: "Could not check SIMKL authorization.");
+            // A timeout or a busy SIMKL says nothing about the code, so it stays valid and the page checks again.
+            return new SimklPinStatusResult(SimklPinStatus.Pending, Message: "SIMKL did not answer. The code is checked again.");
         }
 
         try

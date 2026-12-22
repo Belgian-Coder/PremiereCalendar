@@ -83,11 +83,10 @@ public sealed class SettingsBackupService
 
         // A redacted backup carries blank secrets, and a full one may still leave some blank. Neither may erase
         // the secrets that are stored today; only a non-blank secret from an envelope that includes secrets replaces one.
-        var current = await _settingsStore.GetAsync(cancellationToken);
         var notices = new List<string>();
-        var settings = MergeSecrets(backup.Settings, current, useImportedSecrets: backup.IncludeSecrets, notices);
-
-        await _settingsStore.SaveAsync(settings, cancellationToken);
+        await _settingsStore.UpdateAsync(
+            current => MergeSecrets(backup.Settings, current, useImportedSecrets: backup.IncludeSecrets, notices),
+            cancellationToken);
         await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
         return notices;
     }
