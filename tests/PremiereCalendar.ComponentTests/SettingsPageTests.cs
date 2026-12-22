@@ -107,11 +107,12 @@ public sealed partial class SettingsPageTests : BunitContext
             component.Find("[data-testid='runtime-status']").TextContent));
     }
 
-    // The cache summary is read in the background, so the page is not ready as soon as it is rendered.
+    // The form comes first; the status and the options of Sonarr and Radarr follow.
     private IRenderedComponent<PremiereCalendar.Components.Pages.Settings> RenderSettings()
     {
         var page = Render<PremiereCalendar.Components.Pages.Settings>();
-        page.WaitForState(() => !page.Markup.Contains("Loading settings..."));
+        page.WaitForState(() => page.FindAll(".integration-status").All(badge => !badge.TextContent.EndsWith(": Loading", StringComparison.Ordinal))
+            && !new[] { "Loading settings...", "Loading Sonarr...", "Loading Radarr..." }.Any(page.Markup.Contains));
         return page;
     }
 

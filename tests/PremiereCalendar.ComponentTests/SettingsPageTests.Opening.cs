@@ -13,6 +13,7 @@ public sealed partial class SettingsPageTests
         var sonarr = new TaskCompletionSource();
         var arr = new FakeArrIntegrationService { SonarrGate = sonarr };
         var store = new FakeIntegrationSettingsStore();
+        store.Settings.Sonarr.Enabled = true;
         store.Settings.Sonarr.BaseUrl = "http://sonarr.test:8989";
         store.Settings.Sonarr.ApiKey = "sonarr-key";
         Services.AddSingleton<IIntegrationSettingsStore>(store);
