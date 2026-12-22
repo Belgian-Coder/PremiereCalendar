@@ -69,6 +69,22 @@ public sealed class CacheFilterIdentityReviewTests
     }
 
     [Fact]
+    public void ARegionalLanguageCodeIsTheSameChoiceAsTheLanguage()
+    {
+        // TMDb only knows "nl". It answers nothing for "nl-be", which would then be saved as an empty week.
+        var regional = CalendarFilters.CreateDefault();
+        regional.SeriesFilters.OriginalLanguages = ["nl-BE", " vls ", "EN", ""];
+        var plain = CalendarFilters.CreateDefault();
+        plain.SeriesFilters.OriginalLanguages = ["en", "nl"];
+
+        var criteria = PremiereDiscoveryCriteria.FromFilters(regional);
+        Assert.Equal(["en", "nl"], criteria.Series.OriginalLanguages);
+        Assert.Equal(PremiereDiscoveryCriteria.FromFilters(plain).CacheKey(), criteria.CacheKey());
+        CalendarFilterState.Normalize(regional);
+        Assert.Equal(["en", "nl"], regional.SeriesFilters.OriginalLanguages);
+    }
+
+    [Fact]
     public void TheBritishSpellingSelectsTheCheckboxOfTheFilterPanel()
     {
         var filters = Selection("status", "cancelled");

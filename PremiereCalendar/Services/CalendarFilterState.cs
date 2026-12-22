@@ -139,12 +139,7 @@ public static class CalendarFilterState
 
     public static void Normalize(MediaFilterSet filters)
     {
-        filters.OriginalLanguages = filters.OriginalLanguages
-            .Where(language => !string.IsNullOrWhiteSpace(language))
-            .Select(language => language.Trim().ToLowerInvariant())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(language => language, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        filters.OriginalLanguages = [.. LanguageCodes.NormalizeAll(filters.OriginalLanguages)];
         (filters.RuntimeMinMinutes, filters.RuntimeMaxMinutes) = NormalizeRange(
             filters.RuntimeMinMinutes,
             filters.RuntimeMaxMinutes,

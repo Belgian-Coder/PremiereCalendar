@@ -221,7 +221,7 @@ public sealed record MediaDiscoveryCriteria
         return new MediaDiscoveryCriteria
         {
             SeriesDateMode = filters.SeriesDateMode,
-            OriginalLanguages = NormalizeOriginalLanguages(filters.OriginalLanguages),
+            OriginalLanguages = [.. LanguageCodes.NormalizeAll(filters.OriginalLanguages)],
             OriginCountries = filters.OriginCountries
                 .Where(value => !string.IsNullOrWhiteSpace(value))
                 .Select(value => value.Trim().ToUpperInvariant())
@@ -320,16 +320,6 @@ public sealed record MediaDiscoveryCriteria
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
-    }
-
-    private static string[] NormalizeOriginalLanguages(IEnumerable<string> languages)
-    {
-        return languages
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => value.Trim().ToLowerInvariant())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
     }
 
     private static string ResolveMovieCertificationCountry(IEnumerable<string> certifications, string certificationCountry)

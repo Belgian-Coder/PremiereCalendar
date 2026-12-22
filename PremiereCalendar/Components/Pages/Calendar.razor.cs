@@ -2832,13 +2832,8 @@ public partial class Calendar
     {
         if (TryGet(query, $"{prefix}Lang", out var language))
         {
-            filters.OriginalLanguages = language
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(value => !string.IsNullOrWhiteSpace(value) && !value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                .Select(value => value.Trim().ToLowerInvariant())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            filters.OriginalLanguages = [.. LanguageCodes.NormalizeAll(language.Split(',')
+                .Where(value => !value.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)))];
         }
 
         filters.OriginCountries = ParseStringList(query, $"{prefix}Origins", ',')
