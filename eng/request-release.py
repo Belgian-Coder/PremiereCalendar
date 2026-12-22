@@ -42,9 +42,19 @@ LOAD_LIMITS = {"cpu": 70.0, "freeGiB": 8.0}
 # When every allowed host is over LOAD_LIMITS, wait up to this long (--load-wait-seconds)
 # for one to calm down before starting on the least loaded one anyway.
 LOAD_WAIT_SECONDS = 1800
+# The workstation VM is by far the slowest executor (19 minutes instead of 2 for the same
+# suite), so "auto" first waits this long for a faster host that is only busy for now.
+SLOWEST_HOST = "windows11-vm"
+PINNED_MODES = ("validate", "package")
+CLIENT_SOURCE = None  # set when a request starts, so an edit made while it waits cannot reach the executor
+FASTER_WAIT_SECONDS = 900
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
+FAILED_TESTS_BYTES = 8192
+FAILED_TESTS_COUNT = 50
+SECRET_WORD = r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|(?:api|account|access|shared).?key|credentials?|bearer|authorization)"
+SECRET_LINE = re.compile(rf"://[^/\s]*:[^/\s]*@|{SECRET_WORD}[\"']?\s*[=:]|--?{SECRET_WORD}\s|bearer\s+\S|gh[pousr]_|github_pat_|AKIA[0-9A-Z]|eyJ[\w-]{{10}}|\bsk-[\w-]{{10}}", re.IGNORECASE)
 MAX_ARTIFACT = 16 * 1024**3
 MARKER = {"owner": "request-release", "version": 1}
 PARAM_NAME = r"[A-Za-z][A-Za-z0-9_]{0,39}"
@@ -101,6 +111,10 @@ class HostBusy(HostUnavailable):
 
 class HostLoaded(Exception):
     """Every allowed host is over LOAD_LIMITS; waiting a while may give a calmer host."""
+
+
+class FasterHostBusy(HostLoaded):
+    """Only the slowest host is free; a faster one is reachable but loaded or busy for now."""
 
 
 def busy_refusal(message):
@@ -359,8 +373,9 @@ def check_source_history(root, commit):
 def check_pinned_ignores(root, commit, manifest):
     # check-ignore must use pinned .gitignore files, not global excludes or the
     # remote editable checkout. An alternate work tree does not change any index.
-    with tempfile.TemporaryDirectory(prefix="ignore-check-", dir=root) as scratch:
-        shadow = Path(scratch)
+    # Outside the checkout: a second request at the same moment would see it as unclean.
+    with tempfile.TemporaryDirectory(prefix="ignore-check-") as scratch:
+        shadow = Path(scratch).resolve()
         names = git(root, "ls-tree", "-r", "--name-only", "-z", commit).stdout.split(b"\0")
         for encoded in names:
             if not encoded:
@@ -431,7 +446,10 @@ def resolve_plan(root, args, host_override=None):
     mode = args.mode
     phases = [] if mode == "plan" else list(MODES[:MODES.index(mode) + 1])
     require(all(target["commands"].get(p) for p in phases), f"Target does not support mode {mode} and its prerequisite phases")
-    source_branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip()
+    pinned_branch = getattr(args, "source_branch", None)
+    require(pinned_branch is None or (args.commit and mode in PINNED_MODES), "--source-branch needs --commit and mode validate or package")
+    source_branch = (git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip()
+                     if pinned_branch is None else "" if pinned_branch == "-" else pinned_branch)
     if mode == "upload":
         policy = target["uploadPolicy"]
         require(policy in ("existing-gates", "draft-only"), "Upload is unsupported")
@@ -669,8 +687,25 @@ def ownership(path, identity, create=False):
         require(json.loads(marker.read_text("utf-8")) == expected, f"Unrelated ownership marker: {path}")
     else:
         require(create, f"Unknown existing workspace/state: {path}; no adoption/reset performed")
-        with marker.open("x", encoding="utf-8") as stream:
-            json.dump(expected, stream, sort_keys=True)
+        # Complete before it is visible: a parallel request may read it at once.
+        fresh = marker.with_name(f"{marker.name}.{os.getpid()}-{time.monotonic_ns()}")
+        fresh.write_text(json.dumps(expected, sort_keys=True), encoding="utf-8")
+        os.replace(fresh, marker)
+
+
+def own_state(state, project):
+    """Create the project's state folder, or accept the one that is already ours."""
+    created = not state.exists()
+    if created:
+        try:
+            state.mkdir(parents=True)
+        except FileExistsError:
+            created = False
+    # A parallel request may have just made the folder and not yet its marker.
+    deadline = time.monotonic() + 5
+    while not created and not (state / ".request-release-owner.json").exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    ownership(state, {"project": project}, create=created)
 
 
 def exclude_owner_marker(path):
@@ -727,7 +762,7 @@ def verify_bundle(root, bundle, commit, expected_hash):
     require(heads == [f"{commit} refs/heads/request-release-source"], "Bundle source SHA/ref mismatch")
 
 
-def prepare_worktree(root, manifest, target, commit, bundle, origin=None, main_context=False):
+def prepare_worktree(root, manifest, target, commit, bundle, origin=None, main_context=False, older_ok=False):
     parent = within(root, root / manifest["worktreeDirectory"])
     parent.mkdir(parents=True, exist_ok=True)
     path = within(root, parent / ("release-" + target))
@@ -753,7 +788,11 @@ def prepare_worktree(root, manifest, target, commit, bundle, origin=None, main_c
     if main_context:
         require(origin, "Main context requires credential-free canonical origin")
         main_exists = git(path, "show-ref", "--verify", "--quiet", "refs/heads/main", check=False).returncode == 0
-        if main_exists:
+        newest = git(path, "rev-parse", "refs/heads/main").stdout.decode().strip() if main_exists else None
+        if newest not in (None, commit) and older_ok and git(path, "merge-base", "--is-ancestor", commit, newest, check=False).returncode == 0:
+            # A newer commit was built first while this request waited: build the older one beside main.
+            git(path, "-c", "advice.detachedHead=false", "checkout", "--detach", commit)
+        elif main_exists:
             require(git(path, "merge-base", "--is-ancestor", "refs/heads/main", commit, check=False).returncode == 0,
                     "Owned main cannot fast-forward to requested SHA; no reset performed")
             git(path, "checkout", "main")
@@ -785,6 +824,32 @@ def collect_artifacts(output, patterns):
                 results.append({"path": relative, "size": path.stat().st_size, "sha256": digest(path)})
                 seen.add(relative)
     return sorted(results, key=lambda artifact: artifact["path"])
+
+
+def read_failed_tests(path):
+    """Names of failed tests that a project command wrote to BUILD_RELEASE_FAILED_TESTS, one per line.
+
+    Names only: a line that could hold a credential is dropped, other unexpected characters become "?".
+    A file with a private key, or in an encoding that would hide a credential, is ignored completely.
+    """
+    try:
+        if path.is_symlink() or not path.is_file():
+            return []
+        with path.open("rb") as stream:
+            raw = stream.read(FAILED_TESTS_BYTES + 1)
+    except OSError:
+        return []
+    if len(raw) > FAILED_TESTS_BYTES:
+        raw = raw[:raw.rfind(b"\n") + 1]  # a cut line can no longer be recognised as a credential
+    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
+    if "\0" in text or "-----BEGIN" in text:
+        return []
+    names = []
+    for line in text.splitlines():
+        name = re.sub(r"[^\w .,:;()\[\]{}<>/\\+#'\"-]", "?", line.strip(), flags=re.ASCII)[:200]
+        if name and not SECRET_LINE.search(line) and name not in names:
+            names.append(name)
+    return names[:FAILED_TESTS_COUNT]
 
 
 def package_parameters(target, parameters):
@@ -869,6 +934,7 @@ def execute_commands(worktree, output, request, project_root, phases=None):
     # call plain `python` use it even when the console user's PATH has none.
     environment = dict(os.environ, TMPDIR=str(temporary), TEMP=str(temporary), TMP=str(temporary),
                        BUILD_RELEASE_PROJECT_ROOT=str(original_root),
+                       BUILD_RELEASE_FAILED_TESTS=str(output.parent / "failed-tests.txt"),
                        PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""))
     variables = {"output": str(output), "target": request["target"], "commit": request["commit"], "jobs": str(request["jobs"])}
     target = request["manifest"]["targets"][request["target"]]
@@ -878,6 +944,7 @@ def execute_commands(worktree, output, request, project_root, phases=None):
             if resolved[0] in ("python", "python3", "python.exe", "python3.exe"):
                 resolved[0] = sys.executable
             started = time.monotonic()
+            (output.parent / "failed-tests.txt").unlink(missing_ok=True)  # names belong to the command that fails
             log_path = output.parent / f"{phase}-{index}.log"
             # Drain continuously and retain bounded metadata; never echo logs over SSH.
             try:
@@ -943,12 +1010,11 @@ def remote_main():
                 (root / ".request-release-owner.json").exists(), "Existing project origin differs; refusing unrelated directory")
         if (root / ".request-release-owner.json").exists():
             ownership(root, {"project": manifest["project"]})
-        ensure_ignored(root, manifest)
-    state = within(root, root / manifest["stateDirectory"])
-    new_state = not state.exists()
-    if new_state:
-        state.mkdir(parents=True)
-    ownership(state, {"project": manifest["project"]}, create=new_state)
+    if created:
+        state = within(root, root / manifest["stateDirectory"])
+        own_state(state, manifest["project"])
+    else:
+        state = prepare_state(root, manifest, request["mode"])
     # Lanes are per executing host OS/architecture, so cross-OS targets never share state.
     lane = within(root, state / (request["target"] + "-" + native_os + "-" + native_arch))
     lane.mkdir(exist_ok=True)
@@ -982,7 +1048,7 @@ def remote_main():
                     git(root, "checkout", "--detach", request["commit"])
             # Check ignored state against pinned source without touching primary index.
             worktree = prepare_worktree(root, manifest, request["target"], request["commit"], bundle, request["origin"],
-                                        request["sourceBranch"] == "main")
+                                        request["sourceBranch"] == "main", older_ok=request["mode"] in PINNED_MODES)
             ensure_ignored(worktree, manifest)
             clone_state = within(worktree, worktree / manifest["stateDirectory"])
             new_clone_state = not clone_state.exists()
@@ -1014,6 +1080,10 @@ def remote_main():
                       "executionContext": request["executionContext"], "pythonExecutable": sys.executable,
                       "parameters": request["parameters"], "sourceBranch": request["sourceBranch"],
                       "phasesExecuted": phases, "reusedFrom": reused}
+            failed_tests = read_failed_tests(output.parent / "failed-tests.txt") if code else []
+            if failed_tests:
+                result["failedTests"] = failed_tests
+            (output.parent / "failed-tests.txt").unlink(missing_ok=True)  # never keep the unfiltered file
             (run_dir / "result.json").write_bytes(json_bytes(result) + b"\n")
             sys.stdout.buffer.write(json_bytes(result) + b"\n")
             sys.stdout.buffer.flush()
@@ -1150,6 +1220,9 @@ def validate_result(result, plan):
     require(result["executionContext"] == plan["executionContext"], "Remote execution context mismatch")
     verify_host(plan["host"], result["host"])
     require(type(result["exitCode"]) is int, "Invalid remote exit code")
+    names = result.get("failedTests", [])
+    require(isinstance(names, list) and len(names) <= FAILED_TESTS_COUNT and
+            all(isinstance(n, str) and 0 < len(n) <= 200 and n.isprintable() for n in names), "Invalid failed test names")
     require(isinstance(result["artifacts"], list) and len(result["artifacts"]) <= 10000, "Invalid artifact manifest")
     target = plan["manifest"]["targets"][plan["target"]]
     seen = set()
@@ -1177,24 +1250,47 @@ def start_deadline(proc, seconds):
     return timer, expired
 
 
-def dispatch(root, args, plan):
-    require_local_bridge_access(plan)
+def check_checkout(root, plan):
     clean_source(root)
     require(git(root, "rev-parse", "HEAD").stdout.decode().strip() == plan["commit"],
             "Non-plan requests require selected checkout HEAD to equal --commit; select a clean checkout at that commit")
     actual_branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip() or None
     require(actual_branch == plan["sourceBranch"], "Source branch changed after planning; submit a fresh request")
+
+
+def pin_source(root, args, plan):
+    """Check the checkout once, before any waiting; then only the exact commit counts.
+
+    The bundle holds committed source only, so later edits cannot reach a validate or
+    package build. An upload keeps the checks at the moment it starts."""
+    if args.mode not in PINNED_MODES:
+        return
+    if getattr(args, "source_branch", None) is None:
+        check_checkout(root, plan)
+        args.commit, args.source_branch = plan["commit"], plan["sourceBranch"] or "-"
+    prepare_state(root, plan["manifest"], plan["mode"])
+
+
+def prepare_state(root, manifest, mode):
+    """The project's state folder. A pinned request accepts an existing one on any branch: the
+    checkout may have moved to a branch that does not ignore it, and the pinned commit is checked apart."""
+    state = within(root, root / manifest["stateDirectory"])
+    if mode not in PINNED_MODES or not state.exists():
+        ensure_ignored(root, manifest)
+    own_state(state, manifest["project"])
+    return state
+
+
+def dispatch(root, args, plan):
+    require_local_bridge_access(plan)
+    if getattr(args, "source_branch", None) is None:
+        check_checkout(root, plan)
     origin = git(root, "config", "--get", "remote.origin.url", check=False).stdout.decode().strip()
     validate_origin(origin)
     # Copy only the credential-free identity; the owned clone's canonical uploader
     # remains responsible for authenticated upstream fetch and branch validation.
-    state = within(root, root / plan["manifest"]["stateDirectory"])
-    ensure_ignored(root, plan["manifest"])
     check_pinned_ignores(root, plan["commit"], plan["manifest"])
-    new_state = not state.exists()
-    if new_state:
-        state.mkdir(parents=True)
-    ownership(state, {"project": plan["manifest"]["project"]}, create=new_state)
+    state = prepare_state(root, plan["manifest"], plan["mode"])
     with tempfile.TemporaryDirectory(prefix="transport-", dir=state) as scratch:
         within(state, Path(scratch))
         bundle = Path(scratch) / "source.bundle"
@@ -1207,7 +1303,7 @@ def dispatch(root, args, plan):
         except RequestError as exc:
             raise HostUnavailable(str(exc)) from exc
         command = remote_command(plan, python)
-        source = Path(__file__).read_bytes()
+        source = CLIENT_SOURCE or Path(__file__).read_bytes()
         with tempfile.TemporaryFile(dir=scratch) as errors:
             proc = subprocess.Popen(transport_argv(ssh, plan["host"], command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
             timer, expired = start_deadline(proc, plan["timeoutSeconds"])
@@ -1313,6 +1409,10 @@ def overloaded(load):
     return load is not None and (load["cpu"] >= LOAD_LIMITS["cpu"] or load["freeGiB"] < LOAD_LIMITS["freeGiB"])
 
 
+def faster_wait_active(args):
+    return load_wait_active(args) and not getattr(args, "faster_wait_over", False)
+
+
 def load_wait_active(args):
     return (getattr(args, "load_wait_seconds", 0) or 0) > 0 and not getattr(args, "load_wait_over", False)
 
@@ -1323,10 +1423,22 @@ def queued(run_once, args, label):
     start = time.monotonic()
     deadline = start + max(0, getattr(args, "queue_seconds", 0) or 0)
     load_deadline = start + max(0, getattr(args, "load_wait_seconds", 0) or 0)
-    announced = load_announced = False
+    faster_deadline = min(load_deadline, start + FASTER_WAIT_SECONDS)
+    if deadline > start:
+        faster_deadline = min(faster_deadline, deadline)
+    announced = load_announced = faster_announced = False
     while True:
         try:
             return run_once()
+        except FasterHostBusy as exc:
+            if time.monotonic() + QUEUE_POLL_SECONDS > faster_deadline:
+                args.faster_wait_over = True
+                print(json.dumps({"fasterWaitOver": label, "reason": str(exc)}), file=sys.stderr)
+                continue
+            if not faster_announced:
+                print(json.dumps({"waitingForFasterHost": label, "reason": str(exc), "pollSeconds": QUEUE_POLL_SECONDS}), file=sys.stderr)
+                faster_announced = True
+            time.sleep(QUEUE_POLL_SECONDS)
         except HostLoaded as exc:
             if time.monotonic() + QUEUE_POLL_SECONDS > load_deadline:
                 args.load_wait_over = True
@@ -1370,6 +1482,11 @@ def dispatch_auto_once(root, args, plan):
     for host, load in busy:
         print(json.dumps({"autoDeprioritized": host, "load": load}), file=sys.stderr)
     for host in order:
+        waiting = [h for h, _ in busy if h != SLOWEST_HOST] + [a["host"] for a in attempts if a["status"] == "busy"]
+        # After an unclear start on another host, trying again could run the same build twice there.
+        unclear = any(a["status"] == "unavailable" for a in attempts)
+        if host == SLOWEST_HOST and waiting and not unclear and faster_wait_active(args):
+            raise FasterHostBusy(f"{', '.join(waiting)} is only busy for now: " + json.dumps({"load": loads, "attempts": attempts}))
         host_plan = resolve_plan(root, args, host_override=host)
         try:
             result = dispatch(root, args, host_plan)
@@ -1408,6 +1525,8 @@ def main(argv=None):
     parser.add_argument("--no-reuse", action="store_true",
                         help="Always run validate/package even if a matching earlier package exists on the executor")
     parser.add_argument("--commit")
+    parser.add_argument("--source-branch", metavar="BRANCH",
+                        help="With --commit, validate/package only: the caller already found the checkout clean at that commit on this branch ('-' = detached); build that commit even when the checkout changed since")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--output-dir")
     parser.add_argument("--ssh-config")
@@ -1419,8 +1538,11 @@ def main(argv=None):
     parser.add_argument("--remote-root", help="Explicit existing native project root; default D:/Projects/<project> or ~/Projects/<project>")
     args = parser.parse_args(argv)
     try:
+        global CLIENT_SOURCE
+        CLIENT_SOURCE = Path(__file__).read_bytes()
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
         plan = resolve_plan(root, args)
+        pin_source(root, args, plan)
         if args.mode == "plan":
             result = plan
         elif "hostCandidates" in plan:

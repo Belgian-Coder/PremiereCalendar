@@ -9,7 +9,9 @@
 
 Queue: when every allowed machine is busy, validate/package wait (default 120 minutes,
 --queue-minutes) and print one "queued" line; nothing has started while it waits, so
-stopping the command (Ctrl+C) cancels it cleanly. Once a build has started on a machine,
+stopping the command (Ctrl+C) cancels it cleanly. The folder must be clean when you start
+the command; after that you may go on editing and committing, because every target builds
+the commit from that moment. Once a build has started on a machine,
 stopping this command does not stop that build; it finishes or hits its timeout.
 Load: when every allowed machine is over the load limit (70% CPU or under 8 GiB free),
 it first waits for one to calm down (default 30 minutes, --load-wait-minutes), then
@@ -25,8 +27,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -55,6 +59,25 @@ def short_error(text: str) -> str:
     return (text.strip().splitlines() or ["no output"])[-1][:300]
 
 
+def pinned_source(root: Path) -> list[str]:
+    """Options that pin every target to the commit of this moment, or stop when the folder is not clean."""
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", "-c", f"safe.directory={root.resolve().as_posix()}", *args], cwd=root,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if done.returncode:
+            sys.exit(f"git {args[0]} failed with exit code {done.returncode}; nothing was started.")
+        return done.stdout.strip()
+    # One call, so the commit, its branch and the changes belong to the same moment.
+    status = git("status", "--porcelain=v2", "--branch", "--untracked-files=normal").splitlines()
+    head = dict(line[2:].split(" ", 1) for line in status if line.startswith("# branch."))
+    lines = [line for line in status if not line.startswith("# ")]
+    if lines:
+        more = f" and {len(lines) - 5} more" if len(lines) > 5 else ""
+        sys.exit("Uncommitted or untracked files; commit them or build from a clean checkout. Nothing was started.\n  "
+                 + "\n  ".join(lines[:5]) + more)
+    return ["--commit", head["branch.oid"], "--source-branch", "-" if head["branch.head"] == "(detached)" else head["branch.head"]]
+
+
 def run_client(command: list[str], root: Path, name: str) -> tuple[str, str]:
     """Run the request client; print its waiting notices live and return (stdout, stderr)."""
     proc = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -66,6 +89,8 @@ def run_client(command: list[str], root: Path, name: str) -> tuple[str, str]:
             lines.append(line)
             if line.startswith('{"waitingForLoad"'):
                 print(f"{name:24} WAITING every allowed machine is overloaded; waiting for one to calm down (Ctrl+C cancels, nothing started yet)", flush=True)
+            if line.startswith('{"waitingForFasterHost"'):
+                print(f"{name:24} WAITING a faster machine is busy for a moment; waiting up to 15 minutes (Ctrl+C cancels, nothing started yet)", flush=True)
             if line.startswith('{"queued"'):
                 print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
 
@@ -113,6 +138,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name:24} {', '.join(hosts)}")
         return 0
 
+    source = pinned_source(root)
+    with tempfile.TemporaryDirectory(prefix="build-client-") as folder:
+        # Every target uses the client of this moment, also after an edit or a branch switch here.
+        client = Path(shutil.copy2(CLIENT, folder))
+        return run_targets(args, root, data, targets, source, client)
+
+
+def run_targets(args: argparse.Namespace, root: Path, data: dict, targets: list[str], source: list[str], client: Path) -> int:
     state = root / data["stateDirectory"]
     failures = 0
     for name in targets:
@@ -120,10 +153,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.mode == "package" and "package" not in t["commands"]:
             print(f"{name:24} SKIP  no package step")
             continue
-        command = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", args.mode,
+        command = [sys.executable, "-B", str(client), "--target", name, "--mode", args.mode,
                    "--host", args.host, "--execution-context", "console", "--timeout-seconds", "14400",
                    "--queue-seconds", str(max(0, args.queue_minutes) * 60),
                    "--load-wait-seconds", str(max(0, args.load_wait_minutes) * 60)]
+        command += source
         if SSH_CONFIG.is_file():
             command += ["--ssh-config", str(SSH_CONFIG)]
         params = list(args.parameter)
@@ -152,6 +186,8 @@ def main(argv: list[str] | None = None) -> int:
         failed = next((c for c in result.get("commands", []) if c.get("exitCode")), {})
         step = " ".join(failed.get("argv", [])[:4]) or "?"
         print(f"{name:24} FAIL  on {host}: step '{step}' exit {failed.get('exitCode')}; log on {host}: {failed.get('log')}")
+        for test in result.get("failedTests", []):
+            print(f"{'':24}       failed test: {test}")
     return 1 if failures else 0
 
 

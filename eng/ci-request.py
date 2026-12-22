@@ -9,9 +9,13 @@ WINDOWS11-VM) and a later release reuses that package output on the same machine
 Inputs come from environment variables set by .github/workflows/build.yml:
   CI_TARGET      target name or "all" (default all)
   CI_MODE        validate | package | upload | release (default release)
-                 release = upload where the target supports it, else package
+                 release = upload where the target supports it, else package; an
+                 upload that needs a value this run does not have is skipped,
+                 because the project's own release command publishes it
   CI_VERSION     optional version; a tag push (GITHUB_REF_TYPE=tag) supplies it
   CI_PARAMETERS  optional extra NAME=VALUE pairs separated by ';'
+  GITHUB_TOKEN   read-only token of the run; a tag whose release is already
+                 published is not built again
 """
 from __future__ import annotations
 
@@ -21,9 +25,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
 CLIENT = Path("eng/request-release.py")
 SSH_CONFIG = Path.home() / ".ssh" / "build-release" / "config"
+STEPS = ("validate", "package", "upload")
 
 
 def fail(message):
@@ -41,6 +49,33 @@ def summary(text):
         with open(path, "a", encoding="utf-8") as stream:
             stream.write(text + "\n")
     print(text, flush=True)
+
+
+def missing_values(target, step, given):
+    """Parameters that this step requires and that have neither a value nor a default."""
+    phases = STEPS[:STEPS.index(step) + 1]
+    # A default for some hosts only is no value: "auto" may pick another host.
+    placeholders = re.findall(r"\{param:([^{}]+)\}", json.dumps([target["commands"].get(phase, []) for phase in phases]))
+    return sorted(name for name, definition in target.get("parameters", {}).items()
+                  if name not in given and "default" not in definition and
+                  (name in placeholders or set(definition.get("requiredModes", [])) & set(phases)))
+
+
+def already_released(tag, token):
+    """True only when GitHub says that this tag has a published release. A draft or any doubt means: build."""
+    api, repository = os.environ.get("GITHUB_API_URL"), os.environ.get("GITHUB_REPOSITORY")
+    if not (token and api and repository):
+        return False
+    request = urllib.request.Request(f"{api}/repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe='')}",
+                                     headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            release = json.load(reply)
+        return isinstance(release, dict) and release.get("tag_name") == tag and release.get("draft") is False
+    except (OSError, ValueError) as error:
+        if getattr(error, "code", None) != 404:
+            print(f"::warning::Could not look up the release of {tag} ({type(error).__name__}); building", flush=True)
+        return False
 
 
 def version_value(definition, raw):
@@ -61,8 +96,12 @@ def main():
         fail(f"Unknown mode {mode}")
     version = os.environ.get("CI_VERSION", "").strip()
     is_tag = os.environ.get("GITHUB_REF_TYPE") == "tag"
+    token = os.environ.pop("GITHUB_TOKEN", "")  # the builds below never see it
     if is_tag:
         version = version or os.environ["GITHUB_REF_NAME"]
+        if mode == "release" and already_released(os.environ["GITHUB_REF_NAME"], token):
+            summary(f"Skipped: release {os.environ['GITHUB_REF_NAME']} is already published, so there is nothing to build.")
+            sys.exit(0)
     extra = [p.strip() for p in os.environ.get("CI_PARAMETERS", "").split(";") if p.strip()]
     names = list(targets) if wanted == "all" else [wanted]
     for name in names:
@@ -96,6 +135,14 @@ def main():
         if not commands.get(step):
             summary(f"| {name} | {step} | - | - | skipped (not supported) |")
             continue
+        if is_tag and mode == "release" and step == "upload":
+            named = {p.partition("=")[0] for p in extra}
+            given = named | ({"version"} if version else set())
+            missing = missing_values(target, step, given)
+            # Skip only for upload values. A misspelled name or a missing package value must still fail.
+            if missing and named <= set(target.get("parameters", {})) and not missing_values(target, "package", given):
+                summary(f"| {name} | {step} | - | - | skipped (needs {', '.join(missing)}; use the project's own release command) |")
+                continue
         argv = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", step, "--host", "auto",
                 "--execution-context", "console", "--commit", commit, "--timeout-seconds", "14400",
                 "--queue-seconds", "21600"]
@@ -119,6 +166,8 @@ def main():
         ok = proc.returncode == 0 and result.get("exitCode") == 0
         failed |= not ok
         summary(f"| {name} | {step} | {host} | {reused} | {'ok' if ok else 'FAILED (exit ' + str(proc.returncode) + ')'} |")
+        if not ok and result.get("failedTests"):
+            print("Failed tests:\n- " + "\n- ".join(result["failedTests"]), flush=True)
     sys.exit(1 if failed else 0)
 
 

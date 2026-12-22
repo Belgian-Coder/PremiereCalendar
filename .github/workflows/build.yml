@@ -47,4 +47,5 @@ jobs:
           CI_MODE: ${{ github.ref_type == 'tag' && 'release' || inputs.mode }}
           CI_VERSION: ${{ inputs.version }}
           CI_PARAMETERS: ${{ inputs.parameters }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python -B eng/ci-request.py
