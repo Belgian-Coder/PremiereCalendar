@@ -6,6 +6,7 @@ Proves that new tests fail without the change they belong to (Windows).
 .DESCRIPTION
 Puts the current commit in the worktree .wt/proof, adds the test files that are not committed yet, takes the application
 code (or only -OldPath) from -Base, and runs the tests there with eng/Test-Quick.ps1. Your own files are never changed.
+Use -Base HEAD for a change that is not committed yet.
 
 Exit 0: every test that ran failed, so each one notices the missing change. Exit 1: a test passed on the old code.
 Exit 2: nothing was proved, for example because the tests do not compile with the old code. Then name only the changed
@@ -41,6 +42,9 @@ $primary = Split-Path -Parent "$(Invoke-Git $root @('rev-parse', '--path-format=
 $proof = Join-Path $primary '.wt/proof'
 $head = "$(Invoke-Git $root @('rev-parse', 'HEAD'))"
 $old = "$(Invoke-Git $root @('rev-parse', '--verify', "$Base^{commit}"))"
+# Compared with your files as they are now, so a change that is not committed yet counts too.
+$changed = @(Invoke-Git $root (@('diff', '--name-only', $old, '--') + $OldPath)) + @(Invoke-Git $root (@('ls-files', '--others', '--exclude-standard', '--') + $OldPath))
+if (-not $changed) { throw "The application code of $Base is the same as yours." }
 $created = $false
 if (Test-Path -LiteralPath $proof) { throw "$proof exists: another proof runs, or one was cut off. Look at it, then remove it with: git worktree remove --force `"$proof`"" }
 $code = 2
@@ -57,7 +61,6 @@ try {
         Invoke-Git $root @('diff', '--name-only', '--diff-filter=A', $old, $head, '--', $path) | ForEach-Object { Remove-Item -LiteralPath (Join-Path $proof $_) }
         if (Invoke-Git $root @('ls-tree', '--name-only', $old, '--', $path)) { [void] (Invoke-Git $proof @('checkout', $old, '--', $path)) }
     }
-    if (-not (Invoke-Git $proof @('diff', '--name-only', $head, '--', 'PremiereCalendar'))) { throw "The application code of $Base is the same. Nothing to prove." }
 
     $arguments = @('-NoProfile', '-File', (Join-Path $proof 'eng/Test-Quick.ps1'), '-Project', $Project)
     if ($Class) { $arguments += '-Class', ($Class -join ',') }
