@@ -120,7 +120,7 @@ public sealed class MissingExternalIdRepairService
             ImdbUrl = string.IsNullOrWhiteSpace(item.ImdbUrl) && !string.IsNullOrWhiteSpace(imdbId)
                 ? $"https://www.imdb.com/title/{Uri.EscapeDataString(imdbId)}/"
                 : item.ImdbUrl,
-            TvdbId = item.TvdbId ?? externalIds.TvdbId,
+            TvdbId = item.TvdbId is > 0 || externalIds.TvdbId is not > 0 ? item.TvdbId : externalIds.TvdbId,
             WikidataId = string.IsNullOrWhiteSpace(item.WikidataId) ? externalIds.WikidataId : item.WikidataId
         };
     }
