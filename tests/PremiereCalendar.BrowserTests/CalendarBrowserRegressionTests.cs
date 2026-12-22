@@ -71,7 +71,7 @@ public sealed class CalendarBrowserRegressionTests(BrowserAppFixture application
             await Expect(Page.Locator(".card-description").First).ToBeVisibleAsync();
             await Expect(Page.Locator(".primary-actions").First.GetByRole(AriaRole.Link, new() { Name = "Trailer", Exact = true })).ToBeVisibleAsync();
             await Expect(Page.Locator(".primary-actions").First.GetByRole(AriaRole.Link, new() { Name = "YouTube search", Exact = true })).ToBeVisibleAsync();
-            await Page.GetByRole(AriaRole.Button, new() { Name = "Open tools and actions" }).ClickAsync();
+            await Page.GetByRole(AriaRole.Button, new() { Name = "More tools and actions" }).ClickAsync();
             await Page.GetByRole(AriaRole.Button, new() { Name = "Use comfortable cards" }).ClickAsync();
             await Expect(Page.Locator("html")).ToHaveAttributeAsync("data-density", "comfortable");
 

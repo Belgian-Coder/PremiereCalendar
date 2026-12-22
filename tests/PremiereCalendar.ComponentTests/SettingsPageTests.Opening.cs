@@ -31,4 +31,15 @@ public sealed partial class SettingsPageTests
         component.WaitForAssertion(() => Assert.DoesNotContain("Loading Sonarr...", component.Markup, StringComparison.Ordinal));
         Assert.Equal(1, arr.SonarrCallCount);
     }
+
+    [Fact]
+    public void Opening_TheSettingsComeBeforeTheTechnicalStatus()
+    {
+        UseSettingsFakes();
+
+        var panels = RenderSettings().FindAll(".settings-grid .settings-panel");
+
+        Assert.Equal("View sync settings", panels[0].GetAttribute("aria-label"));
+        Assert.Equal("local-status-center", panels[^1].GetAttribute("data-testid"));
+    }
 }

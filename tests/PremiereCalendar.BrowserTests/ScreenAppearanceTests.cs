@@ -128,7 +128,7 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
 
         await page.GotoAsync(application.BaseUrl);
         await page.Locator("[data-testid='premiere-card']").First.WaitForAsync(new() { Timeout = 30_000 });
-        await page.GetByRole(AriaRole.Button, new() { Name = "Open tools and actions" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "More tools and actions" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Use comfortable cards" })).ToBeVisibleAsync();
         await InspectAsync(page, device, theme, "actions", problems);
         await page.Keyboard.PressAsync("Escape");

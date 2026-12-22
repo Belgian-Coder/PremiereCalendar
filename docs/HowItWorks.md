@@ -181,7 +181,7 @@ The filter pane is its own component with local draft state. Search text, checkb
 
 The top-bar lightbulb toggles light and dark themes. The selected theme is stored in browser local storage as `premiere-calendar:theme`, not in the server API/week cache. The same non-secret value is mirrored to a `premiere-calendar-theme` cookie so the server can render `<html data-theme="dark">` or `<html data-theme="light">` on the first response. The head script still checks local storage before CSS loads, then the theme script re-applies the saved value after route/enhanced-navigation events and if another render resets the root `data-theme` attribute.
 
-The Actions palette also stores the comfortable/compact card choice in browser local storage as `premiere-calendar:density`. Compact mode keeps the title, metadata, primary score, sources, and links visible while collapsing descriptions, genre chips, enrichment, and provenance for faster desktop scanning.
+The More panel also stores the comfortable/compact card choice in browser local storage as `premiere-calendar:density`. Compact mode keeps the title, metadata, primary score, sources, and links visible while collapsing descriptions, genre chips, enrichment, and provenance for faster desktop scanning.
 
 Copy view link uses the current canonical route and query. ICS, CSV, and JSON exports are generated from the page's already-filtered `_visibleItems` collection and downloaded by the browser; no external provider calls or cache refreshes occur during export.
 
@@ -252,7 +252,7 @@ GET /health
 - `PremiereCalendar/Components/Shared/CalendarDay.razor` - per-day grouping, render fingerprinting, and a measured two-way 40-card window with ten-card scroll batches.
 - `PremiereCalendar/Components/Shared/PremiereCard.razor` - poster, metadata, source chips, scores, links, description, and card-level render fingerprinting.
 - `PremiereCalendar/wwwroot/dom-observer.js` - shared batched DOM initializer for lazy images, filter-pane swipe setup, and day auto-loading.
-- `PremiereCalendar/wwwroot/command-palette.js` - global Ctrl+K/Cmd+K and Escape handling for the calendar Actions palette.
+- `PremiereCalendar/wwwroot/command-palette.js` - global Ctrl+K/Cmd+K and Escape handling for the More panel of the calendar.
 - `PremiereCalendar/wwwroot/density-toggle.js` - persisted compact/comfortable card density.
 - `PremiereCalendar/wwwroot/calendar-actions.js` - clipboard and local text-download helpers for sharing and export.
 - `PremiereCalendar/Services/PremiereService.cs` - orchestration, normalization, enrichment, de-duplication, and week cache writes.

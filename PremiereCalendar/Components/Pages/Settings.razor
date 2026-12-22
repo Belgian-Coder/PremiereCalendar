@@ -79,129 +79,6 @@
 
         <EditForm @key="form" EditContext="form.EditContext">
             <section class="settings-grid">
-                <article class="settings-panel local-status-center" data-testid="local-status-center" aria-label="Local status center">
-                    <div class="settings-panel-header">
-                        <div>
-                            <p class="eyebrow">Diagnostics</p>
-                            <h2>Local status</h2>
-                            <div class="settings-status-row compact">
-                                @StatusBadge("Cache", StatusAvailability(ProviderAvailability.Available))
-                                @StatusBadge("Jobs", StatusAvailability(_jobEvents.Count == 0 ? new ProviderAvailability("No history", "configured") : ProviderAvailability.Available))
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="local-status-grid">
-                        <SettingsRuntimeStatus Status="_systemStatus" />
-
-                        <section class="status-mini-panel" aria-label="Cache inspector">
-                            <div class="status-mini-heading">
-                                <strong>Cache inspector</strong>
-                                <button class="tool-button settings-secondary" type="button" @onclick="RefreshLocalStatusAsync">Refresh</button>
-                            </div>
-                            @if (_cacheSummary is null)
-                            {
-                                <p class="settings-help">Cache status is not loaded yet.</p>
-                            }
-                            else
-                            {
-                                <div class="cache-inspector-list">
-                                    @CacheSummaryRow("Calendar cache", _cacheSummary.Calendar)
-                                    @CacheSummaryRow("Image cache", _cacheSummary.Image)
-                                </div>
-                            }
-                        </section>
-
-                        <section class="status-mini-panel" aria-label="Background job timeline">
-                            <div class="status-mini-heading">
-                                <strong>Background job timeline</strong>
-                            </div>
-                            @if (_jobEvents.Count == 0)
-                            {
-                                <p class="settings-help">@(_statusLoaded == true ? "No background jobs have reported yet." : "Background jobs are not loaded yet.")</p>
-                            }
-                            else
-                            {
-                                <ol class="job-timeline">
-                                    @foreach (var job in VisibleJobEvents())
-                                    {
-                                        <li>
-                                            <span class="@JobStatusClass(job.Status)">@job.Status</span>
-                                            <strong>@job.JobName</strong>
-                                            <small>@FormatLocalTimestamp(job.OccurredUtc) · @job.Message</small>
-                                        </li>
-                                    }
-                                </ol>
-                            }
-                        </section>
-
-                        <section class="status-mini-panel source-health-panel" aria-label="Source health drilldown" data-testid="source-health-drilldown">
-                            <div class="status-mini-heading">
-                                <strong>Source health</strong>
-                                <div class="settings-action-row compact">
-                                    <button class="tool-button settings-secondary"
-                                            type="button"
-                                            title="Backfill missing scores in recent cached weeks"
-                                            @onclick="BackfillScoresAsync"
-                                            disabled="@_isBackfillingScores">
-                                        @(_isBackfillingScores ? "Backfilling..." : "Backfill scores")
-                                    </button>
-                                    <button class="tool-button settings-secondary"
-                                            type="button"
-                                            title="Repair missing external IDs in recent cached weeks"
-                                            @onclick="RepairExternalIdsAsync"
-                                            disabled="@_isRepairingExternalIds">
-                                        @(_isRepairingExternalIds ? "Repairing..." : "Repair IDs")
-                                    </button>
-                                </div>
-                            </div>
-                            @if (_sourceHealth is null)
-                            {
-                                <p class="settings-help">Source health is not loaded yet.</p>
-                            }
-                            else
-                            {
-                                <div class="source-health-list">
-                                    @foreach (var provider in _sourceHealth.Providers.Take(6))
-                                    {
-                                        <div class="source-health-row">
-                                            <strong>@provider.Provider</strong>
-                                            <span>@provider.Scope · @provider.Key</span>
-                                            <small>@FormatLocalTimestamp(provider.LastCheckedUtc) · @(provider.ItemCount is { } itemCount ? $"{itemCount.ToString("N0", CultureInfo.InvariantCulture)} items" : provider.Watermark ?? "no count")</small>
-                                        </div>
-                                    }
-                                    @if (_sourceHealth.Omdb is { } omdb)
-                                    {
-                                        <div class="source-health-row">
-                                            <strong>OMDb</strong>
-                                            <span>@(string.IsNullOrWhiteSpace(omdb.LastError) ? "No recent error" : omdb.LastError)</span>
-                                            <small>@(omdb.RateLimitedUntilUtc is { } limited ? $"Rate limited until {FormatLocalTimestamp(limited)}" : "No active rate limit")</small>
-                                        </div>
-                                    }
-                                    @if (_sourceHealth.ImdbDataset is { } imdb)
-                                    {
-                                        <div class="source-health-row">
-                                            <strong>IMDb dataset</strong>
-                                            <span>@imdb.RatingCount.ToString("N0", CultureInfo.InvariantCulture) ratings</span>
-                                            <small>@(imdb.LastImportedUtc is { } imported ? $"Imported {FormatLocalTimestamp(imported)}" : "Not imported yet")@(string.IsNullOrWhiteSpace(imdb.LastError) ? "" : $" · Last try failed: {imdb.LastError}")</small>
-                                        </div>
-                                    }
-                                </div>
-                                @if (_maintenanceResult is not null)
-                                {
-                                    <p class="settings-help" data-testid="data-maintenance-result">@_maintenanceResult</p>
-                                }
-                            }
-                        </section>
-
-                        <SettingsBackupRestorePanel @bind-BackupJson="_backupJson"
-                                                    @bind-IncludeSecrets="_includeBackupSecrets"
-                                                    OnExport="ExportBackupAsync"
-                                                    OnImport="ImportBackupAsync"
-                                                    IsBusy="IsBusy" />
-                    </div>
-                </article>
-
                 <article class="settings-panel" aria-label="View sync settings">
                     <div class="settings-panel-header">
                         <div>
@@ -823,6 +700,129 @@
                     </div>
                 </article>
                 </SettingsSourceConfigurationPanel>
+
+                <article class="settings-panel local-status-center" data-testid="local-status-center" aria-label="Local status center">
+                    <div class="settings-panel-header">
+                        <div>
+                            <p class="eyebrow">Diagnostics</p>
+                            <h2>Local status</h2>
+                            <div class="settings-status-row compact">
+                                @StatusBadge("Cache", StatusAvailability(ProviderAvailability.Available))
+                                @StatusBadge("Jobs", StatusAvailability(_jobEvents.Count == 0 ? new ProviderAvailability("No history", "configured") : ProviderAvailability.Available))
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="local-status-grid">
+                        <SettingsRuntimeStatus Status="_systemStatus" />
+
+                        <section class="status-mini-panel" aria-label="Cache inspector">
+                            <div class="status-mini-heading">
+                                <strong>Cache inspector</strong>
+                                <button class="tool-button settings-secondary" type="button" @onclick="RefreshLocalStatusAsync">Refresh</button>
+                            </div>
+                            @if (_cacheSummary is null)
+                            {
+                                <p class="settings-help">Cache status is not loaded yet.</p>
+                            }
+                            else
+                            {
+                                <div class="cache-inspector-list">
+                                    @CacheSummaryRow("Calendar cache", _cacheSummary.Calendar)
+                                    @CacheSummaryRow("Image cache", _cacheSummary.Image)
+                                </div>
+                            }
+                        </section>
+
+                        <section class="status-mini-panel" aria-label="Background job timeline">
+                            <div class="status-mini-heading">
+                                <strong>Background job timeline</strong>
+                            </div>
+                            @if (_jobEvents.Count == 0)
+                            {
+                                <p class="settings-help">@(_statusLoaded == true ? "No background jobs have reported yet." : "Background jobs are not loaded yet.")</p>
+                            }
+                            else
+                            {
+                                <ol class="job-timeline">
+                                    @foreach (var job in VisibleJobEvents())
+                                    {
+                                        <li>
+                                            <span class="@JobStatusClass(job.Status)">@job.Status</span>
+                                            <strong>@job.JobName</strong>
+                                            <small>@FormatLocalTimestamp(job.OccurredUtc) · @job.Message</small>
+                                        </li>
+                                    }
+                                </ol>
+                            }
+                        </section>
+
+                        <section class="status-mini-panel source-health-panel" aria-label="Source health drilldown" data-testid="source-health-drilldown">
+                            <div class="status-mini-heading">
+                                <strong>Source health</strong>
+                                <div class="settings-action-row compact">
+                                    <button class="tool-button settings-secondary"
+                                            type="button"
+                                            title="Backfill missing scores in recent cached weeks"
+                                            @onclick="BackfillScoresAsync"
+                                            disabled="@_isBackfillingScores">
+                                        @(_isBackfillingScores ? "Backfilling..." : "Backfill scores")
+                                    </button>
+                                    <button class="tool-button settings-secondary"
+                                            type="button"
+                                            title="Repair missing external IDs in recent cached weeks"
+                                            @onclick="RepairExternalIdsAsync"
+                                            disabled="@_isRepairingExternalIds">
+                                        @(_isRepairingExternalIds ? "Repairing..." : "Repair IDs")
+                                    </button>
+                                </div>
+                            </div>
+                            @if (_sourceHealth is null)
+                            {
+                                <p class="settings-help">Source health is not loaded yet.</p>
+                            }
+                            else
+                            {
+                                <div class="source-health-list">
+                                    @foreach (var provider in _sourceHealth.Providers.Take(6))
+                                    {
+                                        <div class="source-health-row">
+                                            <strong>@provider.Provider</strong>
+                                            <span>@provider.Scope · @provider.Key</span>
+                                            <small>@FormatLocalTimestamp(provider.LastCheckedUtc) · @(provider.ItemCount is { } itemCount ? $"{itemCount.ToString("N0", CultureInfo.InvariantCulture)} items" : provider.Watermark ?? "no count")</small>
+                                        </div>
+                                    }
+                                    @if (_sourceHealth.Omdb is { } omdb)
+                                    {
+                                        <div class="source-health-row">
+                                            <strong>OMDb</strong>
+                                            <span>@(string.IsNullOrWhiteSpace(omdb.LastError) ? "No recent error" : omdb.LastError)</span>
+                                            <small>@(omdb.RateLimitedUntilUtc is { } limited ? $"Rate limited until {FormatLocalTimestamp(limited)}" : "No active rate limit")</small>
+                                        </div>
+                                    }
+                                    @if (_sourceHealth.ImdbDataset is { } imdb)
+                                    {
+                                        <div class="source-health-row">
+                                            <strong>IMDb dataset</strong>
+                                            <span>@imdb.RatingCount.ToString("N0", CultureInfo.InvariantCulture) ratings</span>
+                                            <small>@(imdb.LastImportedUtc is { } imported ? $"Imported {FormatLocalTimestamp(imported)}" : "Not imported yet")@(string.IsNullOrWhiteSpace(imdb.LastError) ? "" : $" · Last try failed: {imdb.LastError}")</small>
+                                        </div>
+                                    }
+                                </div>
+                                @if (_maintenanceResult is not null)
+                                {
+                                    <p class="settings-help" data-testid="data-maintenance-result">@_maintenanceResult</p>
+                                }
+                            }
+                        </section>
+
+                        <SettingsBackupRestorePanel @bind-BackupJson="_backupJson"
+                                                    @bind-IncludeSecrets="_includeBackupSecrets"
+                                                    OnExport="ExportBackupAsync"
+                                                    OnImport="ImportBackupAsync"
+                                                    IsBusy="IsBusy" />
+                    </div>
+                </article>
             </section>
         </EditForm>
     }

@@ -104,13 +104,13 @@ See [Docker and PostgreSQL](docs/DockerAndPostgres.md) for production Compose, m
 | Move from the bottom of a day to tomorrow | Keep scrolling downward until the message appears |
 | See which sources loaded | Open Source details when source diagnostics are shown |
 | See cache age | Check the data freshness pill above the day strip |
-| Save filter combinations | Open Actions, enter a preset name, and click Save preset |
-| Apply a saved filter preset | Open Actions, choose a preset, and click Apply preset |
-| Open Actions | Press Ctrl+K, or Cmd+K on macOS |
-| Close Actions | Press Escape |
-| Copy the current filtered view | Open Actions and click Copy view link |
-| Export visible premieres | Open Actions and choose ICS, CSV, or JSON |
-| Fit more cards on screen | Open Actions and choose Use compact cards |
+| Save filter combinations | Open More, enter a preset name, and click Save preset |
+| Apply a saved filter preset | Open More, choose a preset, and click Apply preset |
+| Open More | Press Ctrl+K, or Cmd+K on macOS |
+| Close More | Press Escape |
+| Copy the current filtered view | Open More and click Copy view link |
+| Export visible premieres | Open More and choose ICS, CSV, or JSON |
+| Fit more cards on screen | Open More and choose Use compact cards |
 | Change filters | Click the filter button; a small badge shows how many filters are active |
 | Review active mobile filters | Open the filter button; the compact review is at the top of the pane |
 | Change settings | Click the cog icon |
@@ -162,7 +162,7 @@ The app keeps calendar data, images, IMDb scores, OMDb responses, view-sync grou
 
 The database retains item metadata and scores for three calendar months since last use. Metadata, scores, artwork and availability refresh independently; a failed provider keeps its own last-good values and success time. Nightly work prepares the current and next month using the saved premiere-only English/Dutch profiles. A partial result keeps its coverage warning. Detailed timed diagnostics run automatically; see [cache verification and investigation](docs/CacheFreshnessDiagnostics.md).
 
-Use Update when you want to reuse fresh local cache where possible. Use Refresh sources when you want the visible week checked against providers again. Refresh sources keeps useful existing data where possible and fills in changes or missing details. TMDb, TVmaze, and SIMKL have change/activity endpoints; the app records those checks so later cache decisions have dates to compare against. IMDb scores come from the daily IMDb dataset, not a per-item change API.
+Use Update week when you want to reuse fresh local cache where possible. Use Refresh sources when you want the visible week checked against providers again. Refresh sources keeps useful existing data where possible and fills in changes or missing details. TMDb, TVmaze, and SIMKL have change/activity endpoints; the app records those checks so later cache decisions have dates to compare against. IMDb scores come from the daily IMDb dataset, not a per-item change API.
 
 Settings includes a Local status center with a cache inspector, background job timeline, source health drilldown, settings backup/restore box, score backfill, and missing-ID repair. Updating means deploying a new digest-pinned container image (see [Releasing](docs/Releasing.md)).
 

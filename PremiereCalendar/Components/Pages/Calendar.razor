@@ -63,8 +63,8 @@
             </div>
 
             <div class="button-group refresh-mode-group" role="group" aria-label="Refresh mode">
-                <button class="tool-button compact-command" title="Update visible week" aria-label="Update visible week" @onclick="QuickRefreshAsync" aria-busy="@_isLoading">
-                    Update
+                <button class="tool-button compact-command" title="Update visible week" aria-label="Update week" @onclick="QuickRefreshAsync" aria-busy="@_isLoading">
+                    Update week
                 </button>
                 <button class="tool-button primary-action compact-command full-refresh-command" title="Refresh release lists and reuse fresh ratings and artwork" aria-label="Refresh sources from providers" @onclick="RefreshAsync" aria-busy="@_isLoading">
                     Refresh sources
@@ -73,19 +73,19 @@
 
             <button class="tool-button compact-command"
                     type="button"
-                    title="Open tools and actions (Ctrl+K)"
-                    aria-label="Open tools and actions"
+                    title="More tools and actions (Ctrl+K)"
+                    aria-label="More tools and actions"
                     data-command-palette-toggle
                     aria-expanded="@AriaExpanded(_isCommandPaletteOpen)"
                     aria-controls="@(_isCommandPaletteOpen ? "calendar-command-palette" : null)"
                     @onclick="ToggleCommandPalette">
-                Actions
+                More
             </button>
         </div>
 
         @if (_isCommandPaletteOpen)
         {
-            <section class="command-palette" id="calendar-command-palette" data-testid="command-palette" data-command-palette-panel aria-label="Actions">
+            <section class="command-palette" id="calendar-command-palette" data-testid="command-palette" data-command-palette-panel aria-label="More tools and actions">
                 <button type="button" class="command-palette-item" @onclick="QuickRefreshFromCommandPaletteAsync">Update visible week</button>
                 <button type="button" class="command-palette-item" @onclick="FullRefreshFromCommandPaletteAsync">Refresh sources</button>
                 @if (HasQueryProgressEntries())

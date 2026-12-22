@@ -2686,9 +2686,9 @@ public sealed partial class CalendarPageTests : BunitContext
 
         component.WaitForAssertion(() => Assert.Single(service.Calls));
         var commandBar = component.Find("[data-testid='calendar-command-bar']");
-        Assert.Contains("Update", commandBar.TextContent);
+        Assert.Contains("Update week", commandBar.TextContent);
         Assert.Contains("Refresh sources", commandBar.TextContent);
-        Assert.Contains("Actions", commandBar.TextContent);
+        Assert.Contains("More", commandBar.TextContent);
         Assert.DoesNotContain("Quick", commandBar.TextContent);
         Assert.DoesNotContain("Full", commandBar.TextContent);
         Assert.DoesNotContain("Command", commandBar.TextContent);
@@ -2715,7 +2715,7 @@ public sealed partial class CalendarPageTests : BunitContext
 
         component.WaitForAssertion(() => Assert.Single(service.Calls));
         Assert.Empty(component.FindAll(".preset-command-row"));
-        component.Find("button[title='Open tools and actions (Ctrl+K)']").Click();
+        component.Find("button[title='More tools and actions (Ctrl+K)']").Click();
         component.Find("input[aria-label='Preset name']").Input("Belgian movies");
         component.Find("button[title='Save current filters as preset']").Click();
 
@@ -2741,7 +2741,7 @@ public sealed partial class CalendarPageTests : BunitContext
         var component = Render<PremiereCalendar.Components.Pages.Calendar>();
         component.WaitForAssertion(() => Assert.Single(service.Calls));
 
-        component.Find("button[title='Open tools and actions (Ctrl+K)']").Click();
+        component.Find("button[title='More tools and actions (Ctrl+K)']").Click();
         component.Find("select[aria-label='Saved filter presets']").Change("legacy");
         component.Find("button[title='Apply saved filter preset']").Click();
 
@@ -2765,9 +2765,9 @@ public sealed partial class CalendarPageTests : BunitContext
 
         component.WaitForAssertion(() => Assert.Single(service.Calls));
         var toggle = component.Find("button[data-command-palette-toggle]");
-        Assert.Equal("Open tools and actions (Ctrl+K)", toggle.GetAttribute("title"));
-        Assert.Equal("Open tools and actions", toggle.GetAttribute("aria-label"));
-        Assert.Contains("Actions", toggle.TextContent);
+        Assert.Equal("More tools and actions (Ctrl+K)", toggle.GetAttribute("title"));
+        Assert.Equal("More tools and actions", toggle.GetAttribute("aria-label"));
+        Assert.Contains("More", toggle.TextContent);
         toggle.Click();
 
         var palette = component.Find("[data-testid='command-palette']");
