@@ -233,6 +233,7 @@ public sealed class FileImageCacheTests : IDisposable
     [Fact]
     public async Task GetOrAddAsync_ReadOnlyMetadataKeepsThePlatformCommitAndBodyPairConsistent()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows does not replace a read-only file; the app runs on Linux.");
         byte imageVersion = 0;
         var handler = new StubHttpMessageHandler(_ => Image(Marker(++imageVersion, 4, 5)));
         var cache = CreateCache(handler);
