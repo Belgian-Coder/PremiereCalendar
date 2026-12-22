@@ -67,6 +67,8 @@ public partial class Calendar
     private bool _viewSyncInitialized;
     private bool _applyingViewSyncNavigation;
     private bool _suppressLocalFilterRestoreOnce;
+    // The view of the group is unknown, so what this page shows by itself must not replace it.
+    private bool _viewSyncReadFailed;
     private string? _viewSyncDeviceId;
     private ViewSyncOverview? _viewSyncOverview;
     private ViewSyncGroupState? _queuedViewSyncState;
@@ -527,6 +529,7 @@ public partial class Calendar
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The page itself must still open.
+            _viewSyncReadFailed = string.Equals(ToRelativeCalendarUrl(Navigation.Uri), currentUrl, StringComparison.Ordinal);
             Logger.LogWarning(ex, "The synced view could not be read.");
             return false;
         }
@@ -688,6 +691,7 @@ public partial class Calendar
     private async Task PublishCurrentViewSyncUrlAsync(string location, bool requireQuery = false)
     {
         if (!_viewSyncInitialized
+            || _viewSyncReadFailed
             || string.IsNullOrWhiteSpace(_viewSyncDeviceId)
             || _viewSyncOverview?.Device.SyncEnabled != true
             || string.IsNullOrWhiteSpace(_viewSyncOverview.Device.GroupId)
@@ -809,6 +813,8 @@ public partial class Calendar
                 {
                     _queuedViewSyncState = null;
                 }
+
+                _viewSyncReadFailed = false;
 
                 // Only a menu link has no query at all; the page itself always names the week. As on a first visit, the
                 // page then follows the group. Publishing the bare link would replace the view of everyone else.
@@ -3110,7 +3116,8 @@ public partial class Calendar
         try
         {
             var savedQuery = await GetSavedFilterQueryAsync(mode);
-            if (string.IsNullOrWhiteSpace(savedQuery))
+            // The user can go to another page while the browser answers.
+            if (string.IsNullOrWhiteSpace(savedQuery) || _isDisposed || !string.Equals(Navigation.Uri, location, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -3131,6 +3138,7 @@ public partial class Calendar
             }
 
             _forceLoadOnNextLocationChange = !_hasLoadedAtLeastOnce;
+            _applyingViewSyncNavigation = _viewSyncReadFailed;
             Navigation.NavigateTo(target, replace: true);
             return true;
         }

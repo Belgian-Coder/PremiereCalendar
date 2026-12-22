@@ -60,16 +60,40 @@ public sealed partial class CalendarPageTests
         Assert.Empty(_viewSyncService.PublishedUrls);
     }
 
-    [Fact]
-    public void ViewSync_AMenuLinkStillOpensThePageWhenTheGroupCannotBeRead()
+    [Theory]
+    [InlineData(null, "/series")]
+    [InlineData("seriesLang=fr", "/series?seriesLang=fr")]
+    public void ViewSync_AMenuLinkOpensThePageButReplacesNothingWhenTheGroupCannotBeRead(string? saved, string opened)
     {
+        JSInterop.Setup<string?>("premiereFilterStorage.get", "premiere-calendar:filters:v2:series").SetResult(saved);
         var (component, navigation) = RenderSynced("/?week=2026-05-04&day=2026-05-05");
         _viewSyncService.GetLatestStateException = new TimeoutException("Database away.");
 
         component.InvokeAsync(() => navigation.NavigateTo("/series"));
 
         component.WaitForAssertion(() => Assert.Equal("Series", component.Find(".calendar-mode-pill").TextContent.Trim()));
-        Assert.EndsWith("/series", navigation.Uri, StringComparison.Ordinal);
+        component.WaitForAssertion(() => Assert.EndsWith(opened, navigation.Uri, StringComparison.Ordinal));
+        component.InvokeAsync(() => { }).GetAwaiter().GetResult();
+        Assert.Empty(_viewSyncService.PublishedUrls);
+
+        // A choice that the user makes afterwards is shared again.
+        component.InvokeAsync(() => navigation.NavigateTo("/series?week=2026-05-18&day=2026-05-19"));
+        component.WaitForAssertion(() => Assert.Single(_viewSyncService.PublishedUrls));
+    }
+
+    [Fact]
+    public void SavedFilters_AnAnswerThatComesLateDoesNotPullTheUserBack()
+    {
+        var (component, navigation) = RenderSynced("/?week=2026-05-04&day=2026-05-05");
+        var saved = JSInterop.Setup<string?>("premiereFilterStorage.get", "premiere-calendar:filters:v2:series");
+        component.InvokeAsync(() => navigation.NavigateTo("/series"));
+        component.WaitForAssertion(() => Assert.Single(saved.Invocations));
+
+        component.InvokeAsync(() => navigation.NavigateTo("/movies?week=2026-05-04&day=2026-05-05"));
+        saved.SetResult("seriesLang=fr");
+
+        // Nothing on the page shows that the late answer was handled, so this gives it time to go wrong.
+        Assert.False(SpinWait.SpinUntil(() => navigation.Uri.Contains("/series", StringComparison.Ordinal), TimeSpan.FromMilliseconds(400)));
     }
 
     [Fact]
@@ -104,6 +128,7 @@ public sealed partial class CalendarPageTests
 
         component.InvokeAsync(() => _viewSyncService.MoveDevice("device-a", "group-b"));
         component.InvokeAsync(() => _viewSyncService.RaiseStateChanged(StateOf("series", "/series?week=2026-05-18&day=2026-05-19", 11)));
+        Assert.False(SpinWait.SpinUntil(() => navigation.Uri.Contains("week=2026-05-18", StringComparison.Ordinal), TimeSpan.FromMilliseconds(300)));
         // The first change in the other group has a lower number than the last one of the old group.
         component.InvokeAsync(() => _viewSyncService.RaiseStateChanged(StateOf("series", "/series?week=2026-05-25&day=2026-05-26", 1) with { GroupId = "group-b" }));
 
