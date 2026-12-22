@@ -49,7 +49,7 @@ public sealed class CacheFilterIdentityReviewTests
         Assert.Empty(PremiereFilter.Apply([row], selected));
         var key = PremiereDiscoveryCriteria.FromFilters(selected).CacheKey();
         Assert.NotEqual(PremiereDiscoveryCriteria.FromFilters(unfiltered).CacheKey(), key);
-        Assert.Equal(key, PremiereDiscoveryCriteria.FromFilters(Selection(field, value.ToUpperInvariant())).CacheKey());
+        Assert.Equal(key, PremiereDiscoveryCriteria.FromFilters(Selection(field, $" {value.ToUpperInvariant()} ")).CacheKey());
     }
 
     [Theory]
@@ -66,6 +66,16 @@ public sealed class CacheFilterIdentityReviewTests
             PremiereDiscoveryCriteria.FromFilters(Selection(field, variant)).CacheKey());
         Assert.Single(PremiereFilter.Apply([row], Selection(field, known)));
         Assert.Single(PremiereFilter.Apply([row], Selection(field, variant)));
+    }
+
+    [Fact]
+    public void TheBritishSpellingSelectsTheCheckboxOfTheFilterPanel()
+    {
+        var filters = Selection("status", "cancelled");
+        filters.SeriesFilters.TvStatuses.Add("Canceled");
+        CalendarFilterState.Normalize(filters.SeriesFilters);
+
+        Assert.Equal(["Canceled"], filters.SeriesFilters.TvStatuses);
     }
 
     private static CalendarFilters Selection(string field, string value)
