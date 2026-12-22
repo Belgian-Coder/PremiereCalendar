@@ -19,14 +19,14 @@ public sealed class CacheInspectorService
         _environment = environment;
     }
 
-    public CacheInspectorSummary GetSummary()
+    public CacheInspectorSummary GetSummary(CancellationToken cancellationToken = default)
     {
         return new CacheInspectorSummary(
-            Summarize("Calendar", ResolvePath(_calendarOptions.Directory)),
-            Summarize("Images", ResolvePath(_imageOptions.Directory)));
+            Summarize("Calendar", ResolvePath(_calendarOptions.Directory), cancellationToken),
+            Summarize("Images", ResolvePath(_imageOptions.Directory), cancellationToken));
     }
 
-    private CacheBucketSummary Summarize(string label, string directory)
+    private CacheBucketSummary Summarize(string label, string directory, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(directory))
         {
@@ -41,6 +41,7 @@ public sealed class CacheInspectorService
         {
             foreach (var path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var info = new FileInfo(path);

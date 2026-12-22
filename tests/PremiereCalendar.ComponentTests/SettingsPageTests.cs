@@ -1,3 +1,4 @@
+using System.Reflection;
 using Bunit;
 using System.Net;
 using System.Text;
@@ -48,6 +49,80 @@ public sealed partial class SettingsPageTests : BunitContext
     }
 
     [Fact]
+    public void SettingsPage_ShowsFailedImdbImportNextToTheLastSuccessfulOne()
+    {
+        UseSettingsFakes();
+        Services.AddSingleton<IImdbRatingsStore>(new FakeImdbRatingsStore
+        {
+            State = new(new DateTimeOffset(2026, 5, 4, 3, 0, 0, TimeSpan.Zero), 12, "Download failed with 404.")
+        });
+
+        var component = RenderSettings();
+
+        component.WaitForAssertion(() =>
+        {
+            var row = component.FindAll(".source-health-row").Single(row => row.TextContent.Contains("IMDb dataset"));
+            Assert.Contains("Imported ", row.TextContent);
+            Assert.Contains("Last try failed: Download failed with 404.", row.TextContent);
+        });
+    }
+
+    [Fact]
+    public void SettingsPage_DoesNotWalkTheCacheOnThePageThread()
+    {
+        UseSettingsFakes();
+        using var release = new ManualResetEventSlim();
+        var released = true;
+        Services.AddSingleton(new CacheInspectorService(
+            Microsoft.Extensions.Options.Options.Create(new CalendarCacheOptions { Directory = "cache/calendar" }),
+            Microsoft.Extensions.Options.Options.Create(new ImageCacheOptions { Directory = "cache/images" }),
+            new FakeWebHostEnvironment(_root) { BeforeContentRoot = () => released &= release.Wait(TimeSpan.FromSeconds(5)) }));
+
+        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        release.Set();
+
+        component.WaitForAssertion(() => Assert.Contains("Calendar cache", component.Markup));
+        Assert.True(released, "Rendering waited for the cache walk.");
+    }
+
+    [Fact]
+    public void SettingsPage_DropsOldRuntimeStatusWhenReadingStatusFails()
+    {
+        UseSettingsFakes();
+        var ratings = new FakeImdbRatingsStore();
+        Services.AddSingleton<IImdbRatingsStore>(ratings);
+        var component = RenderSettings();
+        component.WaitForAssertion(() => Assert.Contains("Calendar cache", component.Markup));
+        typeof(PremiereCalendar.Components.Pages.Settings)
+            .GetField("_systemStatus", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(component.Instance, new SystemStatusSnapshot(new Dictionary<string, int>(), [],
+                new DatabaseStatusSnapshot(4, 4, true, "Connected.", null), BuildVersionInfo.Current));
+        component.Render();
+        Assert.Contains("healthy", component.Find("[data-testid='runtime-status']").TextContent);
+
+        ratings.Failure = new InvalidOperationException("Database is away.");
+        component.FindAll("button").Single(button => button.TextContent.Trim() == "Refresh").Click();
+
+        component.WaitForAssertion(() => Assert.Contains("Runtime status is not loaded yet.",
+            component.Find("[data-testid='runtime-status']").TextContent));
+    }
+
+    // The cache summary is read in the background, so the page is not ready as soon as it is rendered.
+    private IRenderedComponent<PremiereCalendar.Components.Pages.Settings> RenderSettings()
+    {
+        var page = Render<PremiereCalendar.Components.Pages.Settings>();
+        page.WaitForState(() => !page.Markup.Contains("Loading settings..."));
+        return page;
+    }
+
+    private void UseSettingsFakes()
+    {
+        Services.AddSingleton<IIntegrationSettingsStore>(new FakeIntegrationSettingsStore());
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+    }
+
+    [Fact]
     public void SettingsPage_ShowsRequiredTmdbNoticeWhenCalendarRedirectsForMissingToken()
     {
         var store = new FakeIntegrationSettingsStore();
@@ -57,7 +132,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
             .NavigateTo("/settings?reason=tmdb&returnUrl=%2Fmovies%3Fweek%3D2026-05-04%26score%3Dimdb");
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -91,7 +166,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>()
             .NavigateTo("/settings?reason=tmdb");
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -109,7 +184,7 @@ public sealed partial class SettingsPageTests : BunitContext
         var navigation = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         navigation.NavigateTo("/settings?reason=tmdb&returnUrl=%2Fmovies%3Fweek%3D2026-05-04%26score%3Dimdb");
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='TMDb API read access token']");
         component.Find("input[aria-label='TMDb API read access token']").Change("tmdb-token");
@@ -135,7 +210,7 @@ public sealed partial class SettingsPageTests : BunitContext
         var navigation = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         navigation.NavigateTo($"/settings?reason=tmdb&returnUrl={encodedReturnUrl}");
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='TMDb API read access token']");
         component.Find("input[aria-label='TMDb API read access token']").Change("tmdb-token");
@@ -155,7 +230,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -176,7 +251,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -218,7 +293,7 @@ public sealed partial class SettingsPageTests : BunitContext
                 CancellationToken.None);
         }
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -249,7 +324,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("section[aria-label='Backup and restore settings']");
         component.Find("section[aria-label='Backup and restore settings'] button").Click();
@@ -307,7 +382,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='OMDb API key']");
         component.WaitForAssertion(() =>
@@ -332,7 +407,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -346,7 +421,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         var store = RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='TVmaze schedule countries']");
         component.Find("input[aria-label='TVmaze schedule countries']").Change("be");
@@ -379,7 +454,7 @@ public sealed partial class SettingsPageTests : BunitContext
         var navigation = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
         navigation.NavigateTo("/settings?reason=tmdb&returnUrl=%2Fmovies%3Fweek%3D2026-05-04");
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() => Assert.NotEmpty(component.FindAll("[data-testid='tmdb-required-notice']")));
         Assert.Contains("Not set", component.Find("[data-testid='secret-status-TmdbBearerToken']").TextContent);
@@ -401,7 +476,7 @@ public sealed partial class SettingsPageTests : BunitContext
         store.Settings.Sonarr.Enabled = true;
         store.Settings.Sonarr.BaseUrl = "http://sonarr.test/";
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() => Assert.Equal(1, arr.SonarrCallCount));
         component.Find("input[aria-label='Sonarr URL']").Change("http://evil.example/");
@@ -425,7 +500,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         var store = RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='Radarr URL']");
         component.Find("input[aria-label='Radarr URL']").Change("http://evil.example/");
@@ -446,7 +521,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='Radarr URL']");
         Assert.Empty(component.FindAll("[data-testid='secret-url-hint-RadarrApiKey']"));
@@ -477,7 +552,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         var store = RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='Radarr URL']");
         component.Find("input[aria-label='Radarr URL']").Change("http://evil.example/");
@@ -501,7 +576,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         var store = RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='Radarr URL']");
         component.Find("input[aria-label='Radarr URL']").Change("http://radarr.new/");
@@ -520,7 +595,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         var store = RegisterStoreWithStoredSecretsAndSimkl(out _);
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("button[aria-label='Reconnect SIMKL']");
         component.Find("button[aria-label='Reconnect SIMKL']").Click();
@@ -576,7 +651,7 @@ public sealed partial class SettingsPageTests : BunitContext
         var store = RegisterStoreWithStoredSecrets();
         store.Settings.Sources.Omdb.ApiKey = "";
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='OMDb API key']");
         store.FailSave = true;
@@ -605,7 +680,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         var store = RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='OMDb API key']");
         component.Find("input[aria-label='OMDb API key']").Change("  replaced-omdb-key ");
@@ -627,7 +702,7 @@ public sealed partial class SettingsPageTests : BunitContext
     {
         var store = RegisterStoreWithStoredSecrets();
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("button[aria-label='Clear OMDb API key']");
         component.Find("button[aria-label='Clear OMDb API key']").Click();
@@ -656,7 +731,7 @@ public sealed partial class SettingsPageTests : BunitContext
         store.Settings.Sonarr.Enabled = true;
         store.Settings.Sonarr.BaseUrl = "http://sonarr.test/";
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() => Assert.Equal("stored-sonarr-key", arr.LastSonarrApiKey));
 
@@ -700,7 +775,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IIntegrationSettingsStore>(targetStore);
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("textarea[aria-label='Settings backup JSON']");
         component.Find("textarea[aria-label='Settings backup JSON']").Change(backupJson);
@@ -744,7 +819,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -804,7 +879,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(arrService);
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.Find("button[aria-label='Load Sonarr options: quality profiles and root folders']").Click();
         component.Find("button[aria-label='Load Radarr options: quality profiles and root folders']").Click();
@@ -849,7 +924,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IIntegrationSettingsStore>(new FakeIntegrationSettingsStore { Settings = ConfiguredLibraryApps(4, 5) });
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
         component.WaitForAssertion(() => Assert.Contains("All changes saved", component.Find(".settings-dirty").TextContent));
 
         component.Find($"select[aria-label='{label}']").Change(value);
@@ -892,7 +967,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -949,7 +1024,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -1012,7 +1087,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(simklClient);
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.Find("button[aria-label='Connect SIMKL']").Click();
 
@@ -1077,7 +1152,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(simklClient);
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.Find("button[aria-label='Connect SIMKL']").Click();
 
@@ -1125,7 +1200,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(simklClient);
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.Find("button[aria-label='Connect SIMKL']").Click();
 
@@ -1169,7 +1244,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(simklClient);
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.Find("button[aria-label='Connect SIMKL']").Click();
 
@@ -1194,7 +1269,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -1221,7 +1296,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -1265,7 +1340,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("select[aria-label='View sync group']");
         component.Find("select[aria-label='View sync group']").Change("group-a");
@@ -1307,7 +1382,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForElement("input[aria-label='New view sync group name']");
         component.WaitForAssertion(() =>
@@ -1379,7 +1454,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -1449,7 +1524,7 @@ public sealed partial class SettingsPageTests : BunitContext
         Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
         Services.AddSingleton<ISimklClient>(new FakeSimklClient());
 
-        var component = Render<PremiereCalendar.Components.Pages.Settings>();
+        var component = RenderSettings();
 
         component.WaitForAssertion(() =>
         {
@@ -1887,6 +1962,9 @@ public sealed partial class SettingsPageTests : BunitContext
 
     private sealed class FakeImdbRatingsStore : IImdbRatingsStore
     {
+        public ImdbDatasetState State { get; set; } = new(null, 0, null);
+        public Exception? Failure { get; set; }
+
         public Task<ImdbRatingRecord?> GetByImdbIdAsync(string imdbId, CancellationToken cancellationToken)
         {
             return Task.FromResult<ImdbRatingRecord?>(null);
@@ -1899,7 +1977,7 @@ public sealed partial class SettingsPageTests : BunitContext
 
         public Task<ImdbDatasetState> GetStateAsync(CancellationToken cancellationToken)
         {
-            return Task.FromResult(new ImdbDatasetState(null, 0, null));
+            return Failure is null ? Task.FromResult(State) : Task.FromException<ImdbDatasetState>(Failure);
         }
 
         public Task SaveStateAsync(ImdbDatasetState state, CancellationToken cancellationToken)
@@ -1996,7 +2074,13 @@ public sealed partial class SettingsPageTests : BunitContext
         public string ApplicationName { get; set; } = "PremiereCalendar.Tests";
         public string WebRootPath { get; set; }
         public IFileProvider WebRootFileProvider { get; set; }
-        public string ContentRootPath { get; set; }
+        private string _contentRootPath = "";
+        public Action? BeforeContentRoot { get; init; }
+        public string ContentRootPath
+        {
+            get { BeforeContentRoot?.Invoke(); return _contentRootPath; }
+            set => _contentRootPath = value;
+        }
         public IFileProvider ContentRootFileProvider { get; set; }
     }
 }

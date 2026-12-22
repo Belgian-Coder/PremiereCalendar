@@ -183,7 +183,7 @@
                                         <div class="source-health-row">
                                             <strong>IMDb dataset</strong>
                                             <span>@imdb.RatingCount.ToString("N0", CultureInfo.InvariantCulture) ratings</span>
-                                            <small>@(imdb.LastImportedUtc is { } imported ? $"Imported {FormatLocalTimestamp(imported)}" : imdb.LastError ?? "Not imported yet")</small>
+                                            <small>@(imdb.LastImportedUtc is { } imported ? $"Imported {FormatLocalTimestamp(imported)}" : "Not imported yet")@(string.IsNullOrWhiteSpace(imdb.LastError) ? "" : $" · Last try failed: {imdb.LastError}")</small>
                                         </div>
                                     }
                                 </div>

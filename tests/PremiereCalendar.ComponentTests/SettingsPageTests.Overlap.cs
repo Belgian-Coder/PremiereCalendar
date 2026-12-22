@@ -113,7 +113,7 @@ public sealed partial class SettingsPageTests
     private async Task<(IRenderedComponent<SettingsPage> Page, FakeIntegrationSettingsStore Store)> PageThatAsksWhatToKeep()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find(SonarrTag).Change("mine");
         page.Find(OmdbKey).Change("my-omdb-key");
         await store.ChangeElsewhereAsync(settings => settings.Radarr.TagOnAdd = "theirs");
@@ -125,8 +125,8 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_TwoOpenPages_TheSecondSaveIsRefusedAndNothingIsLost()
     {
         var (store, _, _) = RegisterOverlap();
-        var first = Render<SettingsPage>();
-        var second = Render<SettingsPage>();
+        var first = RenderSettings();
+        var second = RenderSettings();
         first.Find("input[aria-label='Radarr tag on add']").Change("theirs");
         await Click(first, SaveSettings);
         second.Find(SonarrTag).Change("mine");
@@ -149,7 +149,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_AnIdenticalSaveElsewhereAsksNothing()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find(SonarrTag).Change("mine");
         await store.ChangeElsewhereAsync(_ => { });
         await Click(page, SaveSettings);
@@ -225,7 +225,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ASaveWhoseAnswerWasLostIsNotNamedAsAChange()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find(SonarrTag).Change("mine");
         store.LoseNextAnswer = true;
         await Click(page, SaveSettings);
@@ -240,7 +240,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ASaveThatWasRolledBackIsStoredTheNextTime()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find(SonarrTag).Change("mine");
         store.RollBackNextSave = true;
         await Click(page, SaveSettings);
@@ -270,7 +270,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_TwoSavesElsewhereDuringOneSaveStillLeadToTheQuestion()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find(SonarrTag).Change("mine");
         store.ChangesJustBeforeASave.Enqueue(settings => settings.Sonarr.TagOnAdd = "mine");
         store.ChangesJustBeforeASave.Enqueue(settings => settings.Radarr.TagOnAdd = "theirs");
@@ -284,7 +284,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_AnImportThatOnlyMissesTheCalendarFiltersShowsTheNewSettings()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings => settings.Sonarr.TagOnAdd = "backup"));
         _appStateStore.FailGroups = true;
         await ClickText(page, "Import");
@@ -299,7 +299,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ACodeStillWorksWhenConnectingAgainFails(bool saveFails)
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         store.FailSave = saveFails;
         simkl.PinCodeResult = new SimklPinCodeResult(false, Error: "SIMKL is down.");
@@ -319,7 +319,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_AnImportEndsTheCodeOfBeforeIt(bool tokenArrivesDuringTheImport, bool showingItFails)
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings =>
             (settings.Sources.Simkl.ClientId, settings.Sources.Simkl.AccessToken) = ("client-a", "backup-token")));
@@ -343,7 +343,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ClosingThePageDoesNotStopAnImport()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings => settings.Sonarr.TagOnAdd = "backup"));
         store.SaveGate = new TaskCompletionSource();
         var import = ClickText(page, "Import");
@@ -358,7 +358,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_LoadingAnotherClientIdEndsTheCodeOfTheOldOne()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         await store.ChangeElsewhereAsync(settings => settings.Sources.Simkl.ClientId = "client-b");
         page.Find(SonarrTag).Change("mine");
@@ -373,7 +373,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_SavingAnotherClientIdEndsTheCodeOfTheOldOne()
     {
         var (_, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         Assert.Contains("ABC123", page.Markup);
         page.Find("input[aria-label='SIMKL client ID']").Change("client-b");
@@ -386,7 +386,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_AServerThatFailsAfterThePageWasClosedBreaksNothing()
     {
         var (_, _, arr) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("select[aria-label='Sonarr quality profile']");
         arr.SonarrGate = new TaskCompletionSource();
         arr.BreakWhenCancelled = true;
@@ -402,7 +402,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenAndASaveElsewhereAtTheSameMomentAreBothStored()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         store.ChangesJustBeforeASave.Enqueue(settings => settings.Radarr.TagOnAdd = "theirs");
         simkl.FirstCheck!.SetResult(Authorized);
@@ -416,7 +416,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ConnectAsksFirstWhenTheSettingsChangedElsewhere()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await store.ChangeElsewhereAsync(settings => settings.Sources.Simkl.ClientId = "client-b");
         await ClickText(page, "Connect SIMKL");
 
@@ -431,7 +431,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_InputMadeDuringASaveStaysAnUnsavedChange(bool savedElsewhereToo)
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find(SonarrTag).Change("first");
         if (savedElsewhereToo) store.ChangesJustBeforeASave.Enqueue(settings => settings.Sonarr.TagOnAdd = "first");
         store.SaveGate = new TaskCompletionSource();
@@ -470,7 +470,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_AnImportWaitsForARunningSave()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings => settings.Sonarr.TagOnAdd = "backup"));
         page.Find(SonarrTag).Change("mine");
         store.SaveGate = new TaskCompletionSource();
@@ -489,7 +489,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenThatArrivesDuringASaveIsStoredAfterIt()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         store.Saves.Clear();
         page.Find(SonarrTag).Change("mine");
@@ -519,7 +519,7 @@ public sealed partial class SettingsPageTests
         store.Settings.Sonarr.RootFolderPath = "";
         arr.SonarrGate = new TaskCompletionSource();
         arr.SonarrGate.SetException(new HttpRequestException("Sonarr starts."));
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         arr.SonarrGate = new TaskCompletionSource();
         var load = ClickText(page, "Load Sonarr options");
         store.SaveGate = new TaskCompletionSource();
@@ -537,7 +537,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ClosingThePageDoesNotStopASave()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find(SonarrTag).Change("mine");
         store.SaveGate = new TaskCompletionSource();
         var save = Click(page, SaveSettings);
@@ -552,7 +552,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_InputMadeDuringAnImportNeverReachesTheImportedServer()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings =>
             (settings.Sonarr.BaseUrl, settings.Sonarr.ApiKey, settings.Sonarr.TagOnAdd) = ("http://other.test/", "other-key", "backup")));
         store.SaveGate = new TaskCompletionSource();
@@ -573,7 +573,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ASaveChosenDuringAnImportDoesNothing()
     {
         var (store, _, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("textarea[aria-label='Settings backup JSON']").Change(await BackupOf(settings => settings.Sonarr.TagOnAdd = "backup"));
         store.SaveGate = new TaskCompletionSource();
         var saveButton = page.Find(SaveSettings);
@@ -592,7 +592,7 @@ public sealed partial class SettingsPageTests
     {
         var (_, simkl, _) = RegisterOverlap();
         simkl.PinCodeGate = new TaskCompletionSource<SimklPinCodeResult>();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await page.InvokeAsync(async () =>
         {
             var button = page.FindAll("button").Single(button => button.TextContent.Trim() == "Connect SIMKL");
@@ -611,7 +611,7 @@ public sealed partial class SettingsPageTests
     {
         var (store, simkl, _) = RegisterOverlap();
         simkl.PinCodeGate = new TaskCompletionSource<SimklPinCodeResult>();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         var connect = ClickText(page, "Connect SIMKL");
         page.Find(SonarrTag).Change("mine");
         simkl.PinCodeGate.SetResult(simkl.PinCodeResult);
@@ -626,7 +626,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenIsNotStoredWithAnotherClientId()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         await store.ChangeElsewhereAsync(settings => settings.Sources.Simkl.ClientId = "client-b");
         simkl.FirstCheck!.SetResult(Authorized);
@@ -644,7 +644,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenOfThisPageIsNotBlamedOnAnotherPageAndSurvivesOverwrite(bool askedBefore)
     {
         var (store, simkl, _) = RegisterOverlap(withToken: true);
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Reconnect SIMKL");
         await store.ChangeElsewhereAsync(settings => settings.Radarr.TagOnAdd = "theirs");
         page.Find(SonarrTag).Change("mine");
@@ -662,7 +662,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenThatArrivesAfterAReloadIsShown()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         await store.ChangeElsewhereAsync(settings => settings.Radarr.TagOnAdd = "theirs");
         await Click(page, SaveSettings);
@@ -682,7 +682,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenChangeStaysWhenItWasMadeAfterTheCheckStarted(bool beforeCheck, string? typed, string expected)
     {
         var (store, simkl, _) = RegisterOverlap(withToken: true);
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Reconnect SIMKL");
         if (beforeCheck) await Change();
         var check = Click(page, CheckCode);
@@ -701,7 +701,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenOfSimklReplacesOneThatWasSavedDuringTheCheck()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         var check = Click(page, CheckCode);
         page.Find(SimklToken).Change("typed-token");
@@ -718,7 +718,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_AChoiceClickedWhileATokenIsStoredIsNotLost()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         page.Find(SonarrTag).Change("mine");
         await store.ChangeElsewhereAsync(settings => settings.Radarr.TagOnAdd = "theirs");
@@ -741,7 +741,7 @@ public sealed partial class SettingsPageTests
         var (store, simkl, _) = RegisterOverlap();
         simkl.PinCodeResult = simkl.PinCodeResult with { IntervalSeconds = 1 };
         simkl.PinStatusResult = new SimklPinStatusResult(SimklPinStatus.Failed, Message: "The code is no longer valid.");
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         var check = Click(page, CheckCode);
         await Task.Delay(TimeSpan.FromSeconds(1.5), Xunit.TestContext.Current.CancellationToken);
@@ -758,7 +758,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenThatCouldNotBeStoredIsKeptAndStoredLater()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         simkl.FirstCheck!.SetResult(Authorized);
         store.FailSave = true;
@@ -775,7 +775,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ConnectingAgainStoresTheTokenThatSimklGaveAlready()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         simkl.FirstCheck!.SetResult(Authorized);
         store.FailSave = true;
@@ -792,7 +792,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ATokenIsStoredAfterThePageWasClosed()
     {
         var (store, simkl, _) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         await ClickText(page, "Connect SIMKL");
         var check = Click(page, CheckCode);
         page.Instance.Dispose();
@@ -808,7 +808,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_OptionsOfAnEarlierServerOrKeyAreNotUsed(string field, string value)
     {
         var (_, _, arr) = RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("select[aria-label='Sonarr quality profile']");
         arr.SonarrGate = new TaskCompletionSource();
         var load = ClickText(page, "Load Sonarr options");
@@ -861,7 +861,7 @@ public sealed partial class SettingsPageTests
     public void Overlap_OptionsOfAnotherServerAreNotOffered()
     {
         RegisterOverlap();
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("select[aria-label='Sonarr quality profile']");
         page.Find(SonarrUrl).Change("http://other.test/");
 
@@ -874,7 +874,7 @@ public sealed partial class SettingsPageTests
     public async Task Overlap_ANewSimklClientIdRemovesTheTokenOfTheOldOne()
     {
         var (store, _, _) = RegisterOverlap(withToken: true);
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
         page.Find("input[aria-label='SIMKL client ID']").Change("client-b");
         Assert.Contains("connect SIMKL again", Text(page, "[data-testid='secret-url-hint-SimklAccessToken']"));
         await Click(page, SaveSettings);
@@ -888,7 +888,7 @@ public sealed partial class SettingsPageTests
     {
         var (store, _, _) = RegisterOverlap();
         store.Settings.Sonarr.QualityProfileId = null;
-        var page = Render<SettingsPage>();
+        var page = RenderSettings();
 
         Assert.True(HasUnsavedChanges(page));
         Assert.Null(store.Settings.Sonarr.QualityProfileId);
