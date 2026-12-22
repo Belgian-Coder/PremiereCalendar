@@ -1213,6 +1213,13 @@ public sealed partial class PremiereServiceTests
             session.RecordComponentOutcome(new(PremiereMediaType.Movie, id), "rottentomatoes", false, clock.GetUtcNow().AddDays(1));
 
         Assert.False(session.ComponentRetryAllowed(failed, "omdb"));
+        // Of the long waits the oldest go, not the ones just added: their titles are on screen now.
+        clock.Advance(TimeSpan.FromMinutes(1));
+        session.RecordComponentOutcome(failed, "omdb", false);
+        var newest = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 8_301);
+        session.RecordComponentOutcome(newest, "rottentomatoes", false, clock.GetUtcNow().AddDays(1));
+        Assert.False(session.ComponentRetryAllowed(newest, "rottentomatoes"));
+        Assert.False(session.ComponentRetryAllowed(failed, "omdb"));
         Assert.Contains(Enumerable.Range(2, 8_299), id => session.ComponentRetryAllowed(new(PremiereMediaType.Movie, id), "rottentomatoes"));
     }
 

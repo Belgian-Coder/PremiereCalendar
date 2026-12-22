@@ -272,7 +272,7 @@ public sealed class AdaptiveProviderPolicy(
         {
             telemetry.RecordProviderCircuitEvent(state.Provider, snapshot.CircuitState.ToString());
         }
-        await state.SaveLatestAsync(store, timeProvider).WaitAsync(cancellationToken);
+        await state.SaveLatestAsync(store, timeProvider, logger).WaitAsync(cancellationToken);
     }
 
     public IReadOnlyList<ProviderAdaptiveSnapshot> GetSnapshots()
@@ -445,15 +445,15 @@ public sealed class AdaptiveProviderPolicy(
         /// Completes when a state at least as new as the current one was offered to the database. One save runs at a time;
         /// requests that finish during it share the next one. Otherwise each of them waits for the same row on its own connection.
         /// </summary>
-        public Task SaveLatestAsync(ProviderAdaptiveStateStore store, TimeProvider timeProvider)
+        public Task SaveLatestAsync(ProviderAdaptiveStateStore store, TimeProvider timeProvider, ILogger? logger)
         {
-            lock (Gate) return _nextSave ??= SaveAfterAsync(_runningSave, store, timeProvider);
+            lock (Gate) return _nextSave ??= SaveAfterAsync(_runningSave, store, timeProvider, logger);
         }
 
-        private async Task SaveAfterAsync(Task running, ProviderAdaptiveStateStore store, TimeProvider timeProvider)
+        private async Task SaveAfterAsync(Task running, ProviderAdaptiveStateStore store, TimeProvider timeProvider, ILogger? logger)
         {
-            // Yields first, so the lock of the caller is released and _nextSave is set.
-            await running.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            // Yields first, so the lock of the caller is released and _nextSave is set. A failed save never stops the next one.
+            await running.ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.SuppressThrowing);
             ProviderAdaptiveSnapshot snapshot;
             lock (Gate)
             {
@@ -463,6 +463,11 @@ public sealed class AdaptiveProviderPolicy(
 
             try { await store.SaveAsync(snapshot, CancellationToken.None); }
             catch (Exception ex) when (ex is DbException or IOException) { }
+            catch (Exception ex)
+            {
+                // For example a database host name that does not resolve. The request itself went well, so it does not fail for this.
+                logger?.LogWarning(ex, "The request limits of {Provider} could not be saved.", Provider);
+            }
         }
 
         public Task GetOrStartCooldownWait(DateTimeOffset untilUtc, TimeSpan remaining, TimeProvider timeProvider)

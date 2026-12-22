@@ -64,15 +64,47 @@ public sealed class ItemEnrichmentStoreTests : IDisposable
         await fixture.Store.WriteManyAsync("a",
             [new(keys[0], rows[keys[0]].Generation, "{}", t0, TvmazeShowId: 5000), new(keys[1], rows[keys[1]].Generation, "{}", t0, TvmazeShowId: 1801)], token);
 
+        await AssertLocksInCalendarOrderAsync(fixture, () =>
+            fixture.Store.InvalidateTvmazeManyAsync(Enumerable.Range(1801, 300).Append(5000).ToDictionary(id => id, _ => t0.AddHours(1)), token));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PostgreSQL_ChangesToManyTitlesLockThemInTheSameOrderAsACalendarLoad(bool cleanup) => WithStoreAsync(async fixture =>
+    {
+        var token = TestContext.Current.CancellationToken;
+        var t0 = fixture.Clock.GetUtcNow();
+        // The other way round than their numbers, both as stored and in the primary key, which starts with the partition.
+        await fixture.Store.ReadManyAsync("a", [new(PremiereMediaType.Series, 802)], true, token);
+        await fixture.Store.ReadManyAsync("b", [new(PremiereMediaType.Series, 801)], true, token);
+        // With statistics PostgreSQL reads this small table as stored. Without them it happens to use an index with the right order.
+        await using (var connection = DatabaseConnectionFactory.Create(fixture.Options.Value))
+        {
+            await connection.OpenAsync(token);
+            await using var analyze = connection.CreateCommand();
+            analyze.CommandText = "ANALYZE ItemEnrichments";
+            await analyze.ExecuteNonQueryAsync(token);
+        }
+
+        await AssertLocksInCalendarOrderAsync(fixture, () => cleanup
+            ? fixture.Store.CleanupAsync(t0.AddDays(1), token)
+            : fixture.Store.FenceUnmappedTvmazeReservationsAsync(t0.AddHours(1), token));
+    });
+
+    /// <summary>A calendar load holds title 801 and then asks for 802, while the change has to wait for 801.</summary>
+    private static async Task AssertLocksInCalendarOrderAsync(Fixture fixture, Func<Task<int>> change)
+    {
+        var token = TestContext.Current.CancellationToken;
         await using var load = DatabaseConnectionFactory.Create(fixture.Options.Value);
         await load.OpenAsync(token);
         await using var transaction = await load.BeginTransactionAsync(token);
         await LockAsync(801);
-        var changes = fixture.Store.InvalidateTvmazeManyAsync(Enumerable.Range(1801, 300).Append(5000).ToDictionary(id => id, _ => t0.AddHours(1)), token);
+        var changes = change();
         await using var watch = DatabaseConnectionFactory.Create(fixture.Options.Value);
         await watch.OpenAsync(token);
         await using var waiting = watch.CreateCommand();
-        waiting.CommandText = "SELECT COUNT(*) FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()";
+        waiting.CommandText = "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
         for (var attempt = 0; attempt < 100 && Convert.ToInt64(await waiting.ExecuteScalarAsync(token)) == 0; attempt++) await Task.Delay(20, token);
 
         // The changes wait for the first title, so they may not hold the second one yet.
@@ -87,7 +119,7 @@ public sealed class ItemEnrichmentStoreTests : IDisposable
             command.CommandText = $"SELECT 1 FROM ItemEnrichments WHERE TmdbId = {tmdbId} FOR UPDATE NOWAIT";
             await command.ExecuteNonQueryAsync(token);
         }
-    });
+    }
 
     [Fact]
     public Task PostgreSQL_ConcurrentAcceptedWritesReturnTheWinnerInsideEachTransaction() => WithStoreAsync(async fixture =>

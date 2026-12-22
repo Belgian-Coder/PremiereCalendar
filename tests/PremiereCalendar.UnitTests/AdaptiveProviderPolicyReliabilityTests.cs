@@ -80,6 +80,27 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASaveThatFailsInAnUnexpectedWayFailsNoRequestAndStopsNoLaterSave()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var policy = CreatePolicy();
+        await SucceedAsync();
+        var working = _database.Options.Value.ConnectionString;
+        _database.Options.Value.ConnectionString = "not a connection string";
+        try
+        {
+            await SucceedAsync();
+            await SucceedAsync();
+        }
+        finally { _database.Options.Value.ConnectionString = working; }
+        await SucceedAsync();
+
+        Assert.Equal(4, (await _store.GetAsync("unsaved", token))!.ConsecutiveSuccesses);
+
+        async Task SucceedAsync() => await (await policy.AcquireAsync("unsaved", 7, token)).CompleteAsync(ProviderExecutionResult.Success, null, token);
+    }
+
+    [Fact]
     public async Task AdmissionReevaluatesThePriorityOfAlreadyQueuedWork()
     {
         var policy = CreatePolicy();

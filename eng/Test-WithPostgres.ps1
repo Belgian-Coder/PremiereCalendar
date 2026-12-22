@@ -561,6 +561,8 @@ $innerEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($inner
 # A single WSL shell owns the lock and the cleanup. Passwords travel on stdin and inherited environment variables,
 # never arguments or WSL host temporary files. No production or development database is joined.
 # Built per attempt: the source-sync script and the cache decision depend on this attempt's verified source manifest.
+# Waiting for another check uses up this run's own deadline, so at least two thirds of it stay for the build and the tests.
+$lockWaitSeconds = [Math]::Min(600, [int] [Math]::Floor($TimeoutSeconds / 3))
 $buildScript = { param($sync)
 $cacheBlock = ''
 if ($cacheEnabled) {
@@ -641,7 +643,7 @@ mkdir -p $quotedDirectories
 $cacheBlock
 $(Get-HarnessPreflight -Image $postgresImage -ImageVariable 'postgres_image' -SkipEngine)
 exec 9>$(ConvertTo-BashLiteral "$wslRoot/artifacts/check.lock")
-flock -n 9 || { echo 'Another build/test check owns this worktree; waiting up to 10 minutes for it.' >&2; flock -w 600 9; } || { echo 'Another build/test check still owns this worktree. Use another worktree.' >&2; exit 21; }
+flock -n 9 || { echo 'Another build/test check owns this worktree; waiting up to $lockWaitSeconds seconds for it.' >&2; flock -w $lockWaitSeconds 9; } || { echo 'Another build/test check still owns this worktree. Use another worktree.' >&2; exit 21; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
