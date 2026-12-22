@@ -140,6 +140,17 @@ try {
         Write-Host "Pulling the pinned PostgreSQL image, which is missing on this machine: $postgresImage"
         [void](Invoke-LocalDocker pull --quiet $postgresImage)
     }
+    # The development image is the pinned SDK with a few settings. After an SDK upgrade an old one cannot build this source.
+    $sdkVersion = [string](Read-Json (Join-Path $root 'global.json')).sdk.version
+    if ($Mode -eq 'validate') {
+        $devImage = 'premierecalendar-dev-app:latest'
+        $devSettings = if (Test-LocalDocker image inspect $devImage) { @(Invoke-LocalDocker image inspect --format '{{json .Config.Env}}' $devImage) -join '' | ConvertFrom-Json } else { @() }
+        if ($devSettings -notcontains "DOTNET_SDK_VERSION=$sdkVersion") {
+            Write-Host "Rebuilding $devImage, which does not contain SDK $sdkVersion on this machine."
+            & $nativePwsh -NoProfile -File (Join-Path $root 'eng/wsl-docker.ps1') build -WslDistribution $WslDistribution
+            if ($LASTEXITCODE -ne 0) { throw "The development image could not be rebuilt (exit $LASTEXITCODE)." }
+        }
+    }
     if ($Mode -eq 'package') { Assert-FilesAbsent @($manifestPath) }
     $argv = $commands[$Mode]
     & $argv[0] @($argv[1..($argv.Count - 1)])
