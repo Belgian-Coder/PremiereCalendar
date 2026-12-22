@@ -80,7 +80,8 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
             }
 
             var remaining = lastImported + interval - _timeProvider.GetUtcNow();
-            return remaining < minimum ? minimum : remaining > interval ? interval : remaining;
+            // Overdue means that the last try failed or still runs.
+            return remaining <= TimeSpan.Zero ? minimum : remaining > interval ? interval : remaining;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

@@ -10,13 +10,14 @@ public sealed class ImdbDatasetRefreshServiceTests
     private static readonly DateTimeOffset Now = new(2026, 5, 4, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
-    [InlineData(20, 4)]     // until a day after the last import
-    [InlineData(48, 1)]     // overdue or failing: not sooner than an hour
-    [InlineData(-48, 24)]   // clock moved back: not later than the interval
+    [InlineData(20d, 4)]     // until a day after the last import
+    [InlineData(23.75, 0.25)]
+    [InlineData(48d, 1)]     // overdue or failing: not sooner than an hour
+    [InlineData(-48d, 24)]   // clock moved back: not later than the interval
     [InlineData(null, 24)]  // never imported, and not asked to import at the start
     [InlineData(null, 1, true)] // the first import, at the start, failed
     [InlineData(null, 1, false, "Download failed with 404.")]
-    public async Task WaitsUntilTheNextImportIsDue(int? ageHours, int expectedHours, bool refreshOnStartup = false, string? lastError = null)
+    public async Task WaitsUntilTheNextImportIsDue(double? ageHours, double expectedHours, bool refreshOnStartup = false, string? lastError = null)
     {
         var clock = new RecordingClock();
         var service = Service(ageHours, new CountingImporter(), clock, refreshOnStartup, lastError);
@@ -41,7 +42,7 @@ public sealed class ImdbDatasetRefreshServiceTests
         Assert.Equal(expectedImports, importer.Count);
     }
 
-    private static ImdbDatasetRefreshService Service(int? ageHours, IImdbDatasetImporter importer, TimeProvider clock, bool refreshOnStartup = false, string? lastError = null)
+    private static ImdbDatasetRefreshService Service(double? ageHours, IImdbDatasetImporter importer, TimeProvider clock, bool refreshOnStartup = false, string? lastError = null)
         => new(importer, new StateStore(ageHours is { } age ? Now.AddHours(-age) : null, lastError),
             new Monitor(new() { RefreshOnStartup = refreshOnStartup, StartupDelaySeconds = 0 }), clock, NullLogger<ImdbDatasetRefreshService>.Instance);
 
