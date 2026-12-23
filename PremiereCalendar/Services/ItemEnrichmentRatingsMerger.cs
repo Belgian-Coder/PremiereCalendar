@@ -95,7 +95,7 @@ internal static class ItemEnrichmentRatingsMerger
             return incoming with { RatingsJson = null, RatingsFetchedUtc = null };
         var tomatoesOwner = tomatoesIncoming ? proposed : acceptedTomatoesMatches ? accepted : proposed;
         var externalAnswered = externalIncoming ? proposed.ExternalAnsweredUtc : acceptedExternalMatches ? accepted.ExternalAnsweredUtc : null;
-        var (critic, audience) = Combine(external, externalAnswered ?? externalClock, tomatoes, tomatoesClock);
+        var (critic, audience) = Combine(external, ExternalClock(externalAnswered, externalClock, tomatoes), tomatoes, tomatoesClock);
         // Keep an accepted manual aggregate until its owning component is
         // actually refreshed; a different provider cannot erase that repair.
         if ((!externalIncoming && !tomatoesIncoming && acceptedExternalMatches && acceptedTomatoesMatches)
@@ -140,6 +140,11 @@ internal static class ItemEnrichmentRatingsMerger
 
     private static bool ChooseIncoming(bool currentMatches, bool incomingMatches, DateTimeOffset? current, DateTimeOffset? incoming)
         => incomingMatches && (!currentMatches || incoming is { } clock && (current is null || clock > current));
+
+    // The age of a saved OMDb answer counts only against a Rotten Tomatoes score: an empty result read since must not
+    // erase the score the saved answer has.
+    internal static DateTimeOffset? ExternalClock(DateTimeOffset? answered, DateTimeOffset? fetched, ItemEnrichmentRatingValues? tomatoes)
+        => tomatoes?.RottenTomatoesScore is not null ? answered ?? fetched : fetched;
 
     internal static (int? Critic, int? Audience) Combine(ItemEnrichmentRatingValues? external, DateTimeOffset? externalClock,
         ItemEnrichmentRatingValues? tomatoes, DateTimeOffset? tomatoesClock)

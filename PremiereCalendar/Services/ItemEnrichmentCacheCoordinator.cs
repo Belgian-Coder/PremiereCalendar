@@ -1518,7 +1518,8 @@ public sealed class ItemEnrichmentCacheCoordinator
                 || ratings.MatchesTomatoes(proof.WikidataId, proof.Title, proof.Year)) return current;
             // This is a row projection only. Current OMDb/dataset fields and their
             // clocks win; never publish the other occurrence back over the store.
-            var scores = ItemEnrichmentRatingsMerger.Combine(ratings.ExternalValues, ratings.ExternalAnsweredUtc ?? ratings.ExternalFetchedUtc,
+            var scores = ItemEnrichmentRatingsMerger.Combine(ratings.ExternalValues,
+                ItemEnrichmentRatingsMerger.ExternalClock(ratings.ExternalAnsweredUtc, ratings.ExternalFetchedUtc, proof.Values),
                 proof.Values, proof.FetchedUtc);
             return current with { Ratings = ratings with
             {

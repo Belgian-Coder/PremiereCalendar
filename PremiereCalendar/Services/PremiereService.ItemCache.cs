@@ -654,7 +654,8 @@ public sealed partial class PremiereService
                 : previous.ProviderFreshnessTracked ? previous.TomatoesFetchedUtc : previousRatingsFetchedUtc;
             var externalAnswered = ExternalSucceeded ? ExternalProviderResult?.AnsweredUtc
                 : previous?.MatchesImdb(item.ImdbId) == true ? previous.ExternalAnsweredUtc : null;
-            var tomatoScores = ItemEnrichmentRatingsMerger.Combine(external, externalAnswered ?? externalFetched, tomatoes, tomatoesFetched);
+            var tomatoScores = ItemEnrichmentRatingsMerger.Combine(external,
+                ItemEnrichmentRatingsMerger.ExternalClock(externalAnswered, externalFetched, tomatoes), tomatoes, tomatoesFetched);
             return new(dataset?.ImdbScore ?? external?.ImdbScore, dataset?.ImdbScore is not null ? dataset.ImdbVoteCount : external?.ImdbVoteCount,
                 tomatoScores.Critic, tomatoScores.Audience, external?.MetacriticScore,
                 item.ImdbId, item.WikidataId, item.Title, item.PremiereDate.Year)

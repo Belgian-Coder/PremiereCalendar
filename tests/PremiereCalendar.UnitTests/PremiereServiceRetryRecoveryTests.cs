@@ -146,8 +146,10 @@ public sealed partial class PremiereServiceTests
         Assert.Equal((routine, forced), (omdb.Routine, omdb.Forced));
     }
 
-    [Fact]
-    public async Task ASavedOmdbScoreDoesNotHideARottenTomatoesScoreReadSince()
+    [Theory]
+    [InlineData(75, 75)]
+    [InlineData(null, 60)]    // nothing found there now: the saved OMDb score stays
+    public async Task ASavedOmdbScoreDoesNotHideARottenTomatoesScoreReadSince(int? direct, int expected)
     {
         var date = new DateOnly(2026, 11, 2);
         var clock = new ItemCacheClock();
@@ -159,13 +161,13 @@ public sealed partial class PremiereServiceTests
             .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: filters);
         clock.Advance(TimeSpan.FromHours(25));
         var omdb = new RoutineCountingOmdb { SavedCritic = 60, SavedAtUtc = clock.GetUtcNow().AddDays(-3) };
-        var tomatoes = new ComponentTomatoesClient { Result = new(75, 91) };
+        var tomatoes = new ComponentTomatoesClient { Result = new(direct, direct is null ? null : 91) };
 
         for (var load = 0; load < 2; load++)
         {
             var item = Assert.Single(await CreateService(ItemCacheMovie(date), omdb: omdb, rottenTomatoes: tomatoes,
                 itemEnrichmentCache: coordinator).GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: filters));
-            Assert.Equal(75, item.RottenTomatoesScore);
+            Assert.Equal(expected, item.RottenTomatoesScore);
         }
         Assert.Equal(1, omdb.Routine);
         Assert.Equal(1, tomatoes.Calls);
