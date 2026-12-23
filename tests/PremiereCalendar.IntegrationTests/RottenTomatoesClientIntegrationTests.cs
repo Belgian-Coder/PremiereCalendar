@@ -429,6 +429,34 @@ public sealed class RottenTomatoesClientIntegrationTests
     }
 
     [Fact]
+    public async Task AScoreFoundBySearchCountsWhenTheWikidataLookupFailed()
+    {
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath == "/search" ? Html(
+            """
+            <search-page-media-row release-year="2026" tomatometer-score="72">
+              <a href="https://www.rottentomatoes.com/m/sample" data-qa="info-name" slot="title">Sample</a>
+            </search-page-media-row>
+            """) : Html("<script id=\"media-scorecard-json\">{}</script>"));
+        var client = new RottenTomatoesClient(
+            new HttpClient(handler) { BaseAddress = new Uri("https://www.rottentomatoes.com/") },
+            new MemoryCache(new MemoryCacheOptions()), Microsoft.Extensions.Options.Options.Create(new RottenTomatoesOptions()),
+            NullLogger<RottenTomatoesClient>.Instance, new FailingWikimediaClient());
+
+        var result = await client.GetScoresWithStatusAsync(PremiereMediaType.Movie, "Sample", 2026, "QExample", CancellationToken.None);
+
+        Assert.True(result.Successful);
+        Assert.Equal(72, result.Value.CriticScore);
+    }
+
+    private sealed class FailingWikimediaClient : IWikimediaClient
+    {
+        public Task<string?> GetReusableImageUrlAsync(string id, CancellationToken token, bool forceRefresh = false)
+            => Task.FromResult<string?>(null);
+        public Task<string?> GetRottenTomatoesIdAsync(string id, CancellationToken token, bool forceRefresh = false)
+            => throw new HttpRequestException("Wikidata is busy.");
+    }
+
+    [Fact]
     public async Task ATitleInAnotherScriptIsLookedUpByItsWikidataId()
     {
         var client = new RottenTomatoesClient(

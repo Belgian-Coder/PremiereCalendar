@@ -258,8 +258,13 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
                         pageScope,
                         forceRefresh), token, _ => searchOutcome.Successful,
                         result => result.HasAnyScore ? "completed" : "absent");
-                    fetchOutcome.Successful &= searchOutcome.Successful;
-                    fetchOutcome.Failure ??= searchOutcome.Failure;
+                    // Scores the search did find count, also when the Wikidata lookup before it failed.
+                    if (searchOutcome.Successful && scores.HasAnyScore) (fetchOutcome.Successful, fetchOutcome.Failure) = (true, null);
+                    else
+                    {
+                        fetchOutcome.Successful &= searchOutcome.Successful;
+                        fetchOutcome.Failure ??= searchOutcome.Failure;
+                    }
                 }
 
                 if (!fetchOutcome.Successful) return new ProviderRefreshResult<RottenTomatoesScores>(scores, false, fetchOutcome.Failure ?? new("invalid_response"));
