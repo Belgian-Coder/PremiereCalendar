@@ -815,6 +815,32 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnOmdbPauseSaysHowManyLookupsThisAppMade()
+    {
+        var policy = CreatePolicy();
+        using var http = new HttpClient(new AdaptiveProviderHandler("omdb", 1, policy) { InnerHandler = RateLimitedClientHandler() })
+        { BaseAddress = new Uri("https://example.test/") };
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var logger = new PauseLogger();
+        var client = new OmdbClient(http, cache, Microsoft.Extensions.Options.Options.Create(new OmdbOptions { Enabled = true, ApiKey = "test" }),
+            cacheStore: new RecordingOmdbCacheStore(), timeProvider: _time, telemetry: new PremiereTelemetry(), logger: logger);
+        var lookup = client.GetByImdbIdAsync("tt001", CancellationToken.None);
+        await AdvanceClientRetryDelaysAsync();
+        await Assert.ThrowsAsync<ExternalApiException>(() => lookup);
+
+        Assert.Contains("This app made 1 OMDb lookups today", Assert.Single(logger.Messages));
+    }
+
+    private sealed class PauseLogger : Microsoft.Extensions.Logging.ILogger<OmdbClient>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
+    }
+
+    [Fact]
     public async Task DefaultFinal429LetsWatchmodeRememberCooldownAndSkipNextRequest()
     {
         var policy = CreatePolicy();

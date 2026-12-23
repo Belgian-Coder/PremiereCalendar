@@ -9,6 +9,21 @@ public sealed partial class PremiereTelemetry
     public const string ActivitySourceName = "PremiereCalendar";
     public const string MeterName = "PremiereCalendar";
 
+    private readonly Lock _omdbDayGate = new();
+    private DateOnly _omdbDay;
+    private int _omdbLookups;
+
+    /// <summary>Counts this app's OMDb lookups of the UTC day; says whether a used-up daily limit is ours.</summary>
+    public int CountOmdbLookups(DateTimeOffset now, int add)
+    {
+        lock (_omdbDayGate)
+        {
+            var day = DateOnly.FromDateTime(now.UtcDateTime);
+            if (day != _omdbDay) (_omdbDay, _omdbLookups) = (day, 0);
+            return _omdbLookups += add;
+        }
+    }
+
     public static ActivitySource ActivitySource { get; } = new(ActivitySourceName);
     public static Meter Meter { get; } = new(MeterName);
 

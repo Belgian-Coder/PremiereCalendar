@@ -45,6 +45,7 @@ public sealed class OmdbClient : IOmdbClient
     private readonly TimeProvider _timeProvider;
     private readonly PremiereTelemetry? _telemetry;
     private readonly ProviderResponseCache? _responseCache;
+    private readonly ILogger<OmdbClient>? _logger;
 
     public OmdbClient(
         HttpClient httpClient,
@@ -55,8 +56,10 @@ public sealed class OmdbClient : IOmdbClient
         IOmdbCacheStore? cacheStore = null,
         TimeProvider? timeProvider = null,
         PremiereTelemetry? telemetry = null,
-        ProviderResponseCache? responseCache = null)
+        ProviderResponseCache? responseCache = null,
+        ILogger<OmdbClient>? logger = null)
     {
+        _logger = logger;
         _httpClient = httpClient;
         _cache = cache;
         _options = options.Value;
@@ -200,6 +203,7 @@ public sealed class OmdbClient : IOmdbClient
                 try
                 {
                     var path = $"?apikey={Uri.EscapeDataString(settings.ApiKey)}&i={Uri.EscapeDataString(imdbId)}";
+                    _telemetry?.CountOmdbLookups(_timeProvider.GetUtcNow(), 1);
                     using var response = await ProviderHttpRetry.SendAsync(
                         _httpClient,
                         () => new HttpRequestMessage(HttpMethod.Get, path),
@@ -280,7 +284,10 @@ public sealed class OmdbClient : IOmdbClient
                         {
                             failures.Remember(failure, _timeProvider.GetUtcNow());
                             if (_cacheStore is not null && failure.RetryAtUtc is { } until)
+                            {
+                                LogPause(failure.Reason, until);
                                 await _cacheStore.MarkRateLimitedAsync(until, failure.Reason, KeyMark(settings), token);
+                            }
                         }
                         return Failed(flightPersisted?.Item ?? previousMemory, failure, payloadCategory);
                     }
@@ -424,6 +431,10 @@ public sealed class OmdbClient : IOmdbClient
     internal static string KeyMark(OmdbSourceSettings settings)
         => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(settings.ApiKey.Trim())))[..4];
 
+    private void LogPause(string reason, DateTimeOffset until)
+        => _logger?.LogWarning("OMDb paused until {Until:u} ({Reason}). This app made {Lookups} OMDb lookups today (UTC) since it started.",
+            until, reason, _telemetry?.CountOmdbLookups(_timeProvider.GetUtcNow(), 0));
+
     private async Task RecordFailureAsync(HttpResponseMessage response, string error, OmdbSourceSettings settings, CancellationToken cancellationToken)
     {
         if (_cacheStore is null)
@@ -435,9 +446,11 @@ public sealed class OmdbClient : IOmdbClient
             || response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden
             || LooksLikeRateLimit(error))
         {
+            var until = RetryAfterUtc(response) ?? (error == "authentication_denied" ? _timeProvider.GetUtcNow().AddMinutes(15)
+                : _timeProvider.GetUtcNow().AddHours(Math.Max(1, _options.RateLimitBackoffHours)));
+            LogPause(error, until);
             await _cacheStore.MarkRateLimitedAsync(
-                RetryAfterUtc(response) ?? (error == "authentication_denied" ? _timeProvider.GetUtcNow().AddMinutes(15)
-                    : _timeProvider.GetUtcNow().AddHours(Math.Max(1, _options.RateLimitBackoffHours))),
+                until,
                 error,
                 KeyMark(settings),
                 cancellationToken);
