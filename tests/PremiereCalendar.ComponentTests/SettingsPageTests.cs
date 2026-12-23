@@ -266,7 +266,7 @@ public sealed partial class SettingsPageTests : BunitContext
             Assert.Contains("Local status", status.TextContent);
             Assert.Contains("Calendar cache", status.TextContent);
             Assert.Contains("Source health", status.TextContent);
-            Assert.Contains("Backfill scores", status.TextContent);
+            Assert.Contains("Fill missing scores", status.TextContent);
             Assert.Contains("Repair IDs", status.TextContent);
             Assert.Contains("Backup", status.TextContent);
         });
@@ -981,7 +981,7 @@ public sealed partial class SettingsPageTests : BunitContext
             Assert.Empty(component.FindAll("button[aria-label='Request SIMKL PIN']"));
             Assert.Contains("Connect SIMKL", component.Find("button[aria-label='Connect SIMKL']").TextContent);
             Assert.Contains("Recommended: 30 minutes", component.Markup);
-            Assert.Contains("not a background polling timer", component.Markup);
+            Assert.Contains("nothing runs by itself", component.Markup);
             Assert.Equal(
                 "30",
                 component.Find("input[aria-label='SIMKL activity check interval minutes']").GetAttribute("value"));
@@ -1327,6 +1327,29 @@ public sealed partial class SettingsPageTests : BunitContext
             Assert.True(_viewSyncService.LastSavedEnabled);
             Assert.Equal("group-a", _viewSyncService.LastSavedGroupId);
         });
+    }
+
+    [Fact]
+    public void SettingsPage_SwitchingViewSyncOffInAGroupStopsIt()
+    {
+        _viewSyncService.Overview = new ViewSyncOverview(
+            new ViewSyncDevice("device-a", "Office PC", SyncEnabled: true, GroupId: "group-a",
+                DateTimeOffset.Parse("2026-05-10T10:00:00Z")),
+            [new ViewSyncGroup("group-a", "Living room", DateTimeOffset.Parse("2026-05-10T09:00:00Z"))],
+            [],
+            null);
+        Services.AddSingleton<IIntegrationSettingsStore>(new FakeIntegrationSettingsStore());
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+        var component = RenderSettings();
+        component.WaitForAssertion(() => Assert.True(component.Find("input[aria-label='Sync viewing on this browser']").HasAttribute("checked")));
+
+        component.Find("input[aria-label='Sync viewing on this browser']").Change(false);
+        component.Find("button[aria-label='Save view sync settings']").Click();
+
+        component.WaitForAssertion(() => Assert.Equal("device-a", _viewSyncService.LastSavedDeviceId));
+        Assert.False(_viewSyncService.LastSavedEnabled);
+        Assert.Null(_viewSyncService.LastSavedGroupId);
     }
 
     [Fact]

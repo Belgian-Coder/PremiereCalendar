@@ -1029,7 +1029,7 @@ public sealed partial class CalendarPageTests : BunitContext
         component.WaitForAssertion(() =>
         {
             var progress = component.Find("[data-testid='query-progress']");
-            Assert.Contains("Observation stopped after 1 s background budget; latest results kept", progress.TextContent);
+            Assert.Contains("Stopped checking after 1 s; showing what has loaded", progress.TextContent);
             Assert.DoesNotContain("continues in background", progress.TextContent);
             Assert.DoesNotContain("Resolving background candidates", progress.TextContent);
             Assert.Empty(component.FindAll("[data-testid='query-progress-bar']"));

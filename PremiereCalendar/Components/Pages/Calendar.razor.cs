@@ -1847,7 +1847,7 @@ public partial class Calendar
     private void StopBackgroundObservationProgress(int budgetSeconds)
     {
         _loadProgress.RemoveAll(entry => entry.SourceName is "Background refresh" or "Load budget");
-        var stoppedText = $"Observation stopped after {budgetSeconds.ToString(CultureInfo.InvariantCulture)} s background budget; latest results kept";
+        var stoppedText = $"Stopped checking after {budgetSeconds.ToString(CultureInfo.InvariantCulture)} s; showing what has loaded";
         var stoppedSource = false;
         for (var index = 0; index < _loadProgress.Count; index++)
         {

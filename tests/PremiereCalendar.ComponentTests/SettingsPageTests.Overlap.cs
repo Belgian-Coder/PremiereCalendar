@@ -135,7 +135,7 @@ public sealed partial class SettingsPageTests
 
         Assert.Contains("Radarr changed since this page loaded it", Text(second, Conflict));
         Assert.DoesNotContain("Sonarr", Text(second, Conflict));
-        Assert.Contains("keys and other changes that were saved elsewhere since are lost", Text(second, Conflict));
+        Assert.Contains("everything saved elsewhere since you opened it", Text(second, Conflict));
         Assert.Equal(("import", "theirs", "omdb-key"), (store.Settings.Sonarr.TagOnAdd, store.Settings.Radarr.TagOnAdd, store.Settings.Sources.Omdb.ApiKey));
         Assert.True(HasUnsavedChanges(second));
         Assert.Equal("mine", Value(second, SonarrTag));

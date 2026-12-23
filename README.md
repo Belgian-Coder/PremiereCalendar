@@ -173,7 +173,7 @@ Settings includes a Local status center with a cache inspector, background job t
 | --- | --- |
 | No cards load | Add a TMDb token in Settings, then click Refresh sources |
 | IMDb scores are missing | Wait for the IMDb dataset import to finish, then click Refresh sources |
-| Rotten Tomatoes or Metacritic is missing | Enable OMDb with a working API key, then use Settings > Backfill scores |
+| Rotten Tomatoes or Metacritic is missing | Enable OMDb with a working API key, then use Settings > Fill missing scores |
 | Posters or channels stay missing after adding a key | Titles already saved are asked again within 7 days |
 | IMDb/TVDB IDs are missing | Use Settings > Repair IDs after TMDb is configured |
 | A source looks slow | Open Settings and check the Local status background job timeline |

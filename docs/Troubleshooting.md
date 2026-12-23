@@ -45,7 +45,7 @@ Arrow keys are ignored while you type in an input field.
 | TVmaze is always slow | Use new-series mode, choose fewer languages, or disable TVmaze schedule discovery |
 | Watchmode shows no cards | That is expected; Watchmode is used as availability fallback, not broad discovery |
 | IMDb scores are missing | Wait for the IMDb dataset import to finish, then click Refresh sources |
-| Rotten Tomatoes or Metacritic is missing | Enable OMDb with a working API key, then run Backfill scores in Settings |
+| Rotten Tomatoes or Metacritic is missing | Enable OMDb with a working API key, then run Fill missing scores in Settings |
 | Posters or channels stay missing after adding a key | Titles already saved are asked again within 7 days |
 | IMDb or TVDB IDs are missing | Run Repair IDs in Settings after TMDb is configured |
 | Posters are missing | Check artwork provider settings, then click Refresh sources |
@@ -79,7 +79,7 @@ Calendar, image, IMDb rating, OMDb response, and provider-sync cache data are st
 
 Refresh sources does not delete everything. It checks the week again and reuses useful existing details when it can.
 
-Settings maintenance actions can update cached weeks without clearing the whole cache. Use Backfill scores after IMDb or OMDb data becomes available. Use Repair IDs when cards lack IMDb, TVDB, or Wikidata IDs but TMDb details can fill them.
+Settings maintenance actions can update cached weeks without clearing the whole cache. Use Fill missing scores after IMDb or OMDb data becomes available. Use Repair IDs when cards lack IMDb, TVDB, or Wikidata IDs but TMDb details can fill them.
 
 If the cache looks wrong, delete only the affected week under:
 

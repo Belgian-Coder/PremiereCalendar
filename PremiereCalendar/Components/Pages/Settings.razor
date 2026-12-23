@@ -64,7 +64,7 @@
             {
                 <div class="settings-conflict" role="alert" data-testid="settings-conflict">
                     <strong>Not saved: @string.Join(", ", conflict.Parts) changed since this page loaded it.</strong>
-                    <span>Reload saved drops the changes on this page. Overwrite with mine saves this whole page, so keys and other changes that were saved elsewhere since are lost.</span>
+                    <span>Reload saved drops your changes on this page. Overwrite with mine saves your page over everything saved elsewhere since you opened it, keys included.</span>
                     <div class="settings-action-row compact">
                         <button type="button" class="tool-button compact-command" disabled="@IsBusy" @onclick="() => ReloadSavedAsync(conflict)">Reload saved</button>
                         <button type="button" class="tool-button compact-command" disabled="@IsBusy" @onclick="() => OverwriteSavedAsync(conflict)">Overwrite with mine</button>
@@ -92,6 +92,7 @@
                             <input type="checkbox"
                                    aria-label="Sync viewing on this browser"
                                    @bind="_viewSyncEnabled"
+                                   @bind:after="LeaveViewSyncGroupWhenOff"
                                    disabled="@(!_viewSyncLoaded)" />
                             <span>Sync this browser</span>
                         </label>
@@ -540,7 +541,7 @@
 
                             <label class="switch-row">
                                 <InputCheckbox @bind-Value="form.Values.Sources.Watchmode.Enabled" />
-                                <span>Enable Watchmode availability</span>
+                                <span>Use Watchmode</span>
                             </label>
 
                             <label>
@@ -551,7 +552,7 @@
 
                             <label class="switch-row">
                                 <InputCheckbox @bind-Value="form.Values.Sources.Watchmode.EnableAvailabilityEnrichment" />
-                                <span>Enable Watchmode availability fallback</span>
+                                <span>Fill in missing streaming services</span>
                             </label>
 
                             <label>
@@ -627,13 +628,13 @@
                             <label>
                                 <span>SIMKL access token</span>
                                 @SecretInput(form, SecretField.SimklAccessToken, "SIMKL access token")
-                                <small class="settings-help">Continuous sync remains idle until an OAuth access token is saved.</small>
+                                <small class="settings-help">Nothing syncs until a SIMKL access token is saved.</small>
                             </label>
 
                             <label>
                                 <span>SIMKL activity check interval</span>
                                 <InputNumber class="settings-input" aria-label="SIMKL activity check interval minutes" @bind-Value="form.Values.Sources.Simkl.MinimumActivityCheckMinutes" />
-                                <small class="settings-help">Recommended: 30 minutes. This only checks SIMKL activity before a sync; it is not a background polling timer.</small>
+                                <small class="settings-help">Recommended: 30 minutes. A sync asks SIMKL for changes at most this often; nothing runs by itself.</small>
                             </label>
                         </section>
 
@@ -763,10 +764,10 @@
                                 <div class="settings-action-row compact">
                                     <button class="tool-button settings-secondary"
                                             type="button"
-                                            title="Backfill missing scores in recent cached weeks"
+                                            title="Look up missing scores for recently viewed weeks"
                                             @onclick="BackfillScoresAsync"
                                             disabled="@_isBackfillingScores">
-                                        @(_isBackfillingScores ? "Backfilling..." : "Backfill scores")
+                                        @(_isBackfillingScores ? "Filling in..." : "Fill missing scores")
                                     </button>
                                     <button class="tool-button settings-secondary"
                                             type="button"
