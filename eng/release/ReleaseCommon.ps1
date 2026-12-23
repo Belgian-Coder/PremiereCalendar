@@ -523,6 +523,16 @@ function Get-NasContainerBaseline {
     }
 }
 
+function Assert-ReleasePostgresMajor {
+    # The tests, smoke and restore check must run on the same PostgreSQL major version as the live database.
+    param([Parameter(Mandatory)] $Container, [Parameter(Mandatory)][string] $TestedImage)
+    if ($TestedImage -notmatch '^postgres:(\d+)') { throw "Could not read the PostgreSQL major version of the tested image: $TestedImage" }
+    $tested = $Matches[1]
+    $live = @($Container.Config.Env | Where-Object { $_ -match '^PG_MAJOR=\d+$' } | ForEach-Object { $_.Substring(9) })
+    if ($live.Count -ne 1) { throw 'The live database container does not report PG_MAJOR; its PostgreSQL major version is unknown.' }
+    if ($live[0] -cne $tested) { throw "The live database runs PostgreSQL $($live[0]) but this bundle tests PostgreSQL $tested. Create a new bundle with the matching image (-Postgres19Candidate selects 19)." }
+}
+
 function Get-AppDatabaseStartupBlockers {
     # Settings lines ("KEY=value" environment entries or "KEY: value" Compose lines) that make 1.2.20+ refuse to start:
     # a non-empty AppDatabase Path (SQLite) or a Provider other than PostgreSql. Returns one message per blocker.

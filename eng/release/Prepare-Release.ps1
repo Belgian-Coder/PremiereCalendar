@@ -46,7 +46,7 @@ $outputs = @(
 
 $plan = @(
     'Refuse if any backup evidence for this bundle already exists',
-    "Read-only Portainer checks: endpoint $($cfg.endpointId) is the NAS, stack $($cfg.stackId) is at revision $($cfg.expectedStackRevision) and pins $($cfg.oldImageDigest) exactly once, the app, database and backup containers are running and healthy",
+    "Read-only Portainer checks: endpoint $($cfg.endpointId) is the NAS, stack $($cfg.stackId) is at revision $($cfg.expectedStackRevision) and pins $($cfg.oldImageDigest) exactly once, the app, database and backup containers are running and healthy, and the live PostgreSQL major version is the tested one",
     "Read-only HTTP check of $($cfg.directUrl)/health/version: version $($cfg.oldVersion), schema $($cfg.oldSchemaVersion), database healthy",
     "Restricted copy of the stack configuration and native Portainer backup under $($cfg.privateBackupRoot) (POST, needs -AllowMutation)",
     "Exec in $($cfg.backupContainer): backup-postgres.sh, verify-backups.sh, verify-backups.sh --health into BACKUP_ROOT=/backups/pre-upgrade-$($ctx.BundleName)-<UTC stamp> (POST)",
@@ -69,6 +69,7 @@ foreach ($container in $before) {
     if ($container.Status -ne 'running' -or $container.Health -ne 'healthy') { throw "Required container is not running and healthy: $($container.Name)" }
     if ($container.Name -eq "/$($cfg.appContainer)" -and $container.Image -ne $cfg.oldImageDigest) { throw 'The current app image differs from the accepted old release.' }
 }
+Assert-ReleasePostgresMajor -Container (Invoke-ReleaseApi -Path "$endpoint/containers/$($cfg.databaseContainer)/json") -TestedImage $cfg.postgresImage
 $health = Invoke-RestMethod "$($cfg.directUrl)/health/version" -TimeoutSec 20
 if ($health.version -ne $cfg.oldVersion -or $health.databaseSchemaVersion -ne $cfg.oldSchemaVersion -or -not $health.database.healthy) { throw 'The installed identity or schema differs from the expected baseline.' }
 if ($cfg.oldSourceRevision -and $health.sourceRevision -cne $cfg.oldSourceRevision) { throw 'The installed source revision differs from the expected baseline.' }

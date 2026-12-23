@@ -187,5 +187,12 @@ Write-ReleaseFailedTests (Join-Path $work 'missing') $failedNames 3> $null
 Write-ReleaseFailedTests $failedRun ''
 Assert-Speed ((Get-Content -LiteralPath (Join-Path $root 'eng/release/Invoke-ReleaseTests.ps1') -Raw) -match 'if \(\$exit -ne 0\) \{ Write-ReleaseFailedTests \$run\.ResultsFolder; throw') 'The release test step no longer passes on the names of failed tests.'
 
+# --- live PostgreSQL major version must be the tested one
+function Test-Refused([scriptblock] $Action, [string] $Pattern) { try { & $Action | Out-Null; $false } catch { $_.Exception.Message -match $Pattern } }
+$live19 = [pscustomobject]@{ Config = [pscustomobject]@{ Env = @('PG_MAJOR=19', 'PG_VERSION=19.0') } }
+Assert-ReleasePostgresMajor $live19 'postgres:19.0-alpine3.24@sha256:aa'
+Assert-Speed (Test-Refused { Assert-ReleasePostgresMajor $live19 'postgres:18.7-alpine3.24@sha256:aa' } 'runs PostgreSQL 19') 'A bundle testing PostgreSQL 18 was accepted for a live 19.'
+Assert-Speed (Test-Refused { Assert-ReleasePostgresMajor ([pscustomobject]@{ Config = [pscustomobject]@{ Env = @() } }) 'postgres:19.0@sha256:aa' } 'unknown') 'An unknown live PostgreSQL version was accepted.'
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."
