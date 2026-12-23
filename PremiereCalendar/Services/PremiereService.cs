@@ -537,7 +537,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
 
         if (finalUpdate is not null && _itemCacheSession.Value is { } validationSession)
         {
-            await validationSession.FlushAsync(cancellationToken);
+            await validationSession.FlushAsync(cancellationToken, rejectGenerationConflicts: false);
             var validation = await validationSession.ReconcileAsync(finalItems, includeConsumed: true, cancellationToken,
                 windowStart: start, windowEnd: end);
             itemCacheValidationFailed = validation.DirtyMedia.Count > 0;
@@ -2087,6 +2087,8 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         score -= item.Sources.Any(source => string.Equals(source.Kind, "schedule", StringComparison.OrdinalIgnoreCase)) ? 12 : 0;
         score += item.SourceNames.Length > 0 ? 8 : 0;
         score += item.TmdbId > 0 ? 4 : 0;
+        // TMDb's own movie row decides the date over a list row that names the same movie on another day.
+        score -= item.MediaType == PremiereMediaType.Movie && item.ExternalCandidateKey is not null ? 1 : 0;
 
         return score;
     }

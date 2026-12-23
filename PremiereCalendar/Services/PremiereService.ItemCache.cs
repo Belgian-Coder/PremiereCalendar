@@ -444,7 +444,8 @@ public sealed partial class PremiereService
             }
             finally { gate.Release(); }
         }));
-        await session.FlushAsync(cancellationToken);
+        // A title invalidated meanwhile is found by the validation that follows; it must not fail the load.
+        await session.FlushAsync(cancellationToken, rejectGenerationConflicts: false);
         return hydrated;
     }
 
@@ -477,6 +478,8 @@ public sealed partial class PremiereService
                     .DistinctBy(source => $"{source.Kind}:{source.Id}:{source.Name}", StringComparer.OrdinalIgnoreCase).ToArray();
                 return mapped with
                 {
+                    // TMDb's votes come with discovery, not with the details read here.
+                    TmdbScore = mapped.TmdbScore ?? item.TmdbScore, TmdbVoteCount = mapped.TmdbVoteCount ?? item.TmdbVoteCount,
                     CanonicalId = item.CanonicalId, Type = item.Type, PremiereDate = item.PremiereDate, DateSemantics = item.DateSemantics,
                     EpisodeTitle = item.EpisodeTitle, SeasonNumber = item.SeasonNumber, EpisodeNumber = item.EpisodeNumber, EpisodeSource = item.EpisodeSource,
                     VerificationState = item.VerificationState, VerificationNote = item.VerificationNote,
@@ -486,7 +489,7 @@ public sealed partial class PremiereService
             }
             finally { gate.Release(); }
         }));
-        await session.FlushAsync(cancellationToken);
+        await session.FlushAsync(cancellationToken, rejectGenerationConflicts: false);
         var discoveryChanged = changed != 0;
         session.ForceDiscoveryRefresh |= discoveryChanged;
         return (hydrated, discoveryChanged);

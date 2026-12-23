@@ -1287,6 +1287,96 @@ public sealed partial class PremiereServiceTests
         }
     }
 
+    [Fact]
+    public async Task AFailedRottenTomatoesLookupWaitsUnderTheTitleTheCardShows()
+    {
+        var clock = new ItemCacheClock();
+        var coordinator = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock);
+        var identity = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 901);
+        await using var session = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken);
+        await session.PrepareAsync([identity], null, TestContext.Current.CancellationToken);
+        var metadata = new ItemEnrichmentMetadata { Title = "Old title", ImdbId = "tt0000901", RuntimeMinutes = 100, AvailabilityComplete = true };
+        var ratings = new ItemEnrichmentRatings(7.4, 740, null, null, null, ImdbId: "tt0000901", Title: "New title", Year: 2026)
+        {
+            ProviderFreshnessTracked = true, ExternalFetchedUtc = clock.GetUtcNow(), ExternalValues = new(ImdbScore: 7.4, ImdbVoteCount: 740)
+        };
+        await session.GetAsync(identity, true, (_, _, _, _) => Task.FromResult(new ItemEnrichmentRefresh(metadata, ratings)),
+            TestContext.Current.CancellationToken);
+        var card = new PremiereItem
+        {
+            CanonicalId = "movie:901", TmdbId = 901, MediaType = PremiereMediaType.Movie, Type = PremiereItemType.MovieFirstRelease,
+            Title = "New title", PremiereDate = new DateOnly(2026, 11, 2), ImdbId = "tt0000901"
+        };
+
+        session.RecordComponentOutcome(identity, "rottentomatoes", false, componentIdentity: ":NEW TITLE:2026");
+
+        Assert.False(session.RatingsRefreshNeeded(identity, card));
+    }
+
+    [Fact]
+    public async Task ACachedWeekKeepsTmdbScoresAfterASourceSettingChanged()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var settings = new ItemCacheSettingsStore();
+        var state = new ItemCacheAppStateStore();
+        var cache = new FakeCalendarCache();
+        var tmdb = new FakeTmdbClient
+        {
+            MovieItems = [new TmdbMovieDiscoverItem { Id = 901, Title = "Cached movie", ReleaseDate = date.ToString("yyyy-MM-dd"),
+                OriginalLanguage = "en", VoteAverage = 7.5, VoteCount = 200 }]
+        };
+        tmdb.MovieDetailsById[901] = ItemCacheMovie(date).MovieDetailsById[901];
+        var filters = new CalendarFilters { ShowSeries = false };
+        async Task<PremiereItem> Load() => Assert.Single(await CreateService(tmdb, calendarCache: cache,
+            itemEnrichmentCache: ItemCacheCoordinator(store, clock, settings, state))
+            .GetPremieresAsync(date, date, CancellationToken.None, filters: filters));
+        Assert.Equal(7.5, (await Load()).TmdbScore);
+        settings.Settings.Sources.Wikimedia.Enabled = false;
+
+        var after = await Load();
+
+        Assert.Equal(7.5, after.TmdbScore);
+        Assert.Equal(200, after.TmdbVoteCount);
+    }
+
+    [Fact]
+    public async Task AnInvalidationWhileACachedWeekIsCompletedDoesNotFailTheLoad()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var cache = new FakeCalendarCache();
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var filters = new CalendarFilters { ShowSeries = false };
+        var service = CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"), calendarCache: cache, itemEnrichmentCache: coordinator);
+        await service.GetPremieresAsync(date, date, CancellationToken.None, filters: filters);
+        clock.Advance(TimeSpan.FromHours(25));
+        store.BeforeWrite = () => store.InvalidateTmdbAsync(PremiereMediaType.Movie, [901], clock.GetUtcNow(), CancellationToken.None).GetAwaiter().GetResult();
+        var updates = new List<PremiereLoadProgress>();
+
+        await foreach (var update in service.StreamCoreAsync(date, date, filters: filters, cancellationToken: TestContext.Current.CancellationToken))
+            updates.Add(update);
+
+        Assert.Single(updates, update => update.IsFinal);
+    }
+
+    [Fact]
+    public async Task TheTmdbMovieDateWinsOverATraktDate()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Movie, date.AddDays(1), "Cached movie", 901, "tt0000901", null, "Trakt")]
+        };
+
+        var item = Assert.Single(await CreateService(ItemCacheMovie(date), discoveryProviders: [feed])
+            .GetPremieresAsync(date, date.AddDays(1), CancellationToken.None, filters: new CalendarFilters { ShowSeries = false }));
+
+        Assert.Equal(date, item.PremiereDate);
+    }
+
     private static FakeTmdbClient ItemCacheMovie(DateOnly date, bool duplicate = false)
     {
         var item = new TmdbMovieDiscoverItem { Id = 901, Title = "Cached movie", ReleaseDate = date.ToString("yyyy-MM-dd"), OriginalLanguage = "en" };

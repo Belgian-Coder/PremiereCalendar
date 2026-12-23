@@ -303,7 +303,8 @@ public sealed class ItemEnrichmentCacheCoordinator
             if (!ratings.ProviderFreshnessTracked) return !RatingsFresh(identity) && RatingsRetryAllowed(identity, inputs);
             return ratings.ExternalRequired && ratings.ExternalFetchedUtc < owner.RatingsCutoffUtc && ComponentRetryAllowed(identity, "omdb")
                 || ratings.ExternalRequired && ratings.ExternalFetchedUtc is null && ComponentRetryAllowed(identity, "omdb")
-                || ratings.TomatoesRequired && (ratings.TomatoesFetchedUtc is null || ratings.TomatoesFetchedUtc < owner.RatingsCutoffUtc) && ComponentRetryAllowed(identity, "rottentomatoes")
+                || ratings.TomatoesRequired && (ratings.TomatoesFetchedUtc is null || ratings.TomatoesFetchedUtc < owner.RatingsCutoffUtc)
+                    && ComponentRetryAllowed(identity, "rottentomatoes", inputs is null ? null : RatingsComponentIdentity(identity, inputs))
                 || (requireDataset || ratings.DatasetRequired) && DatasetRefreshNeeded(identity) && ComponentRetryAllowed(identity, "imdb_dataset");
         }
         public bool RatingsRefreshAllowed(ItemEnrichmentIdentity identity) => RatingsRetryAllowed(identity);
