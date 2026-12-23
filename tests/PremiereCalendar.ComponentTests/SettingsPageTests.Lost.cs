@@ -65,4 +65,24 @@ public sealed partial class SettingsPageTests
 
         component.WaitForAssertion(() => Assert.Equal("Office PC", _viewSyncService.LastSavedName));
     }
+
+    [Fact]
+    public void SettingsPage_ImportAsksBeforeDroppingUnsavedInput()
+    {
+        var store = new FakeIntegrationSettingsStore();
+        Services.AddSingleton<IIntegrationSettingsStore>(store);
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+        var component = RenderSettings();
+        var drop = JSInterop.Setup<bool>("confirm", _ => true);
+        drop.SetResult(false);
+        component.Find("input[aria-label='Sonarr tag on add']").Change("changed");
+        component.Find("textarea[aria-label='Settings backup JSON']").Change("{}");
+
+        component.FindAll("section[aria-label='Backup and restore settings'] button")[1].Click();
+
+        component.WaitForAssertion(() => Assert.Single(drop.Invocations));
+        Assert.Equal("changed", component.Find("input[aria-label='Sonarr tag on add']").GetAttribute("value"));
+        Assert.DoesNotContain("Import failed", component.Markup, StringComparison.Ordinal);
+    }
 }

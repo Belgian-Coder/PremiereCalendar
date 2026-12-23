@@ -622,6 +622,10 @@ public partial class Settings
 
     private Task ImportBackupAsync() => ReplaceFormAsync(async () =>
     {
+        // View sync is not part of a backup, so only the form is at risk.
+        if (_form.HasUnsavedChanges && !await JS.InvokeAsync<bool>("confirm",
+                "Importing replaces the settings on this page and drops your unsaved changes. Import anyway?")) return null;
+
         // Closing the page does not stop an import halfway.
         var importNotices = await SettingsBackupService.ImportAsync(_backupJson, CancellationToken.None);
         // The backup was chosen later than the code, so a token that still arrives must not replace what it brought.
