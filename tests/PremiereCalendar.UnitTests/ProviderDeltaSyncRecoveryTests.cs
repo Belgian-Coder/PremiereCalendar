@@ -246,6 +246,89 @@ public sealed partial class ProviderDeltaSyncServiceTests
             clock ?? new FixedTimeProvider(DateTimeOffset.Parse("2026-05-16T12:00:00Z")),
             NullLogger<ProviderDeltaSyncService>.Instance, itemEnrichmentStore: items);
 
+    [Fact]
+    public async Task ATitleWhoseHistoryAlwaysFailsStopsBlockingTheOthersAfterThreeCycles()
+    {
+        var items = new DeltaItems();
+        var states = new InMemoryProviderCacheStateStore();
+        var tmdb = new RecordingTmdbClient
+        {
+            MovieChanges = [new() { Id = 1 }, new() { Id = 2 }],
+            History = (id, _) => id == 1 ? throw new ExternalApiException("broken title")
+                : Task.FromResult<DateTimeOffset?>(DateTimeOffset.MinValue)
+        };
+        var service = Delta(tmdb, states, items, new() { UseTvmazeUpdates = false, ChangeHistoryConcurrency = 1 });
+        await Assert.ThrowsAsync<ExternalApiException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ExternalApiException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal([1], items.Invalidations.Keys.ToArray());
+        Assert.NotNull(await states.GetAsync("tmdb", ProviderCacheScope.Global, "movie-changes", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ThrottledHistoryLookupsNeverCountAsABrokenTitle()
+    {
+        var items = new DeltaItems();
+        var tmdb = new RecordingTmdbClient
+        {
+            MovieChanges = [new() { Id = 1 }],
+            History = (_, _) => throw new ExternalApiException("throttled",
+                new ProviderRetryAfterException("tmdb", DateTimeOffset.Parse("2026-05-16T12:01:00Z")))
+        };
+        var service = Delta(tmdb, new InMemoryProviderCacheStateStore(), items, new() { UseTvmazeUpdates = false });
+
+        for (var cycle = 0; cycle < 4; cycle++)
+            await Assert.ThrowsAsync<ExternalApiException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+
+        Assert.Empty(items.Invalidations);
+    }
+
+    [Fact]
+    public async Task ACheckThatStartedALittleLateDoesNotSkipTheNextHour()
+    {
+        var clock = new DeltaClock(DateTimeOffset.Parse("2026-05-16T12:00:40Z"));
+        var tmdb = new RecordingTmdbClient();
+        var tvmaze = new EmptyTvmazeClient();
+        var service = Delta(tmdb, new InMemoryProviderCacheStateStore(), new DeltaItems(), new(), tvmaze, clock);
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        clock.Now = DateTimeOffset.Parse("2026-05-16T13:00:00Z");
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, tmdb.MovieCalls);
+        Assert.Equal(2, tvmaze.Calls);
+    }
+
+    [Fact]
+    public async Task PreemptionKeepsTheHistoriesAlreadyReadInTheCurrentBatch()
+    {
+        using var job = new CancellationTokenSource();
+        var calls = new Dictionary<int, int>();
+        var tmdb = new RecordingTmdbClient
+        {
+            MovieChanges = [new() { Id = 1 }, new() { Id = 2 }],
+            History = (id, _) =>
+            {
+                calls[id] = calls.GetValueOrDefault(id) + 1;
+                if (id == 2 && !job.IsCancellationRequested)
+                {
+                    job.Cancel();
+                    job.Token.ThrowIfCancellationRequested();
+                }
+                return Task.FromResult<DateTimeOffset?>(null);
+            }
+        };
+        var service = Delta(tmdb, new InMemoryProviderCacheStateStore(), new DeltaItems(),
+            new() { UseTvmazeUpdates = false, ChangeHistoryConcurrency = 1 });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunOnceAsync(job.Token));
+
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, calls[1]);
+    }
+
     private sealed class DeltaClock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;

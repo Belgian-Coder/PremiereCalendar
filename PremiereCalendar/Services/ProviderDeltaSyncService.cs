@@ -8,6 +8,7 @@ namespace PremiereCalendar.Services;
 
 public sealed class ProviderDeltaSyncService : BackgroundService
 {
+    private const int MaximumHistoryFailures = 3;
     private readonly ITmdbClient _tmdbClient;
     private readonly ITvmazeClient _tvmazeClient;
     private readonly IProviderCacheStateStore _stateStore;
@@ -272,7 +273,7 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         var prior = await _stateStore.GetAsync("tmdb", ProviderCacheScope.Global, globalKey, cancellationToken);
         // The interval applies only once today was read: after catching up an earlier day the next cycle continues at once.
         if (prior is not null && nowUtc >= prior.LastCheckedUtc && prior.LastCheckedUtc.TimeOfDay != TimeSpan.Zero
-            && nowUtc - prior.LastCheckedUtc < TimeSpan.FromMinutes(Math.Clamp(_options.CurrentValue.TmdbIntervalMinutes, 1, 1_440))) return;
+            && nowUtc - prior.LastCheckedUtc < DueAfter(_options.CurrentValue.TmdbIntervalMinutes)) return;
         // TMDb answers at most 14 days, and an item's change history is asked one day further than the change list.
         var maximumDays = Math.Clamp(_options.CurrentValue.TmdbLookbackDays, 1, 13);
         var minimum = end.AddDays(-(maximumDays - 1));
@@ -299,6 +300,9 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             await SaveHistorySessionAsync(sessionKey, session, cancellationToken);
         }
         if (session.ContinueAtUtc > nowUtc) throw new ProviderWorkContinuationException(session.ContinueAtUtc.Value);
+        session = session with { Failures = new(session.Failures ?? []) };
+        var failedHistories = session.Failures;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? historyFailure = null;
         start = session.Start;
         end = session.End;
         gap = session.CoverageGap;
@@ -327,13 +331,26 @@ public sealed class ProviderDeltaSyncService : BackgroundService
                         MaxDegreeOfParallelism = Math.Clamp(_options.CurrentValue.ChangeHistoryConcurrency, 1, 8)
                     }, async (id, token) =>
                     {
-                        histories[id] = await _tmdbClient.GetLastMetadataChangeUtcAsync(mediaType, id, start, historyEnd, token);
+                        try
+                        {
+                            histories[id] = await _tmdbClient.GetLastMetadataChangeUtcAsync(mediaType, id, start, historyEnd, token);
+                        }
+                        // Throttling, an open circuit and an unreachable server say nothing about this title.
+                        catch (ExternalApiException exception) when (exception.InnerException is not HttpRequestException)
+                        {
+                            // A title that keeps failing counts as unknown, so it cannot hold back all the others.
+                            if (failedHistories.AddOrUpdate(id, 1, (_, count) => count + 1) >= MaximumHistoryFailures)
+                                histories[id] = null;
+                            else
+                                Interlocked.CompareExchange(ref historyFailure,
+                                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception), null);
+                        }
                     });
                 }
                 finally
                 {
-                    using var checkpointTimeout = CancellationTokenSource.CreateLinkedTokenSource(checkpointCancellationToken);
-                    checkpointTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+                    // Not linked to the job: a preempted job must still keep what this batch already read.
+                    using var checkpointTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                     await SaveHistorySessionAsync(sessionKey, session with { Histories = new(histories) }, checkpointTimeout.Token);
                 }
             }
@@ -348,6 +365,7 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             throw new ProviderWorkContinuationException(continueAt);
         }
         await SaveHistorySessionAsync(sessionKey, session with { Histories = new(histories) }, cancellationToken);
+        historyFailure?.Throw();
         var invalidations = new Dictionary<int, DateTimeOffset>();
         foreach (var (id, timestamp) in histories)
         {
@@ -411,6 +429,13 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         => _stateStore.SaveAsync(new ProviderCacheState("tmdb", ProviderCacheScope.Global, key,
             session.StartedUtc, null, null, session.Histories.Count, JsonSerializer.Serialize(session)), cancellationToken);
 
+    // The previous check may have started late (queued behind another job), while the wake-ups stay on their own clock.
+    private static TimeSpan DueAfter(int intervalMinutes)
+    {
+        var interval = TimeSpan.FromMinutes(Math.Clamp(intervalMinutes, 1, 1_440));
+        return interval - TimeSpan.FromTicks(Math.Min(interval.Ticks / 4, TimeSpan.FromMinutes(15).Ticks));
+    }
+
     private static DateTimeOffset DayAfter(DateOnly day) => new(day.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     private DateTimeOffset ContinuationDeadline() => _timeProvider.GetUtcNow().AddSeconds(
@@ -443,6 +468,7 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         DateTimeOffset? ContinueAtUtc = null)
     {
         public int Version { get; init; } = 1;
+        public System.Collections.Concurrent.ConcurrentDictionary<int, int>? Failures { get; init; }
     }
 
     private async Task<ProviderDeltaFailure?> SyncTvmazeUpdatesAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken)
@@ -455,7 +481,7 @@ public sealed class ProviderDeltaSyncService : BackgroundService
             var prior = await _stateStore.GetAsync("tvmaze", ProviderCacheScope.Global, "show-updates", budget.Token);
             var age = prior is null ? TimeSpan.Zero : nowUtc - prior.LastCheckedUtc;
             if (prior is not null && age >= TimeSpan.Zero
-                && age < TimeSpan.FromMinutes(Math.Clamp(_options.CurrentValue.TvmazeIntervalMinutes, 1, 1_440))) return null;
+                && age < DueAfter(_options.CurrentValue.TvmazeIntervalMinutes)) return null;
             var window = age <= TimeSpan.FromDays(1) ? TvmazeUpdateWindow.Day
                 : age <= TimeSpan.FromDays(7) ? TvmazeUpdateWindow.Week : TvmazeUpdateWindow.Month;
             var updates = await _tvmazeClient.GetShowUpdatesCheckedAsync(window, budget.Token);
