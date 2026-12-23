@@ -386,6 +386,22 @@ public sealed partial class ProviderWorkSchedulerTests
     }
 
     [Fact]
+    public async Task ALeaseRenewalThatFailsWithAnyErrorStopsTheRunInsteadOfFaulting()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        _scheduler = NewScheduler(clock);
+        var job = await ClaimCalendarAsync("renewal-fault");
+        using var execution = new CancellationTokenSource();
+        // Without a claim token the renewal throws an error that is not a database exception.
+        var heartbeat = _scheduler.MaintainLeaseAsync(job with { LeaseOwner = null }, execution);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        await heartbeat.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.True(execution.IsCancellationRequested);
+    }
+
+    [Fact]
     public void LegacyCheckpointKeepsDisplayButRerunsUncertainCompletedSources()
     {
         var legacy = JsonSerializer.Serialize(new

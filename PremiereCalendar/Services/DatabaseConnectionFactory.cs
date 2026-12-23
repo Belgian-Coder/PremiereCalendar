@@ -196,6 +196,8 @@ internal static class DatabaseConnectionFactory
     {
         PostgresException { SqlState: "40001" or "40P01" or "55P03" } => true,
         NpgsqlException { IsTransient: true } => true,
+        // Npgsql can throw this unwrapped when the database host name does not resolve.
+        System.Net.Sockets.SocketException => true,
         // NpgsqlException.IsTransient covers IOException (missing file or directory) but not a permission error.
         NpgsqlException { InnerException: UnauthorizedAccessException } => true,
         // A fresh data source for another command-timeout variant runs the pre-check again while the host is running.

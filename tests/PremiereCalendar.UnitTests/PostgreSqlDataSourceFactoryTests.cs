@@ -191,6 +191,11 @@ public sealed class PostgreSqlDataSourceFactoryTests : IDisposable
     }
 
     [Fact]
+    public void AHostNameThatDoesNotResolveIsTransient()
+        // Npgsql can throw this unwrapped while the database container is stopped.
+        => Assert.True(DatabaseConnectionFactory.IsTransient(new System.Net.Sockets.SocketException()));
+
+    [Fact]
     public async Task ConcurrentFirstCallsBuildExactlyOneDataSource()
     {
         DatabaseConnectionFactory.EnableBuildCounting();

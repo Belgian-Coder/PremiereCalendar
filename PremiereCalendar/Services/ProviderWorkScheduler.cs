@@ -753,7 +753,8 @@ public sealed class ProviderWorkScheduler : IProviderWorkScheduler
             }
         }
         catch (OperationCanceledException) when (execution.IsCancellationRequested) { }
-        catch (DbException exception)
+        // Any error: a run that no longer renews its lease must stop, or recovery starts it a second time.
+        catch (Exception exception)
         {
             RecordDiagnostic(job, "scheduler.lease.error", new() { Stage = "lease", Outcome = "failed", Reason = exception.GetType().Name });
             execution.Cancel();
