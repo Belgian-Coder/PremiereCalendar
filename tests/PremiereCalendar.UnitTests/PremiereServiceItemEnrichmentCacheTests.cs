@@ -1298,6 +1298,29 @@ public sealed partial class PremiereServiceTests
         return client;
     }
 
+    [Fact]
+    public async Task AWaitAfterAFailedOmdbKeyDoesNotHoldBackANewKey()
+    {
+        var clock = new ItemCacheClock();
+        var settings = new ItemCacheSettingsStore();
+        settings.Settings.Sources.Omdb.ApiKey = "used-up";
+        var coordinator = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock, settings);
+        var identity = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 901);
+
+        await using (var session = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken))
+        {
+            session.RecordComponentOutcome(identity, "omdb", false, componentIdentity: "TT0000901");
+            Assert.False(session.ComponentRetryAllowed(identity, "omdb", "TT0000901"));
+        }
+
+        await using (var sameKey = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken))
+            Assert.False(sameKey.ComponentRetryAllowed(identity, "omdb", "TT0000901"));
+
+        settings.Settings.Sources.Omdb.ApiKey = "new-key";
+        await using var afterChange = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken);
+        Assert.True(afterChange.ComponentRetryAllowed(identity, "omdb", "TT0000901"));
+    }
+
     private static ItemEnrichmentCacheCoordinator ItemCacheCoordinator(MemoryItemEnrichmentStore store, ItemCacheClock clock,
         IIntegrationSettingsStore? settings = null, IAppStateStore? state = null, PremiereTelemetry? telemetry = null,
         ItemEnrichmentCacheOptions? cacheOptions = null) => new(store, Microsoft.Extensions.Options.Options.Create(cacheOptions ?? new ItemEnrichmentCacheOptions()),

@@ -421,7 +421,7 @@ public sealed class OmdbClient : IOmdbClient
     }
 
     // Enough to see that the key changed, far too little to find the key.
-    private static string KeyMark(OmdbSourceSettings settings)
+    internal static string KeyMark(OmdbSourceSettings settings)
         => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(settings.ApiKey.Trim())))[..4];
 
     private async Task RecordFailureAsync(HttpResponseMessage response, string error, OmdbSourceSettings settings, CancellationToken cancellationToken)

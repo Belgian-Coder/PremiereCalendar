@@ -141,7 +141,7 @@ public sealed class ItemEnrichmentCacheCoordinator
             sources.Watchmode.EnableAvailabilityEnrichment
         });
         var partition = Partition + ":" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(effective)));
-        return new(this, partition, await CanImportLegacyAsync(partition, cancellationToken), cancellationToken);
+        return new(this, partition, await CanImportLegacyAsync(partition, cancellationToken), cancellationToken, OmdbClient.KeyMark(sources.Omdb));
     }
 
     private async Task<bool> CanImportLegacyAsync(string partition, CancellationToken cancellationToken)
@@ -213,7 +213,7 @@ public sealed class ItemEnrichmentCacheCoordinator
     private DateTimeOffset RatingsCutoffUtc => _clock.GetUtcNow().AddHours(-Math.Max(1, _options.RatingsRefreshHours));
 
     internal sealed class ItemEnrichmentSession(ItemEnrichmentCacheCoordinator owner, string partition, bool allowLegacyImport,
-        CancellationToken lifetimeToken) : IAsyncDisposable
+        CancellationToken lifetimeToken, string omdbKeyMark = "") : IAsyncDisposable
     {
         private readonly ConcurrentDictionary<ItemEnrichmentIdentity, ItemEnrichmentSnapshot> _records = new();
         private readonly ConcurrentDictionary<ItemEnrichmentIdentity, ItemEnrichmentSnapshot> _completed = new();
@@ -323,7 +323,9 @@ public sealed class ItemEnrichmentCacheCoordinator
         {
             var current = Find(identity);
             var metadata = current?.Metadata;
-            return $"{RetryKey(identity)}:{provider}:{componentIdentity ?? ComponentIdentity(provider, metadata?.ImdbId, metadata?.WikidataId, metadata?.Title, metadata?.TvdbId, current?.Ratings?.Year)}";
+            // A wait after a failure of OMDb belongs to the key that failed: a new key asks at once.
+            var keyMark = provider == "omdb" ? omdbKeyMark : "";
+            return $"{RetryKey(identity)}:{provider}{keyMark}:{componentIdentity ?? ComponentIdentity(provider, metadata?.ImdbId, metadata?.WikidataId, metadata?.Title, metadata?.TvdbId, current?.Ratings?.Year)}";
         }
         public bool ComponentRetryAllowed(ItemEnrichmentIdentity identity, string provider, string? componentIdentity = null)
             => RetryAllowed(owner._componentRetryAfter, ComponentKey(identity, provider, componentIdentity));
