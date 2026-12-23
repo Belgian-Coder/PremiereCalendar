@@ -441,7 +441,27 @@ public sealed class RottenTomatoesClientIntegrationTests
     }
 
     [Fact]
-    public async Task ATitleInAnotherScriptIsNeverSearchedByName()
+    public async Task AnAccentedTitlePrefersItsOwnListingOverTheUnaccentedOne()
+    {
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath == "/search" ? Html(
+            """
+            <search-page-media-row release-year="2026" tomatometer-score="11">
+              <a href="https://www.rottentomatoes.com/m/amelie_plain" data-qa="info-name" slot="title">Amelie</a>
+            </search-page-media-row>
+            <search-page-media-row release-year="2026" tomatometer-score="92">
+              <a href="https://www.rottentomatoes.com/m/amelie" data-qa="info-name" slot="title">Amélie</a>
+            </search-page-media-row>
+            """) : Html("<script id=\"media-scorecard-json\">{}</script>"));
+
+        var scores = await CreateClient(handler).GetScoresAsync(PremiereMediaType.Movie, "Am\u00E9lie", 2026, wikidataId: null, CancellationToken.None);
+
+        Assert.Equal(92, scores.CriticScore);
+    }
+
+    [Theory]
+    [InlineData("\u65e5\u672c\u8a9e")]
+    [InlineData("\u65e5\u672c 2")]
+    public async Task ATitleInAnotherScriptIsNeverSearchedByName(string title)
     {
         var handler = new StubHttpMessageHandler(_ => Html("<p>Nothing here</p>"));
         var client = new RottenTomatoesClient(
@@ -449,7 +469,7 @@ public sealed class RottenTomatoesClientIntegrationTests
             new MemoryCache(new MemoryCacheOptions()), Microsoft.Extensions.Options.Options.Create(new RottenTomatoesOptions()),
             NullLogger<RottenTomatoesClient>.Instance, new CountingWikimediaClient());
 
-        await client.GetScoresAsync(PremiereMediaType.Movie, "\u65e5\u672c\u8a9e", 2026, "QExample", CancellationToken.None);
+        await client.GetScoresAsync(PremiereMediaType.Movie, title, 2026, "QExample", CancellationToken.None);
 
         Assert.DoesNotContain(handler.Requests, request => request.Uri.AbsolutePath == "/search");
     }

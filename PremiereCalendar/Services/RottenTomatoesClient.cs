@@ -189,7 +189,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
         var normalizedTitle = NormalizeTitle(title);
         // A title in another script cannot be found by searching; with a Wikidata ID the page is known.
         if (string.IsNullOrWhiteSpace(normalizedTitle)
-            || string.IsNullOrWhiteSpace(wikidataId) && !normalizedTitle.Any(char.IsAsciiLetterOrDigit))
+            || string.IsNullOrWhiteSpace(wikidataId) && !CanSearchByName(normalizedTitle))
         {
             ProviderOutcomeDiagnostics.Record(_telemetry, "rottentomatoes", "skipped", "not_applicable");
             return new(RottenTomatoesScores.Empty, true, new("not_applicable"));
@@ -243,7 +243,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
                 var pageScope = ProviderRefreshScope.Current ?? ProviderRefreshScope.Create();
                 var hasIdentifierContext = !string.IsNullOrWhiteSpace(wikidataId);
                 var scores = await TryGetScoresByWikidataIdAsync(mediaType, wikidataId, token, forceRefresh, forceIdentifierRefresh, fetchOutcome, pageScope);
-                if (!scores.HasAnyScore && ShouldSearchByTitle(mediaType, year, hasIdentifierContext) && normalizedTitle.Any(char.IsAsciiLetterOrDigit))
+                if (!scores.HasAnyScore && ShouldSearchByTitle(mediaType, year, hasIdentifierContext) && CanSearchByName(normalizedTitle))
                 {
                     var searchOutcome = new FetchOutcome();
                     scores = await TrackStageAsync("search_fallback", () => SearchAndFetchScoresAsync(
@@ -607,6 +607,16 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
             .ToArray();
         if (exactMatches.Length == 0)
         {
+            // "Shogun" is listed for "Sh\u014Dgun"; only when no listing has the title as written.
+            var folded = WithoutLatinAccents(normalizedTitle);
+            exactMatches = results
+                .Where(result => result.MediaType == mediaType
+                    && string.Equals(WithoutLatinAccents(NormalizeTitle(result.Title)), folded, StringComparison.Ordinal))
+                .ToArray();
+        }
+
+        if (exactMatches.Length == 0)
+        {
             return null;
         }
 
@@ -874,12 +884,32 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
 
     private static string NormalizeTitle(string value)
     {
-        // "Shogun" is listed for "Sh\u014Dgun": Latin accents do not count, other scripts keep their letters.
-        var letters = WebUtility.HtmlDecode(value).Normalize(NormalizationForm.FormD)
-            .Where(character => character is < '\u0300' or > '\u036F');
-        var normalized = string.Concat(letters).Normalize(NormalizationForm.FormC).ToLowerInvariant();
+        var normalized = WebUtility.HtmlDecode(value).Normalize(NormalizationForm.FormC).ToLowerInvariant();
         normalized = NonAlphaNumericRegex().Replace(normalized, " ");
         return WhitespaceRegex().Replace(normalized, " ").Trim();
+    }
+
+    // Marks on Latin letters only: in other scripts they make a different letter.
+    private static string WithoutLatinAccents(string value)
+    {
+        var letters = new StringBuilder(value.Length);
+        var latin = false;
+        foreach (var character in value.Normalize(NormalizationForm.FormD))
+        {
+            if (latin && character is >= '\u0300' and <= '\u036F') continue;
+            latin = char.IsAsciiLetter(character);
+            letters.Append(character);
+        }
+
+        return letters.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    // Rotten Tomatoes lists English titles: one written in another script is not found by searching.
+    private static bool CanSearchByName(string normalizedTitle)
+    {
+        var folded = WithoutLatinAccents(normalizedTitle);
+        return folded.Any(char.IsAsciiLetter)
+            || folded.Any(char.IsAsciiDigit) && !folded.Any(char.IsLetter);
     }
 
     private sealed record RottenTomatoesSearchResult(
