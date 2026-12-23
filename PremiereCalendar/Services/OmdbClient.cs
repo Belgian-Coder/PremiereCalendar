@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json;
@@ -388,6 +389,36 @@ public sealed class OmdbClient : IOmdbClient
             ? null
             : await _cacheStore.GetAsync(imdbId, cancellationToken);
         return persisted is not null && IsVerifiedResponse(persisted.Item) ? persisted : null;
+    }
+
+    public async Task<ProviderRefreshResult<OmdbItem?>> RefreshByImdbIdAsync(string imdbId, CancellationToken cancellationToken)
+    {
+        var settings = await GetEffectiveSettingsAsync(cancellationToken);
+        if (settings.Enabled && !string.IsNullOrWhiteSpace(settings.ApiKey) && !string.IsNullOrWhiteSpace(imdbId)
+            && await GetPersistedAsync(imdbId, cancellationToken) is { } saved
+            && _timeProvider.GetUtcNow() - saved.CachedAtUtc < ScoresStayFor(saved.Item))
+        {
+            ProviderOutcomeDiagnostics.Record(_telemetry, "omdb", saved.Item.Response == "False" ? "absent" : "completed", "cached_response", true);
+            return new(saved.Item, true);
+        }
+        return await GetByImdbIdWithStatusAsync(imdbId, cancellationToken, forceRefresh: true);
+    }
+
+    // Scores move around the release and hardly before or long after it. Asking every cached title every day can use up
+    // the free 1,000 lookups, and then new titles get no scores at all.
+    private TimeSpan ScoresStayFor(OmdbItem item)
+    {
+        if (!DateOnly.TryParseExact(item.Released, "dd MMM yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var released))
+            return TimeSpan.FromDays(3);
+        var age = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime).DayNumber - released.DayNumber;
+        return age switch
+        {
+            < -7 => TimeSpan.FromDays(7),
+            <= 7 => TimeSpan.Zero,
+            <= 30 => TimeSpan.FromDays(3),
+            <= 365 => TimeSpan.FromDays(7),
+            _ => TimeSpan.FromDays(30)
+        };
     }
 
     private bool IsFresh(OmdbCacheEntry? entry)

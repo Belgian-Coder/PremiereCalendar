@@ -125,6 +125,45 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(expected, new ItemEnrichmentSnapshot(record, stored, null).Rebase(item, metadataChanged: false).PosterUrl);
     }
 
+    [Theory]
+    [InlineData(false, 1, 0)]
+    [InlineData(true, 0, 1)]
+    public async Task OnlyAnAskedRefreshInsistsOnANewOmdbAnswer(bool asked, int routine, int forced)
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var filters = new CalendarFilters { ShowSeries = false };
+        await CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"), itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: filters);
+        clock.Advance(TimeSpan.FromHours(25));
+        var omdb = new RoutineCountingOmdb();
+
+        await CreateService(ItemCacheMovie(date), omdb: omdb, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, forceRefresh: asked, filters: filters);
+
+        Assert.Equal((routine, forced), (omdb.Routine, omdb.Forced));
+    }
+
+    private sealed class RoutineCountingOmdb : IOmdbClient
+    {
+        public int Routine;
+        public int Forced;
+
+        public Task<OmdbItem?> GetByImdbIdAsync(string imdbId, CancellationToken cancellationToken, bool forceRefresh = false)
+        {
+            if (forceRefresh) Interlocked.Increment(ref Forced);
+            return Task.FromResult<OmdbItem?>(new OmdbItem { Response = "True", ImdbRating = "7.2" });
+        }
+
+        public Task<ProviderRefreshResult<OmdbItem?>> RefreshByImdbIdAsync(string imdbId, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Routine);
+            return Task.FromResult(new ProviderRefreshResult<OmdbItem?>(new OmdbItem { Response = "True", ImdbRating = "7.2" }, true));
+        }
+    }
+
     [Fact]
     public async Task ATitleThatGetsAnImdbIdDuringAnOmdbWaitIsStillAskedLater()
     {

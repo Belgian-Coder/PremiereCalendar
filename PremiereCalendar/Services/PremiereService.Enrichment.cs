@@ -880,7 +880,9 @@ public sealed partial class PremiereService
 
         try
         {
-            var outcome = await _omdbClient.GetByImdbIdWithStatusAsync(imdbId, cancellationToken, forceRefresh);
+            var outcome = attempt is { ExplicitForceRefresh: false }
+                ? await _omdbClient.RefreshByImdbIdAsync(imdbId, cancellationToken)
+                : await _omdbClient.GetByImdbIdWithStatusAsync(imdbId, cancellationToken, forceRefresh);
             var omdbItem = outcome.Value;
             if (outcome.Successful && (outcome.Failure?.Reason is "disabled" or "not_configured" or "not_applicable") && attempt is not null)
             {

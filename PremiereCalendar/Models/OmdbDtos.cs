@@ -10,6 +10,9 @@ public sealed record OmdbItem
     [JsonPropertyName("Error")]
     public string? Error { get; init; }
 
+    [JsonPropertyName("Released")]
+    public string? Released { get; init; }
+
     [JsonPropertyName("imdbRating")]
     public string? ImdbRating { get; init; }
 
