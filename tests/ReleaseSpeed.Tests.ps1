@@ -271,5 +271,25 @@ foreach ($secret in 'Sources.Tmdb.BearerToken', 'Sources.Simkl.ClientSecret', 'S
 $initialize = Get-Content -LiteralPath (Join-Path $root 'eng/release/Initialize-Release.ps1') -Raw
 Assert-Speed ([regex]::Matches($initialize, "'(aquasec/trivy|anchore/syft):[^'@]+@sha256:[0-9a-f]{64}'").Count -eq 2) 'The scanner images are not pinned by digest.'
 
+# --- closure: an interrupted copy resumes, a different file is refused, only labelled restore resources are removed
+$closed = Join-Path $work 'closed'; $nas = Join-Path $work 'nas'; $null = New-Item -ItemType Directory -Path $closed, $nas
+Set-Content -LiteralPath (Join-Path $closed 'a.txt') -Value 'evidence'
+Set-Content -LiteralPath (Join-Path $closed 'SHA256SUMS') -Value "$(Get-FileSha256 (Join-Path $closed 'a.txt'))  a.txt"
+Set-Content -LiteralPath (Join-Path $nas 'a.txt.partial') -Value 'evid'
+Copy-ReleaseArtifacts $closed $nas @(Get-ReleaseChecksummedFiles $closed)
+Assert-Speed ((Get-FileSha256 (Join-Path $nas 'a.txt')) -eq (Get-FileSha256 (Join-Path $closed 'a.txt')) -and -not (Test-Path (Join-Path $nas 'a.txt.partial'))) 'An interrupted copy did not resume.'
+Set-Content -LiteralPath (Join-Path $nas 'a.txt') -Value 'other'
+Assert-Speed (Test-Refused { Copy-ReleaseArtifacts $closed $nas @('a.txt') } 'refusing to overwrite') 'A different NAS file was overwritten.'
+Set-Content -LiteralPath (Join-Path $closed 'a.txt') -Value 'changed'
+Assert-Speed (Test-Refused { Get-ReleaseChecksummedFiles $closed } 'changed or is missing') 'A changed closed bundle was accepted.'
+$script:Removed = [Collections.Generic.List[string]]::new()
+function Invoke-ReleaseDockerClient { param([string[]] $DockerArguments, [double] $CallLimit, [switch] $CaptureOutput, $StandardErrorWriter)
+    $label = if ($DockerArguments[0] -eq 'container') { 'restore-mine' } else { 'restore-other' }
+    [pscustomobject]@{ ExitCode = 0; Output = "id-$($DockerArguments[0]) $label`n" } }
+function Invoke-LocalDocker { $script:Removed.Add($args -join ' ') }
+$report = @(Remove-ReleaseRestoreResources ([pscustomobject]@{ BundleName = 'mine'; Prefix = 'p' }))
+Assert-Speed (($script:Removed -join ';') -ceq 'rm -f id-container' -and ($report -join ';') -like '*Not removed (label is not restore-mine): network p_restore_net*') 'Restore cleanup touched a resource without this bundle''s label or did not name it.'
+Remove-Item Function:\Invoke-ReleaseDockerClient, Function:\Invoke-LocalDocker
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."

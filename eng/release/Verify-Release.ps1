@@ -12,13 +12,13 @@ release configuration: version, source revision, schema, healthy database, zero 
 failures and logging failures. It also checks that the persisted stack revision is one higher than before, pins the new
 digest and that the Compose file on the NAS disk pins it too. Each request is retried (the first request right after an
 activation can time out); evidence is written only when every check passed, so a failed pass can simply be repeated.
-With -AllowMutation the Brussels time-zone file is also checked inside the container (a read-only Portainer exec POST).
+The Brussels time-zone file is checked inside the container through a read-only Portainer exec POST, so -AllowMutation is required.
 
 .PARAMETER Bundle
 Full path of the release bundle.
 
 .PARAMETER AllowMutation
-Optional: permits the read-only exec POST for the time-zone file check.
+Required: permits the read-only exec POST for the time-zone file check.
 
 .EXAMPLE
 pwsh -File D:\Projects\PremiereCalendar\eng\release\Verify-Release.ps1 -Bundle D:\Projects\PremiereCalendar\artifacts\release\1.2.20 -AllowMutation
@@ -50,10 +50,11 @@ $plan = @(
     "GET /health/version, /health/ready, / and /_framework/blazor.web.js on $($cfg.directUrl) and $($cfg.privateUrl) ($RequestAttempts attempts, $RequestTimeoutSeconds s each)",
     "version $($cfg.version), schema $($cfg.databaseSchemaVersion), healthy database, zero dropped events / writer failures / logging failures",
     "Stack $($cfg.stackId) at revision $expectedRevisionAfter pins the new digest; the compose file under $($cfg.composeRoot) pins it too",
-    $(if ($AllowMutation) { 'Time-zone file check through a read-only exec POST' } else { 'Time-zone file check skipped (needs -AllowMutation)' }),
+    'Time-zone file check through a read-only exec POST (needs -AllowMutation)',
     'Write the evidence only when everything passed')
 if (Show-ReleasePlan -Title "Verify-Release $($ctx.BundleName)" -Step $plan) { return }
 
+if (-not $AllowMutation) { throw 'Closure requires the time-zone file check, a read-only exec POST; run this step with -AllowMutation.' }
 Assert-FilesAbsent $outputs
 $build = Read-Json (Join-Path $ctx.Bundle 'build-metadata.json')
 $audit = Read-Json (Join-Path $ctx.Bundle "release-$($cfg.version)-audit.json")
@@ -112,11 +113,7 @@ $source = Invoke-ReleaseApi -Path "/api/stacks/$($cfg.stackId)/file"
 if ($stack.StackFileVersion -ne $expectedRevisionAfter -or -not $source.StackFileContent.Contains($expectedDigest)) { throw 'The persisted stack revision or pin differs from the activation.' }
 $composePath = Join-Path $cfg.composeRoot "$($cfg.stackId)\v$expectedRevisionAfter\docker-compose.yml"
 if (-not (Get-Content -LiteralPath $composePath -Raw).Contains($expectedDigest)) { throw 'The persisted Compose file on the NAS disk does not pin the new digest.' }
-$zoneChecked = $false
-if ($AllowMutation) {
-    $null = Invoke-ReleaseExec -Container $cfg.appContainer -Directory $ctx.Private -Tag "$($ctx.Prefix)-verify-zone-present" -Command @('test', '-f', '/usr/share/zoneinfo/Europe/Brussels')
-    $zoneChecked = $true
-}
+$null = Invoke-ReleaseExec -Container $cfg.appContainer -Directory $ctx.Private -Tag "$($ctx.Prefix)-verify-zone-present" -Command @('test', '-f', '/usr/share/zoneinfo/Europe/Brussels')
 
 Write-NewJson -Path (Join-Path $ctx.Installed 'containers-after.json') -Object @($after) -Depth 8
 Write-NewJson -Path (Join-Path $ctx.Installed 'health-direct.json') -Object $healthDocuments['direct'] -Depth 8
@@ -124,6 +121,6 @@ Write-NewJson -Path (Join-Path $ctx.Installed 'health-private.json') -Object $he
 Write-NewJson -Path (Join-Path $ctx.Installed 'http-checks.json') -Object $httpChecks
 $summary = [ordered]@{
     Version = $cfg.version; Schema = $cfg.databaseSchemaVersion; StackRevision = $expectedRevisionAfter; HttpChecks = $httpChecks.Count
-    DatabaseAndBackupUnchanged = $true; RuntimeHardeningPassed = $true; BrusselsZoneChecked = $zoneChecked; VerifiedUtc = [DateTimeOffset]::UtcNow.ToString('O') }
+    DatabaseAndBackupUnchanged = $true; RuntimeHardeningPassed = $true; BrusselsZoneChecked = $true; VerifiedUtc = [DateTimeOffset]::UtcNow.ToString('O') }
 Write-NewJson -Path (Join-Path $ctx.Installed 'verification.json') -Object $summary
 $summary | ConvertTo-Json

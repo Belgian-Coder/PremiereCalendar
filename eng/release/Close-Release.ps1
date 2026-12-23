@@ -14,7 +14,8 @@ health, HTTP checks, verification summary, the optional persisted-setting receip
     <Bundle>\release.json and <Bundle>\SHA256SUMS,
   * with -AllowNasWrite: copies the bundle to <nasReleaseRoot>\<bundle name> and reads every file back to compare
     SHA-256 (an existing different file is never overwritten).
-Existing closure artifacts are never overwritten. Raw backup, configuration and restore payloads stay private.
+Existing closure artifacts are never overwritten. An interrupted NAS copy resumes when
+the script is run again with -AllowNasWrite. Finally the labelled restore-check container and network are removed. Raw backup, configuration and restore payloads stay private.
 
 The canonical NAS infrastructure documents are a separate, explicitly approved step: see docs\Releasing.md and
 eng\release\nas-docs.
@@ -53,9 +54,23 @@ $plan = @(
     'Write the allow-listed public backup summary; reject any restricted backup locator in public JSON',
     "Copy eng\release to $($ctx.Bundle)\operations (an existing different copy stops the run)",
     "Write $recordInRepo, $releaseJson and $sums (SHA-256 of every bundle file)",
-    $(if ($AllowNasWrite) { "Copy the bundle to $nasTarget with SHA-256 readback of every file" } else { 'No NAS copy (needs -AllowNasWrite)' }))
+    $(if ($AllowNasWrite) { "Copy the bundle to $nasTarget with SHA-256 readback of every file (resumes an interrupted copy)" } else { 'No NAS copy (needs -AllowNasWrite)' }),
+    "Remove the restore-check container and network labelled for this bundle, or name what is left")
 if (Show-ReleasePlan -Title "Close-Release $($ctx.BundleName)" -Step $plan) { return }
 
+function Complete-Closure {
+    $script:ReleaseStepClock.Restart()
+    Remove-ReleaseRestoreResources -Context $ctx | ForEach-Object { Write-Host $_ }
+}
+
+# A closure whose NAS copy was interrupted resumes with the files it checksummed; no gate evidence is rewritten.
+if ($AllowNasWrite -and (Test-Path -LiteralPath $releaseJson) -and (Test-Path -LiteralPath $sums) -and (Test-Path -LiteralPath $recordInRepo)) {
+    $files = @(Get-ReleaseChecksummedFiles -Bundle $ctx.Bundle)
+    Copy-ReleaseArtifacts -Source $ctx.Bundle -Target $nasTarget -RelativePath $files
+    Write-Host "Resumed the NAS copy of the closed release: $($files.Count) files verified."
+    Complete-Closure
+    return
+}
 Assert-FilesAbsent @($releaseJson, $sums, $recordInRepo, $bundleNotes, $publicBackupFile)
 $build = Read-Json (Join-Path $ctx.Bundle 'build-metadata.json')
 Assert-ReleaseSourceEvidence -Context $ctx -ExpectedRevision $build.sourceRevision
@@ -76,7 +91,7 @@ $http = @(Read-Json (Join-Path $ctx.Installed 'http-checks.json'))
 $verification = Read-Json (Join-Path $ctx.Installed 'verification.json')
 $expectedRevisionAfter = [int]$cfg.expectedStackRevision + 1
 if ($activation.SourceRevision -ne $build.sourceRevision -or $activation.ImageConfigurationDigest -ne $imageDigest -or $activation.StackFileVersion -ne $expectedRevisionAfter) { throw 'The activation record differs from the accepted image/source/stack revision.' }
-if ($verification.StackRevision -ne $expectedRevisionAfter -or -not $verification.DatabaseAndBackupUnchanged -or -not $verification.RuntimeHardeningPassed) { throw 'The installed verification summary is incomplete.' }
+if ($verification.StackRevision -ne $expectedRevisionAfter -or -not $verification.DatabaseAndBackupUnchanged -or -not $verification.RuntimeHardeningPassed -or $verification.BrusselsZoneChecked -ne $true) { throw 'The installed verification summary is incomplete.' }
 $beforeApp = $before | Where-Object Name -eq "/$($cfg.appContainer)"
 if ($beforeApp.Image -ne $cfg.oldImageDigest) { throw 'The preserved pre-upgrade app is not the accepted previous image.' }
 foreach ($health in @($healthPrivate, $healthDirect)) {
@@ -152,16 +167,9 @@ Write-NewText -Path $sums -Text ((@($files | ForEach-Object { (Get-FileSha256 $_
 
 $copied = 0
 if ($AllowNasWrite) {
-    foreach ($file in (@($files) + (Get-Item -LiteralPath $sums))) {
-        $relative = [IO.Path]::GetRelativePath($ctx.Bundle, $file.FullName)
-        $target = Join-Path $nasTarget $relative
-        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-        $hash = Get-FileSha256 $file.FullName
-        if (Test-Path -LiteralPath $target) { if ((Get-FileSha256 $target) -ne $hash) { throw "An existing NAS release artifact differs; refusing to overwrite: $relative" } }
-        else { Copy-Item -LiteralPath $file.FullName -Destination $target }
-        if ((Get-FileSha256 $target) -ne $hash) { throw "The NAS readback SHA-256 differs: $relative" }
-        $copied++
-    }
+    $relativePaths = @(@($files) + (Get-Item -LiteralPath $sums) | ForEach-Object { [IO.Path]::GetRelativePath($ctx.Bundle, $_.FullName) })
+    Copy-ReleaseArtifacts -Source $ctx.Bundle -Target $nasTarget -RelativePath $relativePaths
+    $copied = $relativePaths.Count
 }
 [pscustomobject]@{
     Version = $v; SourceRevision = $build.sourceRevision; ImageConfigurationDigest = $imageDigest

@@ -6,8 +6,8 @@ Step 2a: creates the isolated, empty PostgreSQL that the fresh backup is restore
 .DESCRIPTION
 Runs only in the local WSL Docker engine (never the NAS engine). Creates one uniquely named internal network with an
 explicit /24 subnet and one read-only, tmpfs-only PostgreSQL container without published ports or persistent mounts.
-It refuses name collisions and never cleans up automatically; Close-Release.ps1 does not depend on it afterwards.
-Remove the two resources yourself after the release is closed (docker rm -f, docker network rm).
+It refuses name collisions. Close-Release.ps1 removes the two labelled resources after the closure, or names them
+when it cannot.
 
 .PARAMETER Bundle
 Full path of the release bundle created by Initialize-Release.ps1.

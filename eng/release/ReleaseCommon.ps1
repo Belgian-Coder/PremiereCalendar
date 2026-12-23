@@ -562,6 +562,57 @@ function Complete-ReleaseActivation {
     $public
 }
 
+function Copy-ReleaseArtifacts {
+    # Resumable copy: a file is copied beside its final name and renamed once it reads back equal, so an interrupted
+    # run leaves only a .partial file (replaced next time). An existing different final file is never overwritten.
+    param([Parameter(Mandatory)][string] $Source, [Parameter(Mandatory)][string] $Target, [Parameter(Mandatory)][string[]] $RelativePath)
+    foreach ($relative in $RelativePath) {
+        $file = Join-Path $Source $relative
+        $destination = Join-Path $Target $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+        $hash = Get-FileSha256 $file
+        if (Test-Path -LiteralPath $destination) { if ((Get-FileSha256 $destination) -ne $hash) { throw "An existing NAS release artifact differs; refusing to overwrite: $relative" } }
+        else {
+            Copy-Item -LiteralPath $file -Destination "$destination.partial" -Force
+            if ((Get-FileSha256 "$destination.partial") -ne $hash) { throw "The NAS readback SHA-256 differs: $relative" }
+            Move-Item -LiteralPath "$destination.partial" -Destination $destination
+        }
+        if ((Get-FileSha256 $destination) -ne $hash) { throw "The NAS readback SHA-256 differs: $relative" }
+    }
+}
+
+function Get-ReleaseChecksummedFiles {
+    # The files listed in <Bundle>\SHA256SUMS plus that file, after proving that none changed since closure.
+    param([Parameter(Mandatory)][string] $Bundle)
+    foreach ($line in @(Get-Content -LiteralPath (Join-Path $Bundle 'SHA256SUMS') | Where-Object { $_ })) {
+        if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'SHA256SUMS is malformed; the closure was not completed.' }
+        $expected = $Matches[1]; $relative = $Matches[2]
+        if ((Get-FileSha256 (Join-Path $Bundle $relative)) -ne $expected) { throw "A closed bundle file changed or is missing: $relative" }
+        $relative
+    }
+    'SHA256SUMS'
+}
+
+function Remove-ReleaseRestoreResources {
+    # Removes exactly the restore-check container and network that carry this bundle's label. Never fails the caller:
+    # it returns a line that says what was removed or what is left to remove.
+    param([Parameter(Mandatory)] $Context)
+    $label = "restore-$($Context.BundleName)"
+    foreach ($item in @(@{ Kind = 'container'; Name = "$($Context.Prefix)_restore_db"; Labels = '.Config.Labels'; Remove = @('rm', '-f') },
+            @{ Kind = 'network'; Name = "$($Context.Prefix)_restore_net"; Labels = '.Labels'; Remove = @('network', 'rm') })) {
+        try {
+            $probe = Invoke-ReleaseDockerClient -DockerArguments @($item.Kind, 'inspect', '--format', "{{.Id}} {{index $($item.Labels) `"premierecalendar.validation`"}}", $item.Name) -CallLimit 60 -CaptureOutput -StandardErrorWriter ([IO.TextWriter]::Null)
+            if ($probe.ExitCode -ne 0) { "Not removed (not found or Docker unavailable): $($item.Kind) $($item.Name)"; continue }
+            $id, $found = ([string]$probe.Output).Trim() -split ' ', 2
+            if ($found -cne $label) { "Not removed (label is not $label): $($item.Kind) $($item.Name)"; continue }
+            $remove = $item.Remove + $id
+            $null = Invoke-LocalDocker @remove
+            "Removed restore $($item.Kind) $($item.Name)"
+        }
+        catch { "Not removed: $($item.Kind) $($item.Name) ($($_.Exception.Message))" }
+    }
+}
+
 function Get-AppDatabaseStartupBlockers {
     # Settings lines ("KEY=value" environment entries or "KEY: value" Compose lines) that make 1.2.20+ refuse to start:
     # a non-empty AppDatabase Path (SQLite) or a Provider other than PostgreSql. Returns one message per blocker.
