@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -102,8 +103,12 @@ public sealed class TvmazeClient : ITvmazeClient
         bool forceRefresh = false)
         => (await SearchShowByNameWithStatusAsync(title, cancellationToken, forceRefresh)).Value;
 
-    public async Task<ProviderRefreshResult<TvmazeShow?>> SearchShowByNameWithStatusAsync(
+    public Task<ProviderRefreshResult<TvmazeShow?>> SearchShowByNameWithStatusAsync(
         string title, CancellationToken cancellationToken, bool forceRefresh = false)
+        => SearchShowByNameAroundAsync(title, null, cancellationToken, forceRefresh);
+
+    public async Task<ProviderRefreshResult<TvmazeShow?>> SearchShowByNameAroundAsync(
+        string title, int? premiereYear, CancellationToken cancellationToken, bool forceRefresh = false)
     {
         var settings = await GetEffectiveSettingsAsync(cancellationToken);
         if (!settings.Enabled || string.IsNullOrWhiteSpace(title))
@@ -117,7 +122,7 @@ public sealed class TvmazeClient : ITvmazeClient
             return new(null, true, new("not_applicable"));
         }
 
-        var partition = OptionalProviderResponseCache.Partition(_httpClient.BaseAddress, "", $"search:{normalizedTitle}");
+        var partition = OptionalProviderResponseCache.Partition(_httpClient.BaseAddress, "", $"search:{normalizedTitle}" + (premiereYear is null ? "" : $":{premiereYear}"));
         return await _responses.GetAsync<TvmazeShow?>("tvmaze", partition, forceRefresh, TimeSpan.FromDays(7),
             async token =>
             {
@@ -128,7 +133,12 @@ public sealed class TvmazeClient : ITvmazeClient
                     var results = await response.Content.ReadFromJsonAsync<IReadOnlyList<TvmazeSearchResult>>(JsonOptions, token);
                     if (results is null || results.Any(result => result?.Show is not { Id: > 0 }))
                         return new(null, false, new("invalid_response", 200));
-                    return new(results.Select(result => result.Show).FirstOrDefault(show => NormalizeTitle(show?.Name) == normalizedTitle), true);
+                    // Several series can have one name: take one that first aired around the asked year, else one without a date.
+                    return new(results.Select(result => result.Show)
+                        .Where(show => NormalizeTitle(show?.Name) == normalizedTitle
+                            && (premiereYear is null || PremieredYear(show) is not { } year || Math.Abs(year - premiereYear.Value) <= 1))
+                        .OrderBy(show => premiereYear is not null && PremieredYear(show) is null)
+                        .FirstOrDefault(), true);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
@@ -137,6 +147,10 @@ public sealed class TvmazeClient : ITvmazeClient
                 }
             }, cancellationToken, show => show is null ? TimeSpan.FromHours(6) : TimeSpan.FromDays(7));
     }
+
+    private static int? PremieredYear(TvmazeShow? show)
+        => DateOnly.TryParseExact(show?.Premiered, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date.Year : null;
 
     public async Task<IReadOnlyList<TvmazeShowImage>> GetShowImagesAsync(
         int showId,

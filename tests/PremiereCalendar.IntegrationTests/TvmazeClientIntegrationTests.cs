@@ -54,6 +54,23 @@ public sealed class TvmazeClientIntegrationTests
     }
 
     [Fact]
+    public async Task ATitleSearchForANewSeriesPassesOverAnOlderOneOfTheSameName()
+    {
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json("""
+            [{"show":{"id":1,"name":"Namesake","premiered":"2005-03-01"}},{"show":{"id":2,"name":"Namesake","premiered":"2026-04-01"}}]
+            """));
+        ITvmazeClient client = CreateClient(handler, enabled: true);
+
+        var recent = await client.SearchShowByNameAroundAsync("Namesake", 2026, CancellationToken.None);
+        var older = await client.SearchShowByNameAroundAsync("Namesake", 2005, CancellationToken.None);
+        var between = await client.SearchShowByNameAroundAsync("Namesake", 2015, CancellationToken.None);
+
+        Assert.Equal(2, recent.Value?.Id);
+        Assert.Equal(1, older.Value?.Id);
+        Assert.Null(between.Value);
+    }
+
+    [Fact]
     public async Task SearchShowByNameAsync_ForceRefreshBypassesCacheForSameRequest()
     {
         var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json(Fixture.Read("tvmaze/search-show-success.json")));

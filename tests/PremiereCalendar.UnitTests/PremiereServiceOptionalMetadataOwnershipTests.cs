@@ -542,6 +542,58 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(before.MetadataFetchedUtc, metadata.ArtworkFetchedUtc);
     }
 
+    // An episode row may have no first episode date, so the year the series started is kept with the title.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATitleSearchRetryDoesNotAttachAnOlderSeriesOfTheSameName(bool storedYear)
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var old = ItemCacheLegacyItem(date, clock) with
+        {
+            CanonicalId = "series:901", MediaType = PremiereMediaType.Series, Type = PremiereItemType.SeriesPremiere
+        };
+        if (storedYear)
+        {
+            await coordinator.ImportAsync([old], CancellationToken.None);
+            SetOptionalOwnershipMetadata(store, metadata => metadata with
+            {
+                OptionalFreshnessTracked = true, AvailabilityComplete = true, TvmazeComplete = false,
+                ArtworkComplete = true, OptionalMetadataComplete = false, FirstAirYear = 2026
+            });
+        }
+        var tmdb = OptionalOwnershipTmdb(date, true, null);
+        tmdb.TvDetailsById[901] = tmdb.TvDetailsById[901] with { FirstAirDate = "2026-11-02" };
+        tmdb.SeasonOneEpisodeOneDatesById.Remove(901);
+        var service = new PremiereService(tmdb, ItemCacheOmdb("7.1"), new NamesakeTvmaze(), new FakeWatchmodeClient(), new NullCalendarCache(),
+            new TrailerSelector(), new RatingMapper(), [], [], Microsoft.Extensions.Options.Options.Create(new PremiereCalendar.Options.TmdbOptions { SourceRegions = [] }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PremiereService>.Instance, itemEnrichmentCache: coordinator);
+
+        var result = Assert.Single(await service.GetPremieresAsync(date, date, CancellationToken.None,
+            filters: new CalendarFilters { ShowMovies = false }));
+
+        Assert.Null(result.TvmazeUrl);
+        Assert.Equal(2026, JsonSerializer.Deserialize<ItemEnrichmentMetadata>(Assert.Single(store.Records.Values).MetadataJson!)!.FirstAirYear);
+    }
+
+    private sealed class NamesakeTvmaze : ITvmazeClient
+    {
+        public Task<TvmazeShow?> LookupShowAsync(int? tvdbId, string? imdbId, CancellationToken cancellationToken, bool forceRefresh = false)
+            => Task.FromResult<TvmazeShow?>(null);
+        public Task<TvmazeShow?> SearchShowByNameAsync(string title, CancellationToken cancellationToken, bool forceRefresh = false)
+            => Task.FromResult<TvmazeShow?>(new TvmazeShow
+                { Id = 5, Name = title, Premiered = "2005-01-01", Url = "https://www.tvmaze.com/shows/5/old" });
+        public Task<IReadOnlyList<TvmazeShowImage>> GetShowImagesAsync(int showId, CancellationToken cancellationToken, bool forceRefresh = false)
+            => Task.FromResult<IReadOnlyList<TvmazeShowImage>>([]);
+        public Task<IReadOnlyList<TvmazeScheduleEpisode>> GetScheduleAsync(DateOnly date, string? country, bool webSchedule,
+            CancellationToken cancellationToken, bool forceRefresh = false) => Task.FromResult<IReadOnlyList<TvmazeScheduleEpisode>>([]);
+        public Task<IReadOnlyList<TvmazeShowUpdate>> GetShowUpdatesAsync(TvmazeUpdateWindow since, CancellationToken cancellationToken, bool forceRefresh = false)
+            => Task.FromResult<IReadOnlyList<TvmazeShowUpdate>>([]);
+    }
+
     [Fact]
     public async Task FailedTmdbDetailsPreserveExistingBackdropAndItsClock()
     {

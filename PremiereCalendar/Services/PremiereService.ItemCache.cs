@@ -269,7 +269,7 @@ public sealed partial class PremiereService
             && (_itemCacheSession.Value?.TvmazeRefreshNeeded(new(discovered.MediaType, discovered.TmdbId)) ?? true))
         {
             var tvmaze = await GetTvSeriesEnrichmentAsync(new TmdbExternalIds { ImdbId = metadata.ImdbId, TvdbId = metadata.TvdbId },
-                discovered.Title, cancellationToken, true, metadata.FirstEpisodeDate?.Year);
+                discovered.Title, cancellationToken, true, metadata.FirstEpisodeDate?.Year ?? metadata.FirstAirYear);
             if (!attempt.TvmazeFailed)
             {
                 if (!attempt.TvmazeSkipped) fetchedTvmazePoster = tvmaze.ImageUrl;
@@ -607,6 +607,7 @@ public sealed partial class PremiereService
         public Task<ExternalRatings>? ExternalRatingsTask;
         public RottenTomatoesScores? TomatoesResult;
         public int? TvmazeShowId;
+        public int? FirstAirYear;
 
         private DateTimeOffset? PreviousMetadataClock(DateTimeOffset? component)
             => PreviousMetadata?.OptionalFreshnessTracked == true ? component : previousMetadataFetchedUtc;
@@ -615,6 +616,7 @@ public sealed partial class PremiereService
         {
             PosterOwnerVerifiedEmpty = item.PosterUrl is not null && PosterOwnerVerifiedEmpty,
             OptionalFreshnessTracked = true,
+            FirstAirYear = FirstAirYear ?? PreviousMetadata?.FirstAirYear,
             AvailabilityOwnedByWatchmode = !AvailabilityFailed && !AvailabilitySkipped
                 ? AvailabilityOwnedByWatchmode ?? PreviousMetadata?.AvailabilityOwnedByWatchmode ?? false
                 : PreviousMetadata?.AvailabilityOwnedByWatchmode ?? false,

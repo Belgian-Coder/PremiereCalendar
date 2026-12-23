@@ -23,6 +23,11 @@ public interface ITvmazeClient
         string title, CancellationToken cancellationToken, bool forceRefresh = false)
         => new(await SearchShowByNameAsync(title, cancellationToken, forceRefresh), true);
 
+    // The search result for a series that first aired around the given year.
+    Task<ProviderRefreshResult<TvmazeShow?>> SearchShowByNameAroundAsync(
+        string title, int? premiereYear, CancellationToken cancellationToken, bool forceRefresh = false)
+        => SearchShowByNameWithStatusAsync(title, cancellationToken, forceRefresh);
+
     async Task<ProviderRefreshResult<IReadOnlyList<TvmazeShowImage>>> GetShowImagesWithStatusAsync(int showId, CancellationToken cancellationToken, bool forceRefresh = false)
         => new(await GetShowImagesAsync(showId, cancellationToken, forceRefresh), true);
 

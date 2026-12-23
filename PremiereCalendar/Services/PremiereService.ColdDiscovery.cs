@@ -271,6 +271,7 @@ public sealed partial class PremiereService
                     previous.Record.MetadataInvalidatedUtc > previous.Record.MetadataFetchedUtc), PremiereMediaType.Series, item.Id, token);
                 if (details is null || !attempt.MetadataSucceeded)
                     return new(null, null, RefreshMetadataClock: false, RefreshRatingsClock: false);
+                if (TryParseTmdbDate(details.FirstAirDate, out var firstAired)) attempt.FirstAirYear = firstAired.Year;
                 var sources = EnrichmentSourceEntries(details, _options.SourceRegions);
                 var runtime = details.EpisodeRunTime.FirstOrDefault(value => value > 0);
                 var poster = BuildImageUrl(_options.PosterSize,

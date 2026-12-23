@@ -234,8 +234,9 @@ public sealed partial class PremiereService
         try
         {
         var ratingsTask = GetExternalRatingsAsync(details?.ExternalIds?.ImdbId, cancellationToken, forceRefresh);
-        var tvmazeTask = GetTvSeriesEnrichmentAsync(details?.ExternalIds, item.Name, cancellationToken, forceRefresh,
-            TryParseTmdbDate(details?.FirstAirDate, out var firstAired) ? firstAired.Year : null);
+        int? firstAirYear = TryParseTmdbDate(details?.FirstAirDate, out var firstAired) ? firstAired.Year : null;
+        if (_itemEnrichmentAttempt.Value is { } yearAttempt) yearAttempt.FirstAirYear = firstAirYear;
+        var tvmazeTask = GetTvSeriesEnrichmentAsync(details?.ExternalIds, item.Name, cancellationToken, forceRefresh, firstAirYear);
         var rottenTomatoesTask = GetRottenTomatoesScoresAsync(
             PremiereMediaType.Series,
             item.Name,
@@ -1291,7 +1292,7 @@ public sealed partial class PremiereService
         {
             try
             {
-                var outcome = await _tvmazeClient.SearchShowByNameWithStatusAsync(title, cancellationToken, forceRefresh);
+                var outcome = await _tvmazeClient.SearchShowByNameAroundAsync(title, premiereYear, cancellationToken, forceRefresh);
                 failed |= !outcome.Successful;
                 if (!outcome.Successful) failure = outcome.Failure;
                 skipped |= outcome.Failure?.Reason is "disabled" or "not_applicable";

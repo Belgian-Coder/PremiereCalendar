@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PremiereCalendar.Models;
 
 namespace PremiereCalendar.Services;
@@ -62,6 +63,9 @@ public sealed record ItemEnrichmentMetadata
     public DateTimeOffset? TvmazeFetchedUtc { get; init; }
     public DateTimeOffset? ArtworkFetchedUtc { get; init; }
     // A provider validation result, not the date of the occurrence being mapped.
+    // The year the series first aired, to tell it from an older one of the same name.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? FirstAirYear { get; init; }
     public bool FirstEpisodeDateChecked { get; init; }
     public DateOnly? FirstEpisodeDate { get; init; }
 
