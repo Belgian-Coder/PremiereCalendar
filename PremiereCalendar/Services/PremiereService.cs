@@ -469,7 +469,9 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
                     end,
                     filters,
                     allowExpired: true,
-                    cancellationToken)
+                    cancellationToken,
+                    // It is shown as incomplete, so the one media week that is cached is better than an error.
+                    requireBothMediaCaches: false)
                 : await TryCreateExpiredCacheUpdateAsync(start, end, cacheKey, filters, refreshError, cancellationToken);
             if (fallbackUpdate is not null)
             {
@@ -731,14 +733,15 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         DateOnly end,
         CalendarFilters? filters,
         bool allowExpired,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireBothMediaCaches = true)
     {
         var cachedItems = await GetSharedMediaCachedItemsAsync(
             start,
             end,
             filters,
             allowExpired,
-            requireBothMediaCaches: true,
+            requireBothMediaCaches,
             cancellationToken);
         if (cachedItems is null)
         {

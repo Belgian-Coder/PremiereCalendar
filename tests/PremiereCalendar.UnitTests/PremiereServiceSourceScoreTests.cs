@@ -62,4 +62,21 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(7.6, item.ImdbScore);
         Assert.Equal(987, item.ImdbVoteCount);
     }
+
+    [Fact]
+    public async Task TheAllViewShowsTheCachedMediaWeekWhenTheOtherOneFailsToLoad()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var series = new FakeTmdbClient { TvItems = [new() { Id = 905, Name = "Cached show", FirstAirDate = date.ToString("yyyy-MM-dd") }] };
+        await DegradedFinalAsync(CreateService(series, calendarCache: files.CreateCache()), date,
+            filters: new CalendarFilters { ShowMovies = false });
+
+        var failing = new FakeTmdbClient { MovieDiscoveryException = new ExternalApiException("TMDb movies failed.") };
+        var final = await DegradedFinalAsync(CreateService(failing, calendarCache: files.CreateCache()), date,
+            filters: new CalendarFilters());
+
+        Assert.True(final.HasSourceErrors);
+        Assert.Equal(905, Assert.Single(final.Items).TmdbId);
+    }
 }
