@@ -102,6 +102,29 @@ public sealed partial class PremiereServiceTests
         Assert.Contains("A new channel", (await LoadAsync("A new channel")).SourceNames);
     }
 
+    [Theory]
+    [InlineData("TMDb poster", "https://tmdb.example/new.jpg")]
+    [InlineData("TMDb backdrop", "https://assets.fanart.tv/poster.jpg")]
+    public void ARecoveredCoverReplacesOnlyAFallbackOfAnOlderSnapshot(string snapshotSource, string expected)
+    {
+        var clock = new ItemCacheClock();
+        var read = clock.GetUtcNow();
+        var record = new ItemEnrichmentRecord(new(PremiereMediaType.Movie, 901), "{}", null, read, null, read, 1, null, null)
+            with { MetadataRevision = 2 };
+        var stored = new ItemEnrichmentMetadata
+        {
+            Title = "Cached movie", PosterUrl = "https://assets.fanart.tv/poster.jpg", ImageSource = "Fanart.tv",
+            ArtworkFetchedUtc = read.AddSeconds(2)
+        };
+        var item = ItemCacheLegacyItem(new DateOnly(2026, 11, 2), clock) with
+        {
+            PosterUrl = "https://tmdb.example/new.jpg", ImageSource = snapshotSource,
+            EnrichmentVersion = new(1, 1, read, null, null)
+        };
+
+        Assert.Equal(expected, new ItemEnrichmentSnapshot(record, stored, null).Rebase(item, metadataChanged: false).PosterUrl);
+    }
+
     [Fact]
     public async Task ATitleThatGetsAnImdbIdDuringAnOmdbWaitIsStillAskedLater()
     {

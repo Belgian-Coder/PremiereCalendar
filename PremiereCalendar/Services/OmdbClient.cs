@@ -434,7 +434,7 @@ public sealed class OmdbClient : IOmdbClient
         => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(settings.ApiKey.Trim())))[..4];
 
     private void LogPause(string reason, DateTimeOffset until)
-        => _logger?.LogWarning("OMDb paused until {Until:u} ({Reason}). This app started {Lookups} OMDb lookups today (UTC) since it started.",
+        => _logger?.LogWarning("OMDb paused until {Until:u} ({Reason}). This app started {Lookups} OMDb lookups since midnight UTC or its last start; retries are not counted.",
             until, reason, _telemetry?.CountOmdbLookups(_timeProvider.GetUtcNow(), 0));
 
     private async Task RecordFailureAsync(HttpResponseMessage response, string error, OmdbSourceSettings settings, CancellationToken cancellationToken)

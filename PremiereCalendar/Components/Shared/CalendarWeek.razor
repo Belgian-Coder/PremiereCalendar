@@ -353,7 +353,7 @@
             return [IsUpdating ? "Loading…" : "Empty"];
         }
 
-        // Two words, not "M 24 / S 24": they sit side by side, or one above the other on a narrow tab.
+        // Words, not "M 24 / S 24": one above the other in the tab.
         var movies = $"{group.MovieCount.ToString(CultureInfo.InvariantCulture)} movie{Plural(group.MovieCount)}";
         var series = $"{group.SeriesCount.ToString(CultureInfo.InvariantCulture)} series";
         return group.MovieCount > 0 && group.SeriesCount > 0 ? [movies, series] : [group.MovieCount > 0 ? movies : series];

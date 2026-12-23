@@ -46,6 +46,7 @@ Arrow keys are ignored while you type in an input field.
 | Watchmode shows no cards | That is expected; Watchmode is used as availability fallback, not broad discovery |
 | IMDb scores are missing | Wait for the IMDb dataset import to finish, then click Refresh sources |
 | Rotten Tomatoes or Metacritic is missing | Enable OMDb with a working API key, then run Backfill scores in Settings |
+| Posters or channels stay missing after adding a key | Titles already saved are asked again within 7 days |
 | IMDb or TVDB IDs are missing | Run Repair IDs in Settings after TMDb is configured |
 | Posters are missing | Check artwork provider settings, then click Refresh sources |
 | Settings do not match `appsettings.json` | The Settings page wins; change values in the app |

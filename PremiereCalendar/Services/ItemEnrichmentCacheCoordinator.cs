@@ -1579,7 +1579,9 @@ internal sealed record ItemEnrichmentSnapshot(ItemEnrichmentRecord Record, ItemE
             };
         }
         // A cover recovered after this snapshot was taken keeps the metadata clock; it still replaces the fallback.
-        if (!metadataChanged && item.EnrichmentVersion is { } seen && seen.MetadataRevision < Record.MetadataRevision
+        // A snapshot that has a real poster keeps it: it may be newer than the stored one.
+        if (!metadataChanged && (item.PosterUrl is null || item.ImageSource == "TMDb backdrop")
+            && item.EnrichmentVersion is { } seen && seen.MetadataRevision < Record.MetadataRevision
             && Metadata is { PosterUrl: { } recovered } && Metadata.ArtworkFetchedUtc > seen.MetadataFetchedUtc)
             applied = applied with { PosterUrl = recovered, ImageSource = Metadata.ImageSource };
         if (Ratings is not null) applied = Ratings.Apply(applied);
