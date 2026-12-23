@@ -39,12 +39,18 @@ public static class HostingExtensions
         app.UseForwardedHeaders();
         app.Use(async (context, next) =>
         {
-            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-            context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-            context.Response.Headers["Content-Security-Policy"] =
-                "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; " +
-                "script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
-                "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: ws: wss:;";
+            // Set as the response starts: the error handler clears headers set earlier. An endpoint's own policy stays.
+            context.Response.OnStarting(() =>
+            {
+                var headers = context.Response.Headers;
+                headers.TryAdd("X-Content-Type-Options", "nosniff");
+                headers.TryAdd("Referrer-Policy", "strict-origin-when-cross-origin");
+                headers.TryAdd("Content-Security-Policy",
+                    "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; " +
+                    "script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
+                    "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: ws: wss:;");
+                return Task.CompletedTask;
+            });
             await next();
         });
         return app;

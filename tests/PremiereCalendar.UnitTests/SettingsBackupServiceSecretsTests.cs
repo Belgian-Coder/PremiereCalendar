@@ -53,6 +53,19 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task ARedactedExportLeavesOutAPasswordInAnAddress()
+    {
+        var settings = SettingsWithSecrets();
+        settings.Sonarr.BaseUrl = "http://admin:address-password@sonarr.local:8989/base";
+        var service = new SettingsBackupService(new FakeSettingsStore(settings), new FakeStateStore(), TimeProvider.System);
+
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+
+        Assert.DoesNotContain("address-password", json, StringComparison.Ordinal);
+        Assert.Contains("http://sonarr.local:8989/base", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RedactedExportRoundTripKeepsStoredSecretsAndRestoresOtherSettings()
     {
         var store = new FakeSettingsStore(SettingsWithSecrets());
@@ -107,6 +120,38 @@ public sealed class SettingsBackupServiceSecretsTests
 
         Assert.Equal("[]", states.Values[CalendarPresetService.StorageKey]);
         Assert.Contains("presets", Assert.Single(notices));
+    }
+
+    [Fact]
+    public async Task ADamagedPresetListIsRefusedAndNothingChanges()
+    {
+        var states = new FakeStateStore();
+        states.Values[CalendarPresetService.StorageKey] = "[{ cut off";
+        var settings = new FakeSettingsStore(SettingsWithSecrets());
+        var service = new SettingsBackupService(settings, states, TimeProvider.System);
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        states.Values[CalendarPresetService.StorageKey] = "[]";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ImportAsync(json, CancellationToken.None));
+
+        Assert.Equal("[]", states.Values[CalendarPresetService.StorageKey]);
+        Assert.Equal(0, settings.SaveCount);
+    }
+
+    [Fact]
+    public async Task ImportingAnOlderBackupKeepsThePresetsSavedSince()
+    {
+        static string Preset(string id) => $$"""{"id":"{{id}}","name":"{{id}}","pageMode":0,"filters":{},"createdUtc":"2026-01-01T00:00:00Z","updatedUtc":"2026-01-01T00:00:00Z"}""";
+        var states = new FakeStateStore();
+        states.Values[CalendarPresetService.StorageKey] = $"[{Preset("old")}]";
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), states, TimeProvider.System);
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        states.Values[CalendarPresetService.StorageKey] = $"[{Preset("old")},{Preset("newer")}]";
+
+        var notices = await service.ImportAsync(json, CancellationToken.None);
+
+        Assert.Equal(["old", "newer"], CalendarPresetService.TryRead(states.Values[CalendarPresetService.StorageKey])!.Select(preset => preset.Id));
+        Assert.Contains("newer", Assert.Single(notices));
     }
 
     [Fact]

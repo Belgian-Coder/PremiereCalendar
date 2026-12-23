@@ -537,7 +537,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             if (!follow)
             {
                 throw new ArrRedirectException(
-                    $"The server sends requests on to {next.GetLeftPart(UriPartial.Authority)}. The API key was not sent there. When that address is right, enter it as the URL.");
+                    $"The server sends requests on to {next.GetComponents(UriComponents.SchemeAndServer, UriFormat.Unescaped)}. The API key was not sent there. When that address is right, enter it as the URL.");
             }
 
             target = next;

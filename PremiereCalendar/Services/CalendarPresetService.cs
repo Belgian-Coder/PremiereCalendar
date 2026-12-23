@@ -148,6 +148,15 @@ public sealed class CalendarPresetService
         }
     }
 
+    /// <summary>Reads a stored or imported preset list; null when the text is not one.</summary>
+    internal static List<CalendarFilterPreset>? TryRead(string json)
+    {
+        try { return JsonSerializer.Deserialize<List<CalendarFilterPreset>>(json, JsonOptions); }
+        catch (JsonException) { return null; }
+    }
+
+    internal static string Write(IEnumerable<CalendarFilterPreset> presets) => JsonSerializer.Serialize(presets, JsonOptions);
+
     private Task SaveAllAsync(List<CalendarFilterPreset> presets, CancellationToken cancellationToken)
     {
         var ordered = presets

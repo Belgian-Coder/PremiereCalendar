@@ -83,6 +83,13 @@ public sealed class SettingsBackupService
         EnsureSettingsSectionsPresent(backupJson);
         EnsureNoNullValues(backup.Settings);
         var importedState = ValidateImportedState(backup.AppState);
+        // Checked before anything is saved: a damaged list would replace the presets with nothing.
+        List<CalendarFilterPreset>? importedPresets = null;
+        if (importedState.TryGetValue(CalendarPresetService.StorageKey, out var presetText)
+            && (importedPresets = CalendarPresetService.TryRead(presetText)) is null)
+        {
+            throw new InvalidOperationException("The filter presets in the backup cannot be read. Nothing was imported.");
+        }
 
         // A redacted backup carries blank secrets, and a full one may still leave some blank. Neither may erase
         // the secrets that are stored today; only a non-blank secret from an envelope that includes secrets replaces one.
@@ -103,6 +110,18 @@ public sealed class SettingsBackupService
                 {
                     importedState[CalendarPresetService.StorageKey] = presets;
                     notices.Add("The file has no filter presets; the ones saved here were kept.");
+                }
+                else if (importedPresets is not null
+                    && await _stateStore.GetValueAsync(CalendarPresetService.StorageKey, cancellationToken) is { } savedText
+                    && CalendarPresetService.TryRead(savedText) is { } saved)
+                {
+                    // Presets saved since the export are not in the file; importing must not delete them.
+                    var newer = saved.Where(preset => importedPresets.All(imported => imported.Id != preset.Id)).ToArray();
+                    if (newer.Length > 0)
+                    {
+                        importedState[CalendarPresetService.StorageKey] = CalendarPresetService.Write(importedPresets.Concat(newer));
+                        notices.Add($"Filter presets saved here and not in the file were kept: {string.Join(", ", newer.Select(preset => preset.Name))}.");
+                    }
                 }
 
                 // Older files carry the record of what was seen. The one kept here stays as it is.
@@ -351,8 +370,8 @@ public sealed class SettingsBackupService
     {
         return settings with
         {
-            Sonarr = settings.Sonarr with { ApiKey = "" },
-            Radarr = settings.Radarr with { ApiKey = "" },
+            Sonarr = settings.Sonarr with { ApiKey = "", BaseUrl = WithoutUserInfo(settings.Sonarr.BaseUrl) },
+            Radarr = settings.Radarr with { ApiKey = "", BaseUrl = WithoutUserInfo(settings.Radarr.BaseUrl) },
             Sources = settings.Sources with
             {
                 Tmdb = settings.Sources.Tmdb with { BearerToken = "" },
@@ -370,6 +389,12 @@ public sealed class SettingsBackupService
             }
         };
     }
+
+    // A name and password typed into the address are secrets too.
+    private static string WithoutUserInfo(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length > 0
+            ? new UriBuilder(uri) { UserName = "", Password = "" }.Uri.ToString()
+            : url;
 
     private sealed record SettingsBackupEnvelope(
         int SchemaVersion,
