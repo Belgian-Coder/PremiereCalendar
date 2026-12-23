@@ -179,6 +179,21 @@ public sealed class CalendarDayWindowConcurrencyTests : BunitContext
         Assert.Empty(component.FindAll("[data-day-window-spacer]"));
     }
 
+    [Fact]
+    public void ACardStaysWhenASecondSourceConfirmsItMidLoad()
+    {
+        var day = new DateOnly(2026, 5, 4);
+        var component = Render<CalendarDay>(parameters => parameters
+            .Add(x => x.Day, day)
+            .Add(x => x.DayId, "premiere-day-20260504")
+            .Add(x => x.Items, Items(1)));
+        var card = component.FindComponent<PremiereCard>().Instance;
+
+        component.Render(parameters => parameters.Add(x => x.Items, [Items(1)[0] with { ExternalCandidateKey = "trakt|1" }]));
+
+        Assert.Same(card, component.FindComponent<PremiereCard>().Instance);
+    }
+
     private IRenderedComponent<CalendarDay> RenderDay()
     {
         var day = new DateOnly(2026, 5, 4);

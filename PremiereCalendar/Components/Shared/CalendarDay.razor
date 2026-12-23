@@ -487,13 +487,15 @@
             .ToArray();
         _partitionVisibleCount = HashCode.Combine(_windowStart, _visibleCount);
 
+        // A card keeps its first key: a source that confirms it mid-load must not rebuild it.
+        var earlierKeys = new Dictionary<string, string>(_cardKeys, StringComparer.Ordinal);
         _cardKeys.Clear();
         _cardOrder.Clear();
         var usedKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in _visibleVerifiedItems.Concat(_visibleUnverifiedItems))
         {
-            var key = string.IsNullOrWhiteSpace(item.ExternalCandidateKey)
-                ? item.CanonicalId
+            var key = earlierKeys.TryGetValue(item.CanonicalId, out var earlier) ? earlier
+                : string.IsNullOrWhiteSpace(item.ExternalCandidateKey) ? item.CanonicalId
                 : $"ext:{item.ExternalCandidateKey}";
             if (!usedKeys.Add(key))
             {

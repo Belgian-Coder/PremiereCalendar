@@ -92,7 +92,7 @@ public sealed partial class PremiereService
             {
                 if (itemSession is not null)
                 {
-                    try { if (!cancellationToken.IsCancellationRequested) await itemSession.FlushAsync(cancellationToken); }
+                    try { if (!cancellationToken.IsCancellationRequested) await itemSession.FlushAsync(cancellationToken, rejectGenerationConflicts: false); }
                     finally { await itemSession.DisposeAsync(); }
                 }
             }

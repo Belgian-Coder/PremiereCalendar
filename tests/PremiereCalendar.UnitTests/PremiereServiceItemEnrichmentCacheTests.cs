@@ -1408,6 +1408,25 @@ public sealed partial class PremiereServiceTests
         Assert.NotNull(item.ExternalCandidateKey);
     }
 
+    [Fact]
+    public async Task TheTmdbRowKeepsThePosterOnlyTheTraktRowFound()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var tmdb = ItemCacheMovie(date);
+        tmdb.MovieDetailsById[901] = new TmdbDetailsWithExtras { Id = 901, Title = "Cached movie", Runtime = 112, OriginalLanguage = "en" };
+        var omdb = ItemCacheOmdb("7.1");
+        omdb.ItemsByImdbId["tt0000901"] = new OmdbItem { Response = "True", ImdbRating = "7.1", Poster = "https://example.test/omdb.jpg" };
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Movie, date, "Cached movie", 901, "tt0000901", null, "Trakt")]
+        };
+
+        var item = Assert.Single(await CreateService(tmdb, omdb: omdb, discoveryProviders: [feed])
+            .GetPremieresAsync(date, date, CancellationToken.None, filters: new CalendarFilters { ShowSeries = false }));
+
+        Assert.Equal("https://example.test/omdb.jpg", item.PosterUrl);
+    }
+
     private static FakeTmdbClient ItemCacheMovie(DateOnly date, bool duplicate = false)
     {
         var item = new TmdbMovieDiscoverItem { Id = 901, Title = "Cached movie", ReleaseDate = date.ToString("yyyy-MM-dd"), OriginalLanguage = "en" };

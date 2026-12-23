@@ -1932,6 +1932,9 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             ExternalProviderId = CoalesceText(target.ExternalProviderId, FirstText(allItems.Select(item => item.ExternalProviderId))),
             ExternalCandidateKey = target.ExternalCandidateKey ?? FirstText(allItems.Select(item => item.ExternalCandidateKey)),
             ExternalUrl = CoalesceText(target.ExternalUrl, FirstText(allItems.Select(item => item.ExternalUrl))),
+            // Only the listed row may have found these at OMDb.
+            Overview = CoalesceText(target.Overview, FirstText(allItems.Select(item => item.Overview))),
+            PosterUrl = CoalesceText(target.PosterUrl, FirstText(allItems.Select(item => item.PosterUrl))),
             ImdbScore = target.ImdbScore ?? FirstDouble(allItems.Select(item => item.ImdbScore)),
             ImdbVoteCount = target.ImdbVoteCount ?? FirstInt(allItems.Select(item => item.ImdbVoteCount)),
             RottenTomatoesScore = target.RottenTomatoesScore ?? FirstInt(allItems.Select(item => item.RottenTomatoesScore)),
