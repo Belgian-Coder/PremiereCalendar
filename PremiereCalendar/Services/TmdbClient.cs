@@ -1064,6 +1064,11 @@ public sealed class TmdbClient : ITmdbClient
         {
             throw new ExternalApiException($"{operation} could not reach TMDb.", ex);
         }
+        catch (IOException ex)
+        {
+            // A streamed body that breaks off halfway is not wrapped by HttpClient.
+            throw new ExternalApiException($"{operation} lost the connection to TMDb.", ex);
+        }
     }
 
     private async Task<T?> ReadJsonContentAsync<T>(HttpContent content, CancellationToken cancellationToken)

@@ -526,6 +526,28 @@ public sealed class TmdbClientIntegrationTests
         Assert.Single(handler.Requests);
     }
 
+    [Fact]
+    public async Task ConnectionLostHalfwayThroughAStreamedAnswerIsAProviderFailure()
+    {
+        var client = CreateTmdbClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new BrokenStream())
+        }), maxPages: 5);
+
+        var failure = await Assert.ThrowsAsync<ExternalApiException>(() => client.GetLastMetadataChangeUtcAsync(
+            PremiereMediaType.Movie, 1, new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 2), CancellationToken.None));
+
+        Assert.IsType<HttpIOException>(failure.InnerException);
+    }
+
+    private sealed class BrokenStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => throw new HttpIOException(HttpRequestError.ResponseEnded);
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => throw new HttpIOException(HttpRequestError.ResponseEnded);
+    }
+
     private static TmdbClient CreateTmdbClient(
         StubHttpMessageHandler handler,
         int maxPages,
