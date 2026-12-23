@@ -1,0 +1,927 @@
+{
+  "schemaVersion": 1,
+  "version": "1.2.35",
+  "tag": "v1.2.35",
+  "sourceRevision": "d570bff0103ba6a8843af9909f80e8059935175f",
+  "createdUtc": "2026-12-23T13:49:25Z",
+  "distribution": "docker-archive",
+  "platform": "linux/amd64",
+  "imageConfigurationDigest": "sha256:b74dd22de0f2651a318112c22a61a9fdc19a5e44e072e2b1babd7f29c50c18d4",
+  "ociIndexDigest": "sha256:9a7ab4d823b778216f8c50973a529db7b2adc27cae2e784f50bb019974114d03",
+  "archive": "premierecalendar-1.2.35.tar",
+  "archiveBytes": 176567296,
+  "archiveSha256": "656c55c9586dcb91ff90300ce889795bc0f39984afabce0204dc933c48d47378",
+  "databaseSchemaVersion": 4,
+  "status": "installed",
+  "acceptance": {
+    "tests": [
+      {
+        "suite": "unit",
+        "passed": 1643,
+        "failed": 0,
+        "skipped": 0,
+        "sourceRevision": "d570bff0103ba6a8843af9909f80e8059935175f",
+        "testedSourceFingerprintsSha256": "072ebb325d892ae7802681bba3403ca7e535a3a7d875308ee4e78c302f1f53f4",
+        "evidence": "test-run.log; tests/",
+        "missingEvidence": []
+      },
+      {
+        "suite": "component",
+        "passed": 418,
+        "failed": 0,
+        "skipped": 0,
+        "sourceRevision": "d570bff0103ba6a8843af9909f80e8059935175f",
+        "testedSourceFingerprintsSha256": "072ebb325d892ae7802681bba3403ca7e535a3a7d875308ee4e78c302f1f53f4",
+        "evidence": "test-run.log; tests/",
+        "missingEvidence": []
+      },
+      {
+        "suite": "integration",
+        "passed": 684,
+        "failed": 0,
+        "skipped": 0,
+        "sourceRevision": "d570bff0103ba6a8843af9909f80e8059935175f",
+        "testedSourceFingerprintsSha256": "072ebb325d892ae7802681bba3403ca7e535a3a7d875308ee4e78c302f1f53f4",
+        "evidence": "test-run.log; tests/",
+        "missingEvidence": []
+      }
+    ],
+    "sourceReview": {
+      "sourceRevision": "d570bff0103ba6a8843af9909f80e8059935175f",
+      "baseCommit": "a254bf8aa0753fe353705ef70aab41fcaec03756",
+      "inputManifestSha256": "42d3f88d69850593146c76f4739be4c6a16c84eb0a193060284f56ac81b60432",
+      "reviewedDiffSha256": "021e27b849f533d2720bf3f7246d0dc4433529f404df2bf925c5fd52df15ec58",
+      "openP0P2": 0,
+      "reviews": [
+        {
+          "model": "claude-opus-5-6",
+          "scope": "full solution at f73afcc, then f73afcc..cabf85d fixes",
+          "effort": "high",
+          "reviewer": "Claude CLI (external launcher, read-only)",
+          "status": "completed",
+          "result": "Full review: fixes in 5 groups. Fix review: 1 P2 and 1 P3, both fixed.",
+          "invocation": "Claude CLI (external launcher, read-only)"
+        },
+        {
+          "model": "codex review tier (Sol)",
+          "scope": "full review at f73afcc, parts loading and enrichment (allowance ran out after two parts)",
+          "effort": "high",
+          "reviewer": "Codex CLI (external launcher, read-only)",
+          "status": "completed",
+          "result": "Findings fixed or deferred.",
+          "invocation": "Codex CLI (external launcher, read-only)"
+        },
+        {
+          "model": "claude-opus-5-6",
+          "scope": "v1.2.34 to 6bda873, release review round 27",
+          "effort": "high",
+          "reviewer": "Claude CLI (external launcher, read-only)",
+          "status": "completed",
+          "result": "P1 accent folding and P3 mixed titles fixed; P2 saved titles deferred; no mouse-wheel defect.",
+          "invocation": "Claude CLI (external launcher, read-only)"
+        }
+      ],
+      "coverageNote": "Antigravity reviewed all eight parts of the full review. The last three commits (fixes of the fix review, browser-guard fix, docs) had no independent review; each code fix has a test that failed before it.",
+      "dispositions": [
+        {
+          "reportedSeverity": "P2",
+          "reviewer": "claude-opus-5-6",
+          "finding": "A finished Refresh sources could be discarded for an older week.",
+          "disposition": "Fixed with a test.",
+          "decidedBy": "release operator (Claude Code session)"
+        },
+        {
+          "reportedSeverity": "P3",
+          "reviewer": "claude-opus-5-6",
+          "finding": "The Source APIs link asked to drop unsaved settings.",
+          "disposition": "Fixed.",
+          "decidedBy": "release operator (Claude Code session)"
+        },
+        {
+          "reportedSeverity": "P2",
+          "reviewer": "claude-opus-5-6",
+          "finding": "Any host name is accepted (DNS rebinding).",
+          "disposition": "Deferred: security setting that needs the owner.",
+          "decidedBy": "release operator (Claude Code session)"
+        }
+      ],
+      "deferredP3": [
+        {
+          "severity": "P3",
+          "status": "deferred",
+          "finding": "A title whose TMDb details always fail keeps its week incomplete."
+        },
+        {
+          "severity": "P3",
+          "status": "deferred",
+          "finding": "A series can fall between two weeks; an old backup over 1 MiB cannot be pasted back."
+        }
+      ]
+    },
+    "scanSummary": {
+      "sourceRevision": "d570bff0103ba6a8843af9909f80e8059935175f",
+      "archiveSha256": "656c55c9586dcb91ff90300ce889795bc0f39984afabce0204dc933c48d47378",
+      "policy": "any vulnerability fails",
+      "trivy": {
+        "results": 4,
+        "vulnerabilities": 0,
+        "countedVulnerabilities": 0,
+        "bySeverity": {},
+        "fixableBySeverity": {},
+        "misconfigurations": 0,
+        "secrets": 0,
+        "database": {
+          "updatedAt": "2026-12-23T07:13:21.357012472Z",
+          "nextUpdate": "2026-12-24T07:13:21.357012036Z",
+          "downloadedAt": "2026-12-23T08:55:05.694069671Z",
+          "checkedAtUtc": "2026-12-23T13:51:08Z",
+          "ageHours": 6.63,
+          "maxAgeHours": 48,
+          "downloadAgeHours": 4.93,
+          "maxDownloadAgeHours": 6,
+          "fresh": true
+        }
+      },
+      "sbom": {
+        "format": "CycloneDX",
+        "specVersion": "1.7",
+        "components": 464
+      },
+      "checks": {
+        "trivyZeroVulnerabilities": true,
+        "trivyZeroMisconfigurations": true,
+        "trivyZeroSecrets": true,
+        "trivyDbFresh": true,
+        "sbomCycloneDxNonempty": true,
+        "archiveIdentityPass": true,
+        "nugetNoVulnerablePackages": true,
+        "nugetAuditDataComplete": true
+      },
+      "allChecksPass": true
+    },
+    "backupCompatibility": {
+      "beforeSchemaVersion": 4,
+      "afterSchemaVersion": 4,
+      "beforePublicTableCounts": {
+        "appparameters": 1300,
+        "calendarfilterusage": 14,
+        "imdbdatasetstate": 3,
+        "imdbratings": 1746178,
+        "itemenrichments": 23862,
+        "omdbcache": 14771,
+        "omdbproviderstate": 3,
+        "provideradaptivestate": 13,
+        "providercachestate": 283288,
+        "providerworkjobs": 1141,
+        "providerworkleases": 0,
+        "schemamigrations": 4,
+        "simklsyncstate": 0,
+        "viewsyncdevices": 351,
+        "viewsyncgroups": 1,
+        "viewsyncgroupstate": 3
+      },
+      "afterPublicTableCounts": {
+        "appparameters": 1300,
+        "calendarfilterusage": 14,
+        "imdbdatasetstate": 3,
+        "imdbratings": 1746178,
+        "itemenrichments": 23862,
+        "omdbcache": 14771,
+        "omdbproviderstate": 3,
+        "provideradaptivestate": 13,
+        "providercachestate": 283288,
+        "providerworkjobs": 1141,
+        "providerworkleases": 0,
+        "schemamigrations": 4,
+        "simklsyncstate": 0,
+        "viewsyncdevices": 351,
+        "viewsyncgroups": 1,
+        "viewsyncgroupstate": 3
+      },
+      "migrationHistory": {
+        "1": {
+          "name": "baseline-current-schema",
+          "checksum": "09bf8d563bf3afdf18c79cbf1931e22268a3b16e215202e420d7c971e3edb6e5"
+        },
+        "2": {
+          "name": "durable-provider-scheduler",
+          "checksum": "d296a5952fccd5272d6ae79a837299ff5cff79c82bb40d5128220f9c9ba166d2"
+        },
+        "3": {
+          "name": "scheduler-leases-and-centralized-stores",
+          "checksum": "ce2f893674ad83eb5f89d1d9eee95642dee7238fe2368bf23d3735b926910a63"
+        },
+        "4": {
+          "name": "normalized-item-enrichment-cache",
+          "checksum": "0e19b8ff266839912986b0e1c4f65c5a70ae973227fb1fa0032ac117a8088458"
+        }
+      },
+      "preferenceFingerprints": {
+        "appparameters": {
+          "rows": 1300,
+          "md5": "a5f2210909e90af9822bf6d40ef9b142"
+        },
+        "calendarfilterusage": {
+          "rows": 14,
+          "md5": "ec3d072cd57f44e1fd693646b4c25df1"
+        },
+        "viewsyncgroups": {
+          "rows": 1,
+          "md5": "5acb8f7b1d53efa13fd05b13baae8698"
+        },
+        "viewsyncdevices": {
+          "rows": 351,
+          "md5": "d8b43d3915b24aafc82ef8d8f196dec3"
+        },
+        "viewsyncgroupstate": {
+          "rows": 3,
+          "md5": "f998495bca1c824dfd5a6f60638afa26"
+        },
+        "simklsyncstate": {
+          "rows": 0,
+          "md5": "d41d8cd98f00b204e9800998ecf8427e"
+        }
+      },
+      "retainedItemEnrichmentsBefore": {
+        "rows": 23862,
+        "md5": "c9d3b83bde298b3dc2427ba599972ed4"
+      },
+      "retainedItemEnrichmentsAfter": {
+        "rows": 23862,
+        "md5": "c9d3b83bde298b3dc2427ba599972ed4"
+      },
+      "tableCountChanges": {},
+      "preferenceFingerprintChanges": {},
+      "checks": {
+        "backupAtExpectedOldSchema": true,
+        "postStartupAtNewSchema": true,
+        "oldMigrationHistoryPreserved": true,
+        "allPreexistingTableCountsPreserved": true,
+        "preferenceFingerprintsPreserved": true,
+        "retainedItemEnrichmentsPresentBeforeAndAfter": true,
+        "retainedItemEnrichmentsUnchanged": true
+      },
+      "allChecksPass": true,
+      "dataPolicy": "Counts, migration metadata, and one-way row fingerprints only; no row payload stored.",
+      "backupSha256": "d3ad73856de4b82f8e3d477ee11b93974c7601f758eedd2e229ababcc79e88ed",
+      "backupBytes": 44901054
+    },
+    "backupRestore": {
+      "version": "1.2.35",
+      "backupSha256": "D3AD73856DE4B82F8E3D477EE11B93974C7601F758EEDD2E229ABABCC79E88ED",
+      "backupBytes": 44901054,
+      "destinationContainer": "pcrel1235candidate1_restore_db",
+      "destinationDatabase": "premierecalendar",
+      "destinationNetwork": "pcrel1235candidate1_restore_net",
+      "destinationInternalNetwork": true,
+      "destinationPersistentMounts": 0,
+      "destinationPublishedPorts": 0,
+      "restoreExitCode": 0,
+      "elapsedMilliseconds": 5865,
+      "inputPipeFailed": false,
+      "timedOut": false,
+      "stdoutBytes": 0,
+      "stderrLineCount": 0,
+      "dataPolicy": "Raw dump streamed read-only; no database payload, configuration or restore output persisted."
+    },
+    "persistedSetting": null,
+    "installedHealth": {
+      "private": "passed",
+      "direct": "passed"
+    },
+    "httpChecks": 8
+  },
+  "installation": {
+    "installedUtc": "2026-12-23T13:52:39.885932284Z",
+    "stackId": 20,
+    "stackFileVersion": 36,
+    "appContainer": "a09895aa6a9e4dca9dcbc2c6e7b90ac68890a69e878643e7cf3cbb20a967bb5e",
+    "previousAppContainer": "661c34379aa66c01ff25cbd4cb1a719992b63d202a38f3f1175bd41cd68a21d4",
+    "databaseContainer": "31908470cdc0c4a59da46fa383ed980e81e0eba6b22e6a2070fc8eaee6ab0f14",
+    "backupContainer": "b477b00ee19619df2e6517d7d8c12b6c8bfa2b289cbb9a30241341346bde5847",
+    "diagnosticDroppedEvents": 0,
+    "diagnosticWriterFailures": 0,
+    "operationalLoggingFailures": 0
+  },
+  "backup": {
+    "PreparedUtc": "2026-12-23T13:49:20.5400137+00:00",
+    "StackId": 20,
+    "StackRevision": 35,
+    "PreviousImage": "sha256:01ff3836ef9a51f176c27161d4f28dd15776ade2b8aaa8dec50c1b9292bb8f88",
+    "DatabaseDumpFileName": "premierecalendar-20261223T134905Z-974.dump",
+    "DatabaseDumpBytes": 44901054,
+    "DatabaseDumpSha256": "d3ad73856de4b82f8e3d477ee11b93974c7601f758eedd2e229ababcc79e88ed",
+    "NativeEntries": 400,
+    "NativeSha256": "d3fa969515942105eb6c3103e13ae597e639b5d56dbc7930944dd2270ff37e4b"
+  },
+  "rollback": {
+    "previousVersion": "1.2.34",
+    "previousImageConfigurationDigest": "sha256:01ff3836ef9a51f176c27161d4f28dd15776ade2b8aaa8dec50c1b9292bb8f88",
+    "previousSchemaVersion": 4,
+    "schemaChanged": false,
+    "appOnlyRollbackSupported": true,
+    "automaticDatabaseRestorePerformed": false
+  },
+  "assets": [
+    {
+      "name": "backup-compat-health.json",
+      "bytes": 1215,
+      "sha256": "920c378edb4c64d2b80983302b6fade8dadd32a4aa1de3ca39e27705fa6030d6"
+    },
+    {
+      "name": "backup-compat-image.json",
+      "bytes": 247,
+      "sha256": "13131b24254a4cee04f7e2ab714d19271c2ab28642098b77f557b9604ad3bb17"
+    },
+    {
+      "name": "backup-compat-security.txt",
+      "bytes": 117,
+      "sha256": "96ba55074a5918f03583fe0843bba840355dad99e8b12b2e1be3efbff865ae87"
+    },
+    {
+      "name": "backup-restore.json",
+      "bytes": 688,
+      "sha256": "9e5adf5e1cbe3d17d30c16d9e2856740569a65820e14d092cf3646f04c703f2a"
+    },
+    {
+      "name": "backup-schema-after.txt",
+      "bytes": 2462,
+      "sha256": "1b27570380cfe20baa4d4e26101eeff1927b34cce8731fbd8b6c692909e6ec9d"
+    },
+    {
+      "name": "backup-schema-before.txt",
+      "bytes": 2462,
+      "sha256": "1b27570380cfe20baa4d4e26101eeff1927b34cce8731fbd8b6c692909e6ec9d"
+    },
+    {
+      "name": "browser-tests/Browser.ctrf.json",
+      "bytes": 35837,
+      "sha256": "ecf66eed0b6de535800e8dabb84b61997fd7c20302bbddc7bfe922072a5c7172"
+    },
+    {
+      "name": "browser-tests/Browser.log",
+      "bytes": 448,
+      "sha256": "c3d3bc9bdd00a3a10904870fd96e70b9c9545a170395f757b4e4279480826893"
+    },
+    {
+      "name": "browser-tests/Browser.source.json",
+      "bytes": 136,
+      "sha256": "f4356de66c80fd82d7aa3c9154eb46f248e6eb99b7b1b8d6aaaadff4c96ef9f2"
+    },
+    {
+      "name": "browser-tests/Browser.trx",
+      "bytes": 49570,
+      "sha256": "c203cfac774c8de6c393c2b13e0747f1d5b31495a587d282b094dda8608b99ca"
+    },
+    {
+      "name": "build-metadata.json",
+      "bytes": 1704,
+      "sha256": "27a55b29767416fb59e6cadc369a80a29b8449e2012544f26d77fa9e2aff9f56"
+    },
+    {
+      "name": "build.log",
+      "bytes": 5300,
+      "sha256": "0304b04d623c6d46f249c9d757970f0ef9aa118250475e9ebafb3b7309915220"
+    },
+    {
+      "name": "gates/backup-compat.log",
+      "bytes": 499,
+      "sha256": "397a54be6cc63ce8373d5db68ea545a91b44c03356c51e2030da2bd1b040ae06"
+    },
+    {
+      "name": "gates/backup-compat.result.json",
+      "bytes": 254,
+      "sha256": "343e4285e5860477ab57b6b427efa6408efe69924ab129dce1907420a6b81987"
+    },
+    {
+      "name": "gates/build.log",
+      "bytes": 1854,
+      "sha256": "340d5a4ad0ac01cef018e8d2924937c7522cfc40bcefd4ac79bdfef391aab6f7"
+    },
+    {
+      "name": "gates/build.result.json",
+      "bytes": 239,
+      "sha256": "d96e75e7edb50c7321640b265fa28279316b1619e1453f3bd9eb2aa172ead6ca"
+    },
+    {
+      "name": "gates/nuget-audit.log",
+      "bytes": 539,
+      "sha256": "b5249e7c832db27b6c01b5351006cc8c7fe22c330df71f60d966d5c5248aa2be"
+    },
+    {
+      "name": "gates/nuget-audit.result.json",
+      "bytes": 251,
+      "sha256": "f86baeb37a6fef6405d006707bb513174105c7c4ee133e6f482ec859c8c15668"
+    },
+    {
+      "name": "gates/restore-init.log",
+      "bytes": 212,
+      "sha256": "0dc4bea948fd5b3a9590799b6f1c66a3b071c9d980d3675b1cbd2eec286c34d6"
+    },
+    {
+      "name": "gates/restore-init.result.json",
+      "bytes": 251,
+      "sha256": "285a4245c55b566425986d99d84204cc0813471d25402ac73f6a1bf53eea0d28"
+    },
+    {
+      "name": "gates/restore.log",
+      "bytes": 685,
+      "sha256": "91e1487418fa78fac07c2759fb44c3a51dde948a8c006462e6ced428eb44d45c"
+    },
+    {
+      "name": "gates/restore.result.json",
+      "bytes": 243,
+      "sha256": "0a724189ca6fdbaff44b62876f5f2f623edd99d033e4591ea215c13efa22bc42"
+    },
+    {
+      "name": "gates/scans.log",
+      "bytes": 1861,
+      "sha256": "62c119674d4e2739d78e445ffb95921573b720f630363253619ee7479f19f49b"
+    },
+    {
+      "name": "gates/scans.result.json",
+      "bytes": 239,
+      "sha256": "8bf1059b8cd804e5a23189eee3af4200376e2cbbf174e78b8c815b3b4e145367"
+    },
+    {
+      "name": "gates/smoke.log",
+      "bytes": 205,
+      "sha256": "c7c47948ae9f557b30921fe4be1ad6186d744f255c0df3f7c321077cb43dfcc8"
+    },
+    {
+      "name": "gates/smoke.result.json",
+      "bytes": 239,
+      "sha256": "5b8672be81d2eed3c6ee6fee765d6879307aedbd0171b8a70c84569d14f73c21"
+    },
+    {
+      "name": "gates/stage-timings.json",
+      "bytes": 3516,
+      "sha256": "2374be5ccd007bbe645b5ad47afe287a597c937f6b32e14e776f0c0779b5c8f8"
+    },
+    {
+      "name": "gates/tests.log",
+      "bytes": 42552,
+      "sha256": "f02e4976d5041af14d3716720647a0bd437435a25a1fac1a1426bcbcc5227d7c"
+    },
+    {
+      "name": "gates/tests.result.json",
+      "bytes": 240,
+      "sha256": "180e12995b45bb90732eafb979117ce5a988a4a57d3e42a2ddc4fa776b084b51"
+    },
+    {
+      "name": "installed/activation-request-pcrel1235candidate1-deploy-20261223T135218156Z-489b1ba0db94413cbd544d9c4c476dac.json",
+      "bytes": 455,
+      "sha256": "098c4c5de7414aa478ee7e8f3d2242e38227667f97b575e12fb477090b773f57"
+    },
+    {
+      "name": "installed/activation.json",
+      "bytes": 592,
+      "sha256": "cc199d59fbc2919b8c54c31e9b01c085028519ea9df0462bcbbecf47390e2843"
+    },
+    {
+      "name": "installed/backup-summary-public.json",
+      "bytes": 508,
+      "sha256": "01e106473a41aabd2ba1a28d66ea5053fa9868e4c15fe5c3b623fdaa944b953f"
+    },
+    {
+      "name": "installed/containers-after.json",
+      "bytes": 894,
+      "sha256": "f6b706ad143c0498f22be3598502a5bca716beaf2fe96b2a2a3f71361ff852ff"
+    },
+    {
+      "name": "installed/containers-before.json",
+      "bytes": 972,
+      "sha256": "4a7d9ccb2bab509efb3635ce6d0614008f417002e56b0b2ee20f2d62a5456c0f"
+    },
+    {
+      "name": "installed/health-direct.json",
+      "bytes": 1492,
+      "sha256": "5df7fb742d15bc8e9cf3d4c1aa3a9c7c8ab5ebd80933b122dac83737f6f4029a"
+    },
+    {
+      "name": "installed/health-private.json",
+      "bytes": 1492,
+      "sha256": "5df7fb742d15bc8e9cf3d4c1aa3a9c7c8ab5ebd80933b122dac83737f6f4029a"
+    },
+    {
+      "name": "installed/http-checks.json",
+      "bytes": 876,
+      "sha256": "59980a7de5fce26466df90704d2eb0dde5b9a3001f988184568986ea1e67a407"
+    },
+    {
+      "name": "installed/image-load-response.ndjson",
+      "bytes": 5546,
+      "sha256": "0f1ff4a1f86c39fe9f0aff9e5e64a8cfff521e3802e60d157906dad12fafa39d"
+    },
+    {
+      "name": "installed/image-load.json",
+      "bytes": 345,
+      "sha256": "27c74450d1eb8ea22d05143ea8dfee0e03a89e29178b5d2842842d54e49051bf"
+    },
+    {
+      "name": "installed/verification.json",
+      "bytes": 249,
+      "sha256": "ba447e38c722d4b0cf466c235e5c218a9560043d757a565ce7cb1afd8db51a81"
+    },
+    {
+      "name": "operations/audit_image_archive.py",
+      "bytes": 5071,
+      "sha256": "1c78c7015ceeebd29ff48e80407f6a4c7915c57113e985b1c0a107f54d2bd13d"
+    },
+    {
+      "name": "operations/Build-Image.ps1",
+      "bytes": 6157,
+      "sha256": "5f4f27df0a6d130d8e6b639506eda35b00601f3ac54431a11a47194b4f836478"
+    },
+    {
+      "name": "operations/Close-Release.ps1",
+      "bytes": 13485,
+      "sha256": "26588ed4bdefc67cb3d607ca8cfd5b537e68b30efe6f2c55ac72630899e7f476"
+    },
+    {
+      "name": "operations/compare_schema_state.py",
+      "bytes": 6033,
+      "sha256": "ed78b7b14455b328e92ffe7dd4c17b6692348245c24564e2994fe1c14ac9206b"
+    },
+    {
+      "name": "operations/Deploy-Release.ps1",
+      "bytes": 13420,
+      "sha256": "5021896c7c849d2ed81d6c4b166278f094d2a585d661b301199680fe6416a27a"
+    },
+    {
+      "name": "operations/freeze_review_inputs.py",
+      "bytes": 3801,
+      "sha256": "a7d6f75a2ef24cd6701e555e51f8fa39cd4a390d6d38b1503405411899cc65fd"
+    },
+    {
+      "name": "operations/freeze_test_source.py",
+      "bytes": 8235,
+      "sha256": "a9987c1d7b8246fb9fcd4a977e8ae4a34376dca14035bc1358827ac1d54a6471"
+    },
+    {
+      "name": "operations/Freeze-ReviewInputs.ps1",
+      "bytes": 2631,
+      "sha256": "b287625ddc5ea66cac9333a5c3e09e7c36e3691be0ff95a14f63c1a924f12aeb"
+    },
+    {
+      "name": "operations/Initialize-Release.ps1",
+      "bytes": 10546,
+      "sha256": "6c0957dce7f179c01385a1dda3061d1122a2a8bfe2adca2ffe91c9f658c70885"
+    },
+    {
+      "name": "operations/Initialize-RestoreCheck.ps1",
+      "bytes": 3067,
+      "sha256": "b5e095a678b0ec3cc0d95035bc5a3c3359c90714043fcd478c9a41bdfea66519"
+    },
+    {
+      "name": "operations/Invoke-Candidate.ps1",
+      "bytes": 12527,
+      "sha256": "1ffc16ae40f3752687f6c33b50e218fd5e7765840bf4e80daab34e7c242e7817"
+    },
+    {
+      "name": "operations/Invoke-LocalGates.ps1",
+      "bytes": 41442,
+      "sha256": "db3c97651d4ac18f08c005f7cff23a29c4a443bac163aa21ada27277d31d7185"
+    },
+    {
+      "name": "operations/Invoke-NuGetAudit.ps1",
+      "bytes": 5062,
+      "sha256": "2e99d08221a19a2ed0c987a28d8229238fc1b2df0033a2f1b53b2af2a063691d"
+    },
+    {
+      "name": "operations/Invoke-ReleaseTests.ps1",
+      "bytes": 14914,
+      "sha256": "784f64537e2daf511dd910ca1a81cc709bcf707b27fe0bcf51ec97de3bb0e629"
+    },
+    {
+      "name": "operations/Invoke-Scans.ps1",
+      "bytes": 10360,
+      "sha256": "770e846f6daf77d9fce8db0926960dbae0b15e5c636f77b4605f45c221102238"
+    },
+    {
+      "name": "operations/Invoke-Smoke.ps1",
+      "bytes": 12221,
+      "sha256": "04163b0a90f8c5428e9b17a3eaf5826e1963a77fe665a6a531f2ac9c582dec1c"
+    },
+    {
+      "name": "operations/Load-Image.ps1",
+      "bytes": 4010,
+      "sha256": "9d1603ef5b5f2f482afb710eca433a3999b8285d047e2d8be7aad7f0bca072a4"
+    },
+    {
+      "name": "operations/nas-docs/Apply-NasDocs.ps1",
+      "bytes": 5747,
+      "sha256": "18e65fa4dbe6c4635b3ad098693e1081edc6e99e689df6d8547a58f8a3e8ebcf"
+    },
+    {
+      "name": "operations/nas-docs/render_nas_docs.py",
+      "bytes": 14079,
+      "sha256": "f47d2eb7a9074be1fa386a945dddb6a3e1885527ec6578a80880d1f10bc2f3b9"
+    },
+    {
+      "name": "operations/nas-docs/values.example.json",
+      "bytes": 4145,
+      "sha256": "8520faa58bab0e8d9c5f14cbb00985208e23ce6b5ab7b28e588d1b2d82a4dc68"
+    },
+    {
+      "name": "operations/Prepare-Release.ps1",
+      "bytes": 8927,
+      "sha256": "8ec437f434f652c15d62330cb6fd92be60463a47c992782ea225305773604766"
+    },
+    {
+      "name": "operations/ReleaseCommon.ps1",
+      "bytes": 39832,
+      "sha256": "607118a68716f566bb0a71f9fddf2d9729d03ee2d69d927c1fa1ea66da9829f7"
+    },
+    {
+      "name": "operations/ReleaseGates.ps1",
+      "bytes": 12508,
+      "sha256": "0e315643490706ad78397e924ac12657eaef953939d53758c1a217b9e3c9fcd3"
+    },
+    {
+      "name": "operations/Restore-Backup.ps1",
+      "bytes": 9920,
+      "sha256": "c11fdeb9435c99bfdd1899d444ba6f587d974f367f1ccfd91ceff77ba92052a1"
+    },
+    {
+      "name": "operations/schema-state.sql",
+      "bytes": 1834,
+      "sha256": "3cc564ae83c880c5e46247d8883326f3f6546c4ef29d3c0d1ee99f1d3d40ff69"
+    },
+    {
+      "name": "operations/summarize_scan.py",
+      "bytes": 6319,
+      "sha256": "c7800d4f4c85d36ac0946db1f01aa83113891efd34feb337a0e632ae90bd1db7"
+    },
+    {
+      "name": "operations/Test-BackupCompatibility.ps1",
+      "bytes": 31154,
+      "sha256": "0f34f0f77df9cdeb20fb11a5e473e8e6e6f3d8118a983a5b1cbacd1335c33c06"
+    },
+    {
+      "name": "operations/Test-PersistedSetting.ps1",
+      "bytes": 4402,
+      "sha256": "3ecda65fcbc085014700fae5d65515da2013d0154c239b31a4465a02b0cff0b5"
+    },
+    {
+      "name": "operations/timezone-probe/Program.cs",
+      "bytes": 1559,
+      "sha256": "f02d3f9641a44d06417f4b78187397cb43aa1057a2c42e2653a50495bb01eb43"
+    },
+    {
+      "name": "operations/timezone-probe/TimezoneProbe.csproj",
+      "bytes": 246,
+      "sha256": "1f4452eedad2bc764ab16d79d5c2cf0be757b3519b3877748cb021bf683918b6"
+    },
+    {
+      "name": "operations/verify_reviewed_source.py",
+      "bytes": 4981,
+      "sha256": "9ea913e1b79ba4960a98189394416022bc986ed108feeeed9122193b07c4a1c3"
+    },
+    {
+      "name": "operations/verify_source_archive.py",
+      "bytes": 8498,
+      "sha256": "924573c875ddc6148d7345785efe433bbdc311e5714d4b9ce92c0c985ced2538"
+    },
+    {
+      "name": "operations/Verify-Release.ps1",
+      "bytes": 9531,
+      "sha256": "74ee929dcd6c73244349b0959c76d02ac91bd58cce9094f1182b9cff65b51b3b"
+    },
+    {
+      "name": "premierecalendar-1.2.35.tar",
+      "bytes": 176567296,
+      "sha256": "656c55c9586dcb91ff90300ce889795bc0f39984afabce0204dc933c48d47378"
+    },
+    {
+      "name": "release-1.2.35-audit.json",
+      "bytes": 3686,
+      "sha256": "7c856c416a9a3fca021b6d3acaea58f8857c1f3369e11de26009e41b8bfaf4fc"
+    },
+    {
+      "name": "release-1.2.35-sbom.cdx.json",
+      "bytes": 278061,
+      "sha256": "24eb4c7a4a433e3b4bfc5fdb997129ff9000f02ac485860ee72b455db4339588"
+    },
+    {
+      "name": "release-1.2.35-scan-summary.json",
+      "bytes": 1163,
+      "sha256": "48bfec23277f12d2f2a9091ea451b638b2d665931222a529090e2b0e0ab3a49e"
+    },
+    {
+      "name": "release-1.2.35-scanners.json",
+      "bytes": 721,
+      "sha256": "cf9a4d41f45de511676130ebf57e6cdff94c8b4af73b75995684acd4bd693bab"
+    },
+    {
+      "name": "release-1.2.35-trivy-db-metadata.json",
+      "bytes": 153,
+      "sha256": "cfbce3249b83112cf7348b56ea58252abec1d5d7984369a71a68cf807c538fea"
+    },
+    {
+      "name": "release-1.2.35-trivy.json",
+      "bytes": 54104,
+      "sha256": "fbfa6e7c9e6c70e7f4a7c1c70e5403a79712f31d80d98828c5e404db67b43e94"
+    },
+    {
+      "name": "release-config.json",
+      "bytes": 2065,
+      "sha256": "ab61a32ef4196a3b7a427a515c063f6838df5409d08da7cb36f42b9a6fb13a80"
+    },
+    {
+      "name": "release-notes.md",
+      "bytes": 731,
+      "sha256": "512ae233026b77a39512e9f8861cc00ceae7528bc169f29150fdd2ca36c2564c"
+    },
+    {
+      "name": "release-nuget-audit.log",
+      "bytes": 485,
+      "sha256": "7c03fb151a28c82cd721fb2b7709f1464909075ff09c9cd5986e0743e998eaef"
+    },
+    {
+      "name": "release-syft.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "release-trivy.log",
+      "bytes": 1091,
+      "sha256": "13c5c120e55a3f64663bc006750a281166f38ddce8653d12e37ee3262261b680"
+    },
+    {
+      "name": "review-inputs-manifest.json",
+      "bytes": 116743,
+      "sha256": "42d3f88d69850593146c76f4739be4c6a16c84eb0a193060284f56ac81b60432"
+    },
+    {
+      "name": "review-source.patch",
+      "bytes": 208085,
+      "sha256": "021e27b849f533d2720bf3f7246d0dc4433529f404df2bf925c5fd52df15ec58"
+    },
+    {
+      "name": "schema-backup-compatibility.json",
+      "bytes": 3147,
+      "sha256": "1e7d3ae24baa2ae0b02480ee15b248df3436ffa3f8d79cbfa0000fc9cdc3b7fa"
+    },
+    {
+      "name": "smoke-assets.json",
+      "bytes": 154,
+      "sha256": "588dcc52e37193facda96bb59235a5f41e2a44453fe3d808959fcbe932d825fc"
+    },
+    {
+      "name": "smoke-database-verify.json",
+      "bytes": 139,
+      "sha256": "9222a0e402bb413c07b3ebbff123db3b94e33e44f3b61002d59a9ec1fdebcd62"
+    },
+    {
+      "name": "smoke-downgrade-command.json",
+      "bytes": 76,
+      "sha256": "ce0a67c168cade0162866e4e52bba6c9ee7000d1173aa4118dc023b4addb5ff5"
+    },
+    {
+      "name": "smoke-health.json",
+      "bytes": 1246,
+      "sha256": "1d37f9fb4a29cf717675d6f190cbce499935e223bf8950ec29b982aa44d48f44"
+    },
+    {
+      "name": "smoke-logfiles.log",
+      "bytes": 203,
+      "sha256": "821a7c916549d712a9c20d0cc864fee008e1e6adbc7d41ae71de1eca53e5d448"
+    },
+    {
+      "name": "smoke-nightly-planner.log",
+      "bytes": 747,
+      "sha256": "b59f79e0a10c651c63aa9aa08be00f243713f0f8357421c3c231d3489eebebf1"
+    },
+    {
+      "name": "smoke-runtime.log",
+      "bytes": 2944,
+      "sha256": "83aeeab6165bc60328971f5b727272f312073d921338f493bb0bbc96710866c0"
+    },
+    {
+      "name": "smoke-security.log",
+      "bytes": 494,
+      "sha256": "d346ccfeff124b9eb06a3bfc724ff2009b5e5537fad1abe82d1f336368e50785"
+    },
+    {
+      "name": "smoke-timezone-probe.log",
+      "bytes": 401,
+      "sha256": "7e3d1b2b7d4efc7ee84d55a214fe600b5623c74d55d9a4f0763997a39a585a7e"
+    },
+    {
+      "name": "smoke-timezone-probe/out/TimezoneProbe.deps.json",
+      "bytes": 411,
+      "sha256": "c3d06cc0f1b87ee491c21e3dc3edd31f5a194c0e16d67d7b14923e0f711ff74b"
+    },
+    {
+      "name": "smoke-timezone-probe/out/TimezoneProbe.dll",
+      "bytes": 7168,
+      "sha256": "6821da318385adf41343e108d117c3a2c9c8753f57275c3841cd55bde198e4ef"
+    },
+    {
+      "name": "smoke-timezone-probe/out/TimezoneProbe.pdb",
+      "bytes": 11780,
+      "sha256": "b2c325972136244b4e2ec09864db1e2f5441cdccdf27394bff4072b04455ef64"
+    },
+    {
+      "name": "smoke-timezone-probe/out/TimezoneProbe.runtimeconfig.json",
+      "bytes": 330,
+      "sha256": "8c019e2c7c9acc0440d8b263897f7b0079b1c6895307921604be20e732900366"
+    },
+    {
+      "name": "smoke-timezone-probe/src/Program.cs",
+      "bytes": 1559,
+      "sha256": "f02d3f9641a44d06417f4b78187397cb43aa1057a2c42e2653a50495bb01eb43"
+    },
+    {
+      "name": "smoke-timezone-probe/src/TimezoneProbe.csproj",
+      "bytes": 246,
+      "sha256": "1f4452eedad2bc764ab16d79d5c2cf0be757b3519b3877748cb021bf683918b6"
+    },
+    {
+      "name": "smoke-zoneinfo.log",
+      "bytes": 41,
+      "sha256": "b9ca53563057f618aae71340bd6ac55672a0b693a14a55b764988900d57cb780"
+    },
+    {
+      "name": "source-1.2.35.tar",
+      "bytes": 20367360,
+      "sha256": "a3a0baf2da0e99772955208fa2849bf63610128ffa26cc703cba87794c99a78a"
+    },
+    {
+      "name": "source-archive-verification.json",
+      "bytes": 1005,
+      "sha256": "e75404c3c28db837da2c58d988e43e7ee658f031f78c9f2be4c569f271112de5"
+    },
+    {
+      "name": "source-review.json",
+      "bytes": 2911,
+      "sha256": "6375e69ffc34d2dbd15110a2c501bc87b662cd20f8dcad34f13d754dd4743fd8"
+    },
+    {
+      "name": "test-run.json",
+      "bytes": 1206,
+      "sha256": "95efcca68f432eab9977beaa220a7f3399894f028afa6b34f081ce894f5eb8c4"
+    },
+    {
+      "name": "test-run.log",
+      "bytes": 42162,
+      "sha256": "cbbcb9b1e8e1c501748fc575c4e143e55102b690f776760226f1e325b38c7bb0"
+    },
+    {
+      "name": "test-summary.json",
+      "bytes": 1013,
+      "sha256": "a22fcc25de8c743a899b6a3a275b0b07ac4c8f3883434ddc0eac72a0476efb7b"
+    },
+    {
+      "name": "tested-source-fingerprints.json",
+      "bytes": 78369,
+      "sha256": "072ebb325d892ae7802681bba3403ca7e535a3a7d875308ee4e78c302f1f53f4"
+    },
+    {
+      "name": "tests/Component.ctrf.json",
+      "bytes": 356588,
+      "sha256": "cfa209672866000174732d5b2e858ca364b755323044b7600741cd31500abbf2"
+    },
+    {
+      "name": "tests/Component.log",
+      "bytes": 459,
+      "sha256": "e8b655c57da68c55e247263bec29085322962dd57ea047a4c351f1dd9a8ede52"
+    },
+    {
+      "name": "tests/Component.trx",
+      "bytes": 556104,
+      "sha256": "9c6bbc5686465d5eb3eb8173f07709e717649b85b487fc9ff87ef2b6d1a3c0c6"
+    },
+    {
+      "name": "tests/Integration.ctrf.json",
+      "bytes": 630825,
+      "sha256": "4ed6eeef2438ed662708cd0cd38c0d53442c195b3b0c1cdc458c96d6757d7d7b"
+    },
+    {
+      "name": "tests/Integration.log",
+      "bytes": 30665,
+      "sha256": "0f83f106d04b468b61267d018e961827aa03b091b1906f2cbf35efa4571b5460"
+    },
+    {
+      "name": "tests/Integration.trx",
+      "bytes": 963649,
+      "sha256": "5f48696aa5dba452a1d5321ee4f028b346b8f4ddcde559458ca7ff6f5fc642c1"
+    },
+    {
+      "name": "tests/Unit.ctrf.json",
+      "bytes": 1505854,
+      "sha256": "ccdfe4577e7516c28ef3dded374299924d68372b858f99f6684c1eec8818e874"
+    },
+    {
+      "name": "tests/Unit.log",
+      "bytes": 489,
+      "sha256": "b556ff96c348aa483ef4f5bd45ae0ce1893b1b69cd5c04de5a5c0a83243f5f2f"
+    },
+    {
+      "name": "tests/Unit.trx",
+      "bytes": 2269949,
+      "sha256": "760afd84fe0f4b8777d9bd64c59b6a29b0b70976e90ae16da7b84751daa359d8"
+    }
+  ]
+}
