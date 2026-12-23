@@ -755,6 +755,22 @@ public sealed partial class SettingsPageTests : BunitContext
     }
 
     [Fact]
+    public void SettingsPage_LoadsABackupFileThatIsTooLargeToPaste()
+    {
+        Services.AddSingleton<IIntegrationSettingsStore>(new FakeIntegrationSettingsStore { Settings = new IntegrationSettings() });
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+        var component = RenderSettings();
+        var backup = "{\"note\":\"" + new string('x', 1_500_000) + "\"}";
+
+        component.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>()
+            .UploadFiles(InputFileContent.CreateFromText(backup, "backup.json"));
+
+        component.WaitForAssertion(() => Assert.Equal(backup,
+            component.Find("textarea[aria-label='Settings backup JSON']").GetAttribute("value")));
+    }
+
+    [Fact]
     public async Task SettingsPage_ImportRehydratesDerivedCountryFieldsBeforeNextSave()
     {
         var sourceSettingsStore = new FakeIntegrationSettingsStore

@@ -84,6 +84,25 @@ public sealed class ReconnectRecoveryTests(BrowserAppFixture application) : Page
     }
 
     [Fact]
+    public async Task A_rejected_circuit_with_unsaved_settings_asks_before_it_reloads()
+    {
+        await PrepareRecoveryPageAsync();
+        var navigations = 0;
+        Page.FrameNavigated += (_, frame) =>
+        {
+            if (frame == Page.MainFrame) Interlocked.Increment(ref navigations);
+        };
+        await Page.EvaluateAsync("window.premiereHasUnsavedChanges = () => true;");
+
+        await DispatchStateAsync("rejected");
+
+        await Expect(Page.Locator("#components-reconnect-modal")).ToHaveClassAsync("components-reconnect-unsaved");
+        await Page.Locator("#components-keep-button").ClickAsync();
+        await Expect(Page.Locator("#components-reconnect-modal")).Not.ToHaveAttributeAsync("open", "");
+        Assert.Equal(0, navigations);
+    }
+
+    [Fact]
     public async Task Escape_does_not_close_the_connection_lost_message()
     {
         await PrepareRecoveryPageAsync();
@@ -120,7 +139,10 @@ public sealed class ReconnectRecoveryTests(BrowserAppFixture application) : Page
         var script = await response.TextAsync();
         await Page.Clock.InstallAsync();
         await Page.SetContentAsync("""
-            <dialog id="components-reconnect-modal"></dialog>
+            <dialog id="components-reconnect-modal">
+                <button id="components-keep-button">Look at my changes</button>
+                <button id="components-reload-button">Reload</button>
+            </dialog>
             <button id="components-reconnect-button">Retry</button>
             <button id="components-resume-button">Resume</button>
             """);
