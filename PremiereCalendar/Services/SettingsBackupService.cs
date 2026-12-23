@@ -15,15 +15,18 @@ public sealed class SettingsBackupService
     private readonly IIntegrationSettingsStore _settingsStore;
     private readonly IAppStateStore _stateStore;
     private readonly TimeProvider _timeProvider;
+    private readonly CalendarPresetService _presets;
 
     public SettingsBackupService(
         IIntegrationSettingsStore settingsStore,
         IAppStateStore stateStore,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        CalendarPresetService? presets = null)
     {
         _settingsStore = settingsStore;
         _stateStore = stateStore;
         _timeProvider = timeProvider;
+        _presets = presets ?? new CalendarPresetService(stateStore, timeProvider);
     }
 
     private static bool IsVisitState(string key) => key.StartsWith(CalendarVisitChangeService.KeyPrefix, StringComparison.Ordinal);
@@ -104,34 +107,37 @@ public sealed class SettingsBackupService
             if (backup.AppState is null) notices.Add("The file has no saved calendar filters; the ones saved here were kept.");
             else
             {
-                // A file from before the first preset has no list of them; that is no wish to delete the ones saved since.
-                if (!importedState.ContainsKey(CalendarPresetService.StorageKey)
-                    && await _stateStore.GetValueAsync(CalendarPresetService.StorageKey, cancellationToken) is { } presets)
+                await _presets.RunExclusiveAsync(async () =>
                 {
-                    importedState[CalendarPresetService.StorageKey] = presets;
-                    notices.Add("The file has no filter presets; the ones saved here were kept.");
-                }
-                else if (importedPresets is not null
-                    && await _stateStore.GetValueAsync(CalendarPresetService.StorageKey, cancellationToken) is { } savedText
-                    && CalendarPresetService.TryRead(savedText) is { } saved)
-                {
-                    // Presets saved since the export are not in the file; importing must not delete them.
-                    var newer = saved.Where(preset => importedPresets.All(imported => imported.Id != preset.Id)).ToArray();
-                    if (newer.Length > 0)
+                    // A file from before the first preset has no list of them; that is no wish to delete the ones saved since.
+                    if (!importedState.ContainsKey(CalendarPresetService.StorageKey)
+                        && await _stateStore.GetValueAsync(CalendarPresetService.StorageKey, cancellationToken) is { } presets)
                     {
-                        importedState[CalendarPresetService.StorageKey] = CalendarPresetService.Write(importedPresets.Concat(newer));
-                        notices.Add($"Filter presets saved here and not in the file were kept: {string.Join(", ", newer.Select(preset => preset.Name))}.");
+                        importedState[CalendarPresetService.StorageKey] = presets;
+                        notices.Add("The file has no filter presets; the ones saved here were kept.");
                     }
-                }
+                    else if (importedPresets is not null
+                        && await _stateStore.GetValueAsync(CalendarPresetService.StorageKey, cancellationToken) is { } savedText
+                        && CalendarPresetService.TryRead(savedText) is { } saved)
+                    {
+                        // Presets saved since the export are not in the file; importing must not delete them.
+                        var newer = saved.Where(preset => importedPresets.All(imported => imported.Id != preset.Id)).ToArray();
+                        if (newer.Length > 0)
+                        {
+                            importedState[CalendarPresetService.StorageKey] = CalendarPresetService.Write(importedPresets.Concat(newer));
+                            notices.Add($"Filter presets saved here and not in the file were kept: {string.Join(", ", newer.Select(preset => preset.Name))}.");
+                        }
+                    }
 
-                // Older files carry the record of what was seen. The one kept here stays as it is.
-                foreach (var key in importedState.Keys.Where(IsVisitState).ToArray()) importedState.Remove(key);
-                foreach (var entry in await _stateStore.GetValuesByPrefixAsync(CalendarVisitChangeService.KeyPrefix, cancellationToken))
-                {
-                    importedState[entry.Key] = entry.Value;
-                }
+                    // Older files carry the record of what was seen. The one kept here stays as it is.
+                    foreach (var key in importedState.Keys.Where(IsVisitState).ToArray()) importedState.Remove(key);
+                    foreach (var entry in await _stateStore.GetValuesByPrefixAsync(CalendarVisitChangeService.KeyPrefix, cancellationToken))
+                    {
+                        importedState[entry.Key] = entry.Value;
+                    }
 
-                await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
+                    await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
+                }, cancellationToken);
             }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

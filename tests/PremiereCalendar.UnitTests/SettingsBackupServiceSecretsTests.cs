@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using PremiereCalendar.Models;
 using PremiereCalendar.Services;
 
@@ -513,6 +514,30 @@ public sealed class SettingsBackupServiceSecretsTests
         Assert.Equal(1, store.SaveCount);
     }
 
+    [Fact]
+    public async Task APresetSavedWhileABackupIsImportedStays()
+    {
+        var states = new FakeStateStore();
+        var services = new ServiceCollection()
+            .AddSingleton<IIntegrationSettingsStore>(new FakeSettingsStore(SettingsWithSecrets()))
+            .AddSingleton<IAppStateStore>(states)
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton<CalendarPresetService>()
+            .AddSingleton<SettingsBackupService>()
+            .BuildServiceProvider();
+        var service = services.GetRequiredService<SettingsBackupService>();
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        var presets = services.GetRequiredService<CalendarPresetService>();
+        Task? save = null;
+        // Another browser saves after the import has read the list of presets.
+        states.BeforeReadingByPrefix = () => save ??= presets.SaveAsync("Late", CalendarPageMode.All, new CalendarFilters(), CancellationToken.None);
+
+        await service.ImportAsync(json, CancellationToken.None);
+        await save!;
+
+        Assert.Contains("Late", states.Values[CalendarPresetService.StorageKey], StringComparison.Ordinal);
+    }
+
     private sealed class FakeSettingsStore(IntegrationSettings initial) : IIntegrationSettingsStore
     {
         public IntegrationSettings Current { get; private set; } = initial;
@@ -550,8 +575,11 @@ public sealed class SettingsBackupServiceSecretsTests
             return Task.CompletedTask;
         }
 
+        public Action? BeforeReadingByPrefix { get; set; }
+
         public Task<IReadOnlyDictionary<string, string>> GetValuesByPrefixAsync(string prefix, CancellationToken cancellationToken)
         {
+            BeforeReadingByPrefix?.Invoke();
             IReadOnlyDictionary<string, string> values = Values
                 .Where(entry => entry.Key.StartsWith(prefix, StringComparison.Ordinal))
                 .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);

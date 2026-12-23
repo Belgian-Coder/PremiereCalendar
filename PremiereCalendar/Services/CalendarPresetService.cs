@@ -22,6 +22,20 @@ public sealed class CalendarPresetService
         _timeProvider = timeProvider;
     }
 
+    /// <summary>Runs a change of the stored list made elsewhere, with no preset saved or deleted in between.</summary>
+    internal async Task RunExclusiveAsync(Func<Task> change, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await change();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<IReadOnlyList<CalendarFilterPreset>> GetPresetsAsync(
         CalendarPageMode pageMode,
         CancellationToken cancellationToken)
