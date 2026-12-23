@@ -25,6 +25,22 @@ let recoveryEnabled = false;
 let automaticRetryAttempts = 0;
 let retryTimer;
 
+// A reload drops typed settings, so with unsaved input the person decides when it happens.
+function reloadPage() {
+    if (!window.premiereHasUnsavedChanges?.()) {
+        location.reload();
+        return;
+    }
+
+    reconnectModal.className = "components-reconnect-unsaved";
+    if (!reconnectModal.open) {
+        reconnectModal.showModal();
+    }
+}
+
+document.getElementById("components-reload-button").addEventListener("click", () => location.reload());
+document.getElementById("components-keep-button").addEventListener("click", () => reconnectModal.close());
+
 function stopAutomaticRetry() {
     recoveryEnabled = false;
     clearTimeout(retryTimer);
@@ -76,7 +92,7 @@ function handleReconnectStateChanged(event) {
         enableAutomaticRetry();
     } else if (event.detail.state === "rejected") {
         stopAutomaticRetry();
-        location.reload();
+        reloadPage();
     }
 }
 
@@ -95,7 +111,7 @@ async function retry() {
         const successful = await Blazor.reconnect();
         stopAutomaticRetry();
         if (!successful) {
-            location.reload();
+            reloadPage();
         }
     } catch {
         // Keep recovery listeners active while a bounded visible retry window runs.
@@ -115,7 +131,7 @@ async function resume() {
         const successful = await Blazor.resumeCircuit();
         stopAutomaticRetry();
         if (!successful) {
-            location.reload();
+            reloadPage();
         }
     } catch {
         reconnectModal.classList.replace("components-reconnect-paused", "components-reconnect-resume-failed");

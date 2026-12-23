@@ -55,11 +55,16 @@ public sealed class CalendarPresetService
         }
     }
 
-    public async Task<CalendarFilterPreset> SaveAsync(
+    /// <summary>
+    /// Saves the filters under a name. Returns null, and stores nothing, when the name is taken and
+    /// <paramref name="replaceExisting"/> is false: the caller did not know about that preset.
+    /// </summary>
+    public async Task<CalendarFilterPreset?> SaveAsync(
         string name,
         CalendarPageMode pageMode,
         CalendarFilters filters,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool replaceExisting = true)
     {
         await _gate.WaitAsync(cancellationToken);
         try
@@ -70,6 +75,7 @@ public sealed class CalendarPresetService
             var snapshot = CreatePresetSnapshot(filters, pageMode);
             var existingIndex = presets.FindIndex(preset =>
                 preset.PageMode == pageMode && string.Equals(preset.Name, trimmedName, StringComparison.CurrentCultureIgnoreCase));
+            if (existingIndex >= 0 && !replaceExisting) return null;
             var preset = existingIndex >= 0
                 ? presets[existingIndex] with { Filters = snapshot, UpdatedUtc = now, Name = trimmedName }
                 : new CalendarFilterPreset(Guid.NewGuid().ToString("N"), trimmedName, pageMode, snapshot, now, now);
@@ -167,6 +173,16 @@ public sealed class CalendarPresetService
     {
         try { return JsonSerializer.Deserialize<List<CalendarFilterPreset>>(json, JsonOptions) is { } list && list.All(preset => preset is { Id: not null, Name: not null, Filters: not null }) ? list : null; }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>The name of <paramref name="preset"/>, numbered when another preset of the same page already has it.</summary>
+    internal static string FreeName(CalendarFilterPreset preset, IEnumerable<CalendarFilterPreset> others)
+    {
+        var taken = others.Where(other => other.PageMode == preset.PageMode)
+            .Select(other => other.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var name = preset.Name;
+        for (var number = 2; taken.Contains(name); number++) name = $"{preset.Name} ({number})";
+        return name;
     }
 
     internal static string Write(IEnumerable<CalendarFilterPreset> presets) => JsonSerializer.Serialize(presets, JsonOptions);

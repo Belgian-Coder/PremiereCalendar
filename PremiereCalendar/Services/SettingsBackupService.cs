@@ -121,8 +121,11 @@ public sealed class SettingsBackupService
                         && CalendarPresetService.TryRead(savedText) is { } saved)
                     {
                         // Presets saved since the export are not in the file; importing must not delete them.
-                        var newer = saved.Where(preset => importedPresets.All(imported => imported.Id != preset.Id)).ToArray();
-                        if (newer.Length > 0)
+                        var newer = saved.Where(preset => importedPresets.All(imported => imported.Id != preset.Id)).ToList();
+                        // Two presets with one name cannot be told apart, so a kept one with a taken name gets a number.
+                        for (var i = 0; i < newer.Count; i++)
+                            newer[i] = newer[i] with { Name = CalendarPresetService.FreeName(newer[i], importedPresets.Concat(newer.Take(i))) };
+                        if (newer.Count > 0)
                         {
                             importedState[CalendarPresetService.StorageKey] = CalendarPresetService.Write(importedPresets.Concat(newer));
                             notices.Add($"Filter presets saved here and not in the file were kept: {string.Join(", ", newer.Select(preset => preset.Name))}.");
@@ -416,9 +419,19 @@ public sealed class SettingsBackupService
 
     // A name and password typed into the address are secrets too.
     private static string WithoutUserInfo(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length > 0
+    {
+        // An address typed without http:// does not parse as one, but can still start with name:password@.
+        if (!url.Contains("://", StringComparison.Ordinal))
+        {
+            var end = url.IndexOfAny(['/', '?', '#']);
+            var at = url.LastIndexOf('@', end < 0 ? url.Length - 1 : end);
+            return url.Length > 0 && at >= 0 ? url[(at + 1)..] : url;
+        }
+
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length > 0
             ? new UriBuilder(uri) { UserName = "", Password = "" }.Uri.ToString()
             : url;
+    }
 
     private sealed record SettingsBackupEnvelope(
         int SchemaVersion,

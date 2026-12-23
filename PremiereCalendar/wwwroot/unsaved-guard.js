@@ -14,6 +14,9 @@
             && (current.dataset.unsaved === "true" || [...typed].some(field => field.isConnected));
     };
 
+    // The reconnect dialog asks before it reloads the page on its own.
+    window.premiereHasUnsavedChanges = dirty;
+
     // The full address of the settings page, with its query, for Back to put it back.
     let address = null;
     const remember = () => {

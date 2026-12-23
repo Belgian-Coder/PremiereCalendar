@@ -60,6 +60,7 @@ public sealed class SettingsForm
         _stored = stored.Copy();
         Normalize(_stored);
         Values = _stored.Copy();
+        (_sonarrChoicesUrl, _radarrChoicesUrl) = (_stored.Sonarr.BaseUrl, _stored.Radarr.BaseUrl);
         EditContext = new EditContext(Values);
         EditContext.OnFieldChanged += (_, _) => MarkChanged();
     }
@@ -77,6 +78,9 @@ public sealed class SettingsForm
     // ---- Choices of Sonarr and Radarr. They only fit the server they came from. ----
 
     private static readonly ArrConnectionOptions NoOptions = new([], []);
+    // The address the chosen folder and profile were picked for, when the page was loaded.
+    private readonly string _sonarrChoicesUrl;
+    private readonly string _radarrChoicesUrl;
     private (string Url, ArrConnectionOptions Options) _sonarrOptions = ("", NoOptions);
     private (string Url, ArrConnectionOptions Options) _radarrOptions = ("", NoOptions);
 
@@ -90,9 +94,10 @@ public sealed class SettingsForm
     public void UseSonarrOptions(ArrConnectionOptions options)
     {
         _sonarrOptions = (Values.Sonarr.BaseUrl, options);
+        var moved = !SecretHostBinding.SameBaseUrl(Values.Sonarr.BaseUrl, _sonarrChoicesUrl);
         var before = (Values.Sonarr.RootFolderPath, Values.Sonarr.QualityProfileId);
-        Values.Sonarr.RootFolderPath = FirstIfEmpty(Values.Sonarr.RootFolderPath, options);
-        Values.Sonarr.QualityProfileId ??= options.QualityProfiles.FirstOrDefault()?.Id;
+        Values.Sonarr.RootFolderPath = FolderOf(Values.Sonarr.RootFolderPath, options, moved);
+        Values.Sonarr.QualityProfileId = ProfileOf(Values.Sonarr.QualityProfileId, options, moved);
         if (before != (Values.Sonarr.RootFolderPath, Values.Sonarr.QualityProfileId)) MarkChanged();
     }
 
@@ -100,14 +105,24 @@ public sealed class SettingsForm
     public void UseRadarrOptions(ArrConnectionOptions options)
     {
         _radarrOptions = (Values.Radarr.BaseUrl, options);
+        var moved = !SecretHostBinding.SameBaseUrl(Values.Radarr.BaseUrl, _radarrChoicesUrl);
         var before = (Values.Radarr.RootFolderPath, Values.Radarr.QualityProfileId);
-        Values.Radarr.RootFolderPath = FirstIfEmpty(Values.Radarr.RootFolderPath, options);
-        Values.Radarr.QualityProfileId ??= options.QualityProfiles.FirstOrDefault()?.Id;
+        Values.Radarr.RootFolderPath = FolderOf(Values.Radarr.RootFolderPath, options, moved);
+        Values.Radarr.QualityProfileId = ProfileOf(Values.Radarr.QualityProfileId, options, moved);
         if (before != (Values.Radarr.RootFolderPath, Values.Radarr.QualityProfileId)) MarkChanged();
     }
 
-    private static string FirstIfEmpty(string path, ArrConnectionOptions options) =>
-        string.IsNullOrWhiteSpace(path) ? options.RootFolders.FirstOrDefault()?.Path ?? "" : path;
+    // A typed folder or an old profile stays, except after a change of address: what the new server does not offer is replaced.
+    private static string FolderOf(string path, ArrConnectionOptions options, bool moved) =>
+        !string.IsNullOrWhiteSpace(path) && (!moved || options.RootFolders.Count == 0
+            || options.RootFolders.Any(folder => folder.Path.TrimEnd('/', '\\') == path.TrimEnd('/', '\\')))
+            ? path
+            : options.RootFolders.FirstOrDefault()?.Path ?? "";
+
+    private static int? ProfileOf(int? id, ArrConnectionOptions options, bool moved) =>
+        id is not null && (!moved || options.QualityProfiles.Count == 0 || options.QualityProfiles.Any(profile => profile.Id == id))
+            ? id
+            : options.QualityProfiles.FirstOrDefault()?.Id;
 
     // ---- Secrets. A stored one is never shown; a typed one stays here until it is saved. ----
 

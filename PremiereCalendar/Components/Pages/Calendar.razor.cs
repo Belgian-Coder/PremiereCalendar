@@ -2639,7 +2639,16 @@ public partial class Calendar
         _isSavingPreset = true;
         try
         {
-            var preset = await CalendarPresetService.SaveAsync(_presetName, _pageMode, _filters, _disposeCancellation.Token);
+            // Replace only a preset this page showed: another device may have saved the name since the list was read.
+            var preset = await CalendarPresetService.SaveAsync(_presetName, _pageMode, _filters, _disposeCancellation.Token,
+                replaceExisting: PresetNameExists());
+            if (preset is null)
+            {
+                await LoadPresetsAsync();
+                ShowToast(ToastKind.Info, "Preset not saved", "A preset with this name was saved elsewhere. Choose Replace preset to overwrite it, or type another name.");
+                return;
+            }
+
             _presetName = "";
             await LoadPresetsAsync();
             // A replaced preset keeps the date it was first saved.

@@ -1,4 +1,4 @@
-﻿<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
 
 <dialog id="components-reconnect-modal" data-nosnippet>
     <div class="components-reconnect-container">
@@ -26,6 +26,15 @@
         </p>
         <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">
             Resume
+        </button>
+        <p class="components-unsaved-visible">
+            The connection was lost. Reloading drops your unsaved changes.
+        </p>
+        <button id="components-keep-button" class="components-unsaved-visible">
+            Look at my changes
+        </button>
+        <button id="components-reload-button" class="components-unsaved-visible">
+            Reload
         </button>
     </div>
 </dialog>

@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 using PremiereCalendar.Options;
@@ -21,6 +24,7 @@ public static class HostingExtensions
                 if (System.Net.IPAddress.TryParse(proxy, out var address)) options.KnownProxies.Add(address);
             }
         });
+        AddPersistentDataProtection(services, configuration);
         services.AddSingleton<IValidateOptions<AppDatabaseOptions>>(new AppDatabaseOptionsValidator(configuration));
         services.AddOptions<AppDatabaseOptions>().Bind(configuration.GetSection("AppDatabase"))
             // Relative password file paths (appsettings.Development.json) resolve against the content root.
@@ -32,6 +36,22 @@ public static class HostingExtensions
                 "Enabled image cache requires positive limits and at least one allowed host")
             .ValidateOnStart();
         return services;
+    }
+
+    // The keys behind the antiforgery tokens live in the data folder, so a page left open still works after the container
+    // was replaced. Without this they stay inside the container and every release makes new ones.
+    private static void AddPersistentDataProtection(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddDataProtection().SetApplicationName("PremiereCalendar");
+        services.AddOptions<KeyManagementOptions>().Configure<IHostEnvironment, ILoggerFactory>((options, host, loggers) =>
+        {
+            var directory = Directory.CreateDirectory(Path.GetFullPath(
+                configuration["DataProtection:KeyDirectory"] is { Length: > 0 } configured ? configured : "App_Data/keys",
+                host.ContentRootPath));
+            if (!OperatingSystem.IsWindows())
+                directory.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            options.XmlRepository = new FileSystemXmlRepository(directory, loggers);
+        });
     }
 
     public static IApplicationBuilder UseHostingHardening(this IApplicationBuilder app)

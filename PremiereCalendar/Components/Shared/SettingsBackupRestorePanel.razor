@@ -15,10 +15,42 @@
               value="@BackupJson"
               @oninput="ChangeBackupJson"
               @onchange="ChangeBackupJson"></textarea>
+    <label class="settings-help backup-file">
+        Or load a backup file
+        <InputFile OnChange="LoadFileAsync" accept=".json,application/json" />
+    </label>
+    @if (_fileError is not null)
+    {
+        <small class="settings-help" role="alert">@_fileError</small>
+    }
     <small class="settings-help">The export holds settings and saved presets. Keys and sign-in details are left empty unless you include them.</small>
 </section>
 
 @code {
+    // A file travels in small parts, so it may be far larger than text pasted into the box.
+    private const long MaxFileBytes = 10 * 1024 * 1024;
+    private string? _fileError;
+
+    private async Task LoadFileAsync(InputFileChangeEventArgs args)
+    {
+        _fileError = null;
+        if (args.File.Size > MaxFileBytes)
+        {
+            _fileError = "This file is over 10 MB, which is not a settings backup.";
+            return;
+        }
+
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(MaxFileBytes));
+            await BackupJsonChanged.InvokeAsync(await reader.ReadToEndAsync());
+        }
+        catch (IOException)
+        {
+            _fileError = "The file could not be read. Choose it again.";
+        }
+    }
+
     [Parameter] public string BackupJson { get; set; } = "";
     [Parameter] public EventCallback<string> BackupJsonChanged { get; set; }
     [Parameter] public bool IncludeSecrets { get; set; }

@@ -1,0 +1,42 @@
+using PremiereCalendar.Components.Pages;
+using PremiereCalendar.Models;
+
+namespace PremiereCalendar.UnitTests;
+
+public sealed class SettingsFormAddressTests
+{
+    private static readonly ArrConnectionOptions NewServer = new(
+        [new ArrRootFolder(1, "/tv/", null)], [new ArrOption(7, "HD")]);
+
+    private static SettingsForm Form() => new(new IntegrationSettings
+    {
+        Sonarr = new SonarrIntegrationSettings { BaseUrl = "http://old", RootFolderPath = "/old", QualityProfileId = 3 },
+        Radarr = new RadarrIntegrationSettings { BaseUrl = "http://old", RootFolderPath = "/tv", QualityProfileId = 7 }
+    });
+
+    [Fact]
+    public void ANewAddressReplacesChoicesThatItsServerDoesNotOffer()
+    {
+        var form = Form();
+        form.Values.Sonarr.BaseUrl = "http://new";
+        form.Values.Radarr.BaseUrl = "http://new";
+
+        form.UseSonarrOptions(NewServer);
+        form.UseRadarrOptions(NewServer);
+
+        Assert.Equal(("/tv/", 7), (form.Values.Sonarr.RootFolderPath, form.Values.Sonarr.QualityProfileId));
+        // Offered by the new server too, so it stays as written.
+        Assert.Equal(("/tv", 7), (form.Values.Radarr.RootFolderPath, form.Values.Radarr.QualityProfileId));
+    }
+
+    [Fact]
+    public void TheSameAddressKeepsATypedFolderAndAnUnknownProfile()
+    {
+        var form = Form();
+
+        form.UseSonarrOptions(NewServer);
+
+        Assert.Equal(("/old", 3), (form.Values.Sonarr.RootFolderPath, form.Values.Sonarr.QualityProfileId));
+        Assert.False(form.HasUnsavedChanges);
+    }
+}

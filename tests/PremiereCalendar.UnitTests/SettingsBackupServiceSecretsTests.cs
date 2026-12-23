@@ -66,6 +66,53 @@ public sealed class SettingsBackupServiceSecretsTests
         Assert.Contains("http://sonarr.local:8989/base", json, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("admin:address-password@sonarr.local:8989", "sonarr.local:8989")]
+    [InlineData("admin:address@password@sonarr.local/base", "sonarr.local/base")]
+    [InlineData("sonarr.local/path@name", "sonarr.local/path@name")]
+    public async Task ARedactedExportLeavesOutAPasswordInAnAddressWithoutAScheme(string typed, string exported)
+    {
+        var settings = SettingsWithSecrets();
+        settings.Sonarr.BaseUrl = typed;
+        var service = new SettingsBackupService(new FakeSettingsStore(settings), new FakeStateStore(), TimeProvider.System);
+
+        using var json = JsonDocument.Parse(await service.ExportAsync(includeSecrets: false, CancellationToken.None));
+
+        Assert.Equal(exported, json.RootElement.GetProperty("settings").GetProperty("sonarr").GetProperty("baseUrl").GetString());
+    }
+
+    [Fact]
+    public async Task AnImportNumbersAKeptPresetWhoseNameTheFileAlsoHas()
+    {
+        var states = new FakeStateStore();
+        var presets = new CalendarPresetService(states, TimeProvider.System);
+        var services = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), states, TimeProvider.System);
+        await presets.SaveAsync("Weekend", CalendarPageMode.All, new CalendarFilters(), CancellationToken.None);
+        var json = await services.ExportAsync(includeSecrets: false, CancellationToken.None);
+        states.Values.Remove(CalendarPresetService.StorageKey);
+        await presets.SaveAsync("weekend", CalendarPageMode.All, new CalendarFilters(), CancellationToken.None);
+
+        await services.ImportAsync(json, CancellationToken.None);
+
+        var names = (await presets.GetPresetsAsync(CalendarPageMode.All, CancellationToken.None)).Select(preset => preset.Name);
+        Assert.Equal(["Weekend", "weekend (2)"], names);
+    }
+
+    [Fact]
+    public async Task ASaveThatDidNotExpectTheNameStoresNothing()
+    {
+        var states = new FakeStateStore();
+        var presets = new CalendarPresetService(states, TimeProvider.System);
+        await presets.SaveAsync("Weekend", CalendarPageMode.All, new CalendarFilters(), CancellationToken.None);
+        var stored = states.Values[CalendarPresetService.StorageKey];
+
+        var second = await presets.SaveAsync("weekend", CalendarPageMode.All, new CalendarFilters { WeekStart = new DateOnly(2026, 12, 21) },
+            CancellationToken.None, replaceExisting: false);
+
+        Assert.Null(second);
+        Assert.Equal(stored, states.Values[CalendarPresetService.StorageKey]);
+    }
+
     [Fact]
     public async Task RedactedExportRoundTripKeepsStoredSecretsAndRestoresOtherSettings()
     {

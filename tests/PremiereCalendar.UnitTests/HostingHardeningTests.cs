@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using PremiereCalendar.Hosting;
 using PremiereCalendar.Options;
@@ -10,6 +11,44 @@ namespace PremiereCalendar.UnitTests;
 
 public sealed class HostingHardeningTests
 {
+    [Fact]
+    public void A_token_from_before_a_restart_is_still_accepted()
+    {
+        var folder = Directory.CreateTempSubdirectory("premiere-keys-").FullName;
+        try
+        {
+            var configuration = Configure(new Dictionary<string, string?> { ["DataProtection:KeyDirectory"] = folder });
+            ServiceProvider Start()
+            {
+                var services = new ServiceCollection();
+                services.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new HostAt(folder));
+                services.AddLogging();
+                services.AddHostingHardening(configuration);
+                return services.BuildServiceProvider();
+            }
+
+            string token;
+            using (var first = Start()) token = first.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Protect("kept");
+
+            using var second = Start();
+            Assert.Equal("kept", second.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Unprotect(token));
+            Assert.NotEmpty(Directory.GetFiles(folder, "key-*.xml"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private sealed class HostAt(string root) : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Production";
+        public string ApplicationName { get; set; } = "PremiereCalendar";
+        public string ContentRootPath { get; set; } = root;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
     [Fact]
     public void Defaults_are_valid()
     {
