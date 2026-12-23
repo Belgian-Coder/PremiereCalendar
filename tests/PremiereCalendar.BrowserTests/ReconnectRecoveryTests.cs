@@ -98,7 +98,10 @@ public sealed class ReconnectRecoveryTests(BrowserAppFixture application) : Page
 
         await Expect(Page.Locator("#components-reconnect-modal")).ToHaveClassAsync("components-reconnect-unsaved");
         await Page.Locator("#components-keep-button").ClickAsync();
-        await Expect(Page.Locator("#components-reconnect-modal")).Not.ToHaveAttributeAsync("open", "");
+        // It stays as a bar that does not block the page, with a way to reload.
+        await Expect(Page.Locator("#components-reconnect-modal")).ToHaveClassAsync("components-reconnect-unsaved components-reconnect-kept");
+        Assert.False(await Page.EvaluateAsync<bool>("document.getElementById('components-reconnect-modal').matches(':modal')"));
+        await Expect(Page.Locator("#components-reload-button")).ToBeVisibleAsync();
         Assert.Equal(0, navigations);
     }
 
