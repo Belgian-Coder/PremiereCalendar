@@ -4,21 +4,47 @@
     const shell = () => document.querySelector("[data-unsaved]");
     const settingsPath = () => new URL("settings", document.baseURI).pathname;
     // Typed text reaches the page only when the field loses focus, which can be after the click.
-    let typed = false;
+    // So keep the fields whose value differs from the one they had when they got the focus.
+    const typed = new Set();
+    const atFocus = new WeakMap();
+    const valueOf = field => field.type === "checkbox" ? field.checked : field.value;
     const dirty = () => {
         const current = shell();
-        return current !== null && (typed || current.dataset.unsaved === "true");
+        return current !== null
+            && (current.dataset.unsaved === "true" || [...typed].some(field => field.isConnected));
     };
 
+    // The full address of the settings page, with its query, for Back to put it back.
+    let address = null;
+    const remember = () => {
+        if (shell() && location.pathname === settingsPath()) {
+            address = location.href;
+        }
+    };
+
+    document.addEventListener("focusin", event => {
+        atFocus.set(event.target, valueOf(event.target));
+        remember();
+    }, true);
+
     document.addEventListener("input", event => {
-        if (shell()?.contains(event.target) && !event.target.closest(".backup-panel")) {
-            typed = true;
+        const field = event.target;
+        if (shell()?.contains(field) && !field.closest(".backup-panel")) {
+            if (atFocus.has(field) && atFocus.get(field) === valueOf(field)) {
+                typed.delete(field);
+            } else {
+                typed.add(field);
+            }
+
+            remember();
         }
     }, true);
 
     // The page saw the typed values, or saved them: from here on its own mark counts.
-    new MutationObserver(() => { typed = false; })
-        .observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["data-unsaved"] });
+    new MutationObserver(() => {
+        typed.clear();
+        remember();
+    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["data-unsaved"] });
 
     window.addEventListener("click", event => {
         const link = event.target.closest?.("a[href]");
@@ -35,7 +61,7 @@
         }
 
         if (window.confirm(question)) {
-            typed = false;
+            typed.clear();
         } else {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -44,15 +70,20 @@
 
     // Back and Forward: the address has changed already, so a "no" puts the settings address back.
     window.addEventListener("popstate", event => {
-        if (location.pathname === settingsPath() || !dirty()) {
+        if (location.pathname === settingsPath()) {
+            remember();
+            return;
+        }
+
+        if (!dirty()) {
             return;
         }
 
         if (window.confirm(question)) {
-            typed = false;
+            typed.clear();
         } else {
             event.stopImmediatePropagation();
-            history.pushState(null, "", settingsPath());
+            history.pushState(null, "", address ?? settingsPath());
         }
     }, true);
 })();
