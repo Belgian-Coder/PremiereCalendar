@@ -176,4 +176,5 @@ if ($AllowNasWrite) {
     TestsPassed = ($tests | Measure-Object passed -Sum).Sum; TestsSkipped = ($tests | Measure-Object skipped -Sum).Sum
     Assets = $assets.Count; NasFilesVerified = $copied; ReleaseRecord = $recordInRepo
 } | ConvertTo-Json -Compress
+Complete-Closure
 Write-Host "Commit $recordInRepo (and the installed section of the release notes) as the closure commit. Tag the build commit, not the closure commit."

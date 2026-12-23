@@ -290,6 +290,9 @@ function Invoke-LocalDocker { $script:Removed.Add($args -join ' ') }
 $report = @(Remove-ReleaseRestoreResources ([pscustomobject]@{ BundleName = 'mine'; Prefix = 'p' }))
 Assert-Speed (($script:Removed -join ';') -ceq 'rm -f id-container' -and ($report -join ';') -like '*Not removed (label is not restore-mine): network p_restore_net*') 'Restore cleanup touched a resource without this bundle''s label or did not name it.'
 Remove-Item Function:\Invoke-ReleaseDockerClient, Function:\Invoke-LocalDocker
+# The normal (not resumed) closure must reach the cleanup too: a top-level statement, not one inside the resume branch.
+$closure = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'eng/release/Close-Release.ps1'), [ref] $null, [ref] $null)
+Assert-Speed (@($closure.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq 'Complete-Closure' }).Count -eq 1) 'A normal closure leaves the restore container and network running.'
 
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."
