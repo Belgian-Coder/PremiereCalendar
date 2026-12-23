@@ -519,14 +519,14 @@ public sealed class ItemEnrichmentCacheCoordinator
                 {
                     // A row with only the repaired ID would replace the whole card; the next opening stores all of it.
                     if (metadata is null) continue;
-                    var imdbId = MaintenanceDelta(metadata.ImdbId, firstRead.Metadata?.ImdbId, original.ImdbId, item.ImdbId);
+                    var imdbId = MaintenanceDelta(metadata.ImdbId, firstRead.Metadata?.ImdbId, original.ImdbId, item.ImdbId, keepSaved: true);
                     metadata = metadata with
                     {
                         ImdbId = imdbId,
                         ImdbUrl = imdbId == item.ImdbId
-                            ? MaintenanceDelta(metadata.ImdbUrl, firstRead.Metadata?.ImdbUrl, original.ImdbUrl, item.ImdbUrl) : metadata.ImdbUrl,
-                        TvdbId = MaintenanceDelta(metadata.TvdbId, firstRead.Metadata?.TvdbId, original.TvdbId, item.TvdbId),
-                        WikidataId = MaintenanceDelta(metadata.WikidataId, firstRead.Metadata?.WikidataId, original.WikidataId, item.WikidataId)
+                            ? MaintenanceDelta(metadata.ImdbUrl, firstRead.Metadata?.ImdbUrl, original.ImdbUrl, item.ImdbUrl, keepSaved: true) : metadata.ImdbUrl,
+                        TvdbId = MaintenanceDelta(metadata.TvdbId, firstRead.Metadata?.TvdbId, original.TvdbId, item.TvdbId, keepSaved: true),
+                        WikidataId = MaintenanceDelta(metadata.WikidataId, firstRead.Metadata?.WikidataId, original.WikidataId, item.WikidataId, keepSaved: true)
                     };
                 }
                 var proposedRatings = ItemEnrichmentRatings.FromItem(item);
@@ -542,15 +542,17 @@ public sealed class ItemEnrichmentCacheCoordinator
                         : current.Ratings is null ? proposedRatings with { FreshnessVerified = false }
                         : new ItemEnrichmentRatings(null, null, null, null, null, item.ImdbId, item.WikidataId, item.Title, item.PremiereDate.Year);
                     var tomatoesMatch = proposedRatings.MatchesTomatoes(baseline.WikidataId, baseline.Title, baseline.Year);
+                    // A provider answer saved by another load stays; an imported score of unknown age may be replaced.
+                    var verified = baseline is { ProviderFreshnessTracked: true, FreshnessVerified: true };
                     ratings = baseline with
                     {
-                        ImdbScore = MaintenanceDelta(baseline.ImdbScore, firstRead.Ratings?.ImdbScore, original.ImdbScore, item.ImdbScore),
-                        ImdbVoteCount = MaintenanceDelta(baseline.ImdbVoteCount, firstRead.Ratings?.ImdbVoteCount, original.ImdbVoteCount, item.ImdbVoteCount),
+                        ImdbScore = MaintenanceDelta(baseline.ImdbScore, firstRead.Ratings?.ImdbScore, original.ImdbScore, item.ImdbScore, verified),
+                        ImdbVoteCount = MaintenanceDelta(baseline.ImdbVoteCount, firstRead.Ratings?.ImdbVoteCount, original.ImdbVoteCount, item.ImdbVoteCount, verified),
                         RottenTomatoesScore = tomatoesMatch ? MaintenanceDelta(baseline.RottenTomatoesScore, firstRead.Ratings?.RottenTomatoesScore,
-                            original.RottenTomatoesScore, item.RottenTomatoesScore) : baseline.RottenTomatoesScore,
+                            original.RottenTomatoesScore, item.RottenTomatoesScore, verified) : baseline.RottenTomatoesScore,
                         RottenTomatoesAudienceScore = tomatoesMatch ? MaintenanceDelta(baseline.RottenTomatoesAudienceScore, firstRead.Ratings?.RottenTomatoesAudienceScore,
-                            original.RottenTomatoesAudienceScore, item.RottenTomatoesAudienceScore) : baseline.RottenTomatoesAudienceScore,
-                        MetacriticScore = MaintenanceDelta(baseline.MetacriticScore, firstRead.Ratings?.MetacriticScore, original.MetacriticScore, item.MetacriticScore),
+                            original.RottenTomatoesAudienceScore, item.RottenTomatoesAudienceScore, verified) : baseline.RottenTomatoesAudienceScore,
+                        MetacriticScore = MaintenanceDelta(baseline.MetacriticScore, firstRead.Ratings?.MetacriticScore, original.MetacriticScore, item.MetacriticScore, verified),
                         FreshnessVerified = false
                     };
                     if (ratings with { FreshnessVerified = baseline.FreshnessVerified } == baseline) ratings = baseline;
@@ -610,10 +612,10 @@ public sealed class ItemEnrichmentCacheCoordinator
             };
         }
 
-        // A value saved after the week file was written, or during the maintenance, is newer than what maintenance found.
-        private static T MaintenanceDelta<T>(T current, T firstRead, T original, T published) =>
+        // A value saved during the maintenance is newer than what it found. With keepSaved, so is one the week file did not have yet.
+        private static T MaintenanceDelta<T>(T current, T firstRead, T original, T published, bool keepSaved) =>
             EqualityComparer<T>.Default.Equals(original, published) || !EqualityComparer<T>.Default.Equals(current, firstRead)
-                || !EqualityComparer<T>.Default.Equals(current, original) && !EqualityComparer<T>.Default.Equals(current, default)
+                || keepSaved && !EqualityComparer<T>.Default.Equals(current, original) && !EqualityComparer<T>.Default.Equals(current, default)
                 ? current : published;
 
         public async Task PrepareAsync(IEnumerable<ItemEnrichmentIdentity> identities,

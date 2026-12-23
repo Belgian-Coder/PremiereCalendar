@@ -174,6 +174,9 @@ public sealed partial class PremiereServiceTests
         // The row already has what another week stored; this week's copy still lacks it.
         await coordinator.ImportAsync([ItemCacheLegacyItem(date, clock) with { ImdbScore = 8.5, TvdbId = 200 }], CancellationToken.None);
         var week = ItemCacheLegacyItem(date, clock) with { ImdbScore = null };
+        var pair = Assert.Single(store.Records);
+        var stored = JsonSerializer.Deserialize<ItemEnrichmentRatings>(pair.Value.RatingsJson!)! with { ProviderFreshnessTracked = true };
+        store.Records[pair.Key] = pair.Value with { RatingsJson = JsonSerializer.Serialize(stored) };
 
         await coordinator.SynchronizeMaintainedProjectionAsync([week], [week with { ImdbScore = 7.1 }],
             CalendarCacheMaintenanceKind.Scores, CancellationToken.None);
