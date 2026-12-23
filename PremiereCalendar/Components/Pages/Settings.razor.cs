@@ -442,7 +442,7 @@ public partial class Settings
         // The release calendar is all SIMKL does here, and it needs only the client ID.
         return string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.SimklClientId))
             ? ProviderAvailability.NeedsSetup
-            : ProviderAvailability.Online;
+            : ProviderAvailability.Available;
     }
 
     private ProviderAvailability OmdbProviderStatus()
@@ -759,6 +759,7 @@ public partial class Settings
     private void ApplyViewSyncOverview(ViewSyncOverview overview)
     {
         _viewSyncOverview = overview;
+        _viewSyncGroupBeforeOff = null;     // what was loaded or saved is the choice now
         _viewSyncDeviceName = overview.Device.DisplayName;
         _viewSyncEnabled = overview.Device.SyncEnabled;
         _selectedViewSyncGroupId = overview.Device.GroupId;

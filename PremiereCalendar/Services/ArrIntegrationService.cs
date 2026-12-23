@@ -300,17 +300,21 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         catch (Exception ex) when (IsRequestFailure(ex, cancellationToken) && IsUnclear(ex))
         {
             _logger.LogWarning(ex, "{Service} gave no clear answer to an add.", serviceName);
+            var looked = false;
             try
             {
                 var found = (await GetJsonAsync<List<JsonObject>>(baseUrl, apiKey, existingPath, cancellationToken))?
                     .FirstOrDefault(entry => TryGetInt(entry[idName], out var foundId) && foundId == id);
                 if (found is not null) return found;
+                looked = true;
             }
             catch (Exception again) when (IsRequestFailure(again, cancellationToken))
             {
                 _logger.LogWarning(again, "{Service} could not be asked whether the add arrived.", serviceName);
             }
 
+            // Radarr can save the movie and still answer 500. When it is not there, its own answer says more.
+            if (looked && ex is ArrResponseException { StatusCode: HttpStatusCode.InternalServerError }) throw;
             throw new InvalidOperationException($"{serviceName} did not confirm the add. Look in {serviceName} before you add it again.");
         }
     }
@@ -319,7 +323,8 @@ public sealed class ArrIntegrationService : IArrIntegrationService
     private static bool IsUnclear(Exception ex) => ex switch
     {
         ArrRedirectException => false,
-        ArrResponseException response => response.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout,
+        ArrResponseException response => response.StatusCode
+            is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout,
         _ => true
     };
 

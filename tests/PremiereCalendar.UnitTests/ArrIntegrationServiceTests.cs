@@ -382,6 +382,7 @@ public sealed class ArrIntegrationServiceTests
     [InlineData("unreadable", true, "Fight Club was added to Radarr.")]
     [InlineData("gateway", false, "Radarr did not confirm the add. Look in Radarr before you add it again.")]
     [InlineData("refused", false, "Radarr answered with an error (500).")]
+    [InlineData("refused", true, "Fight Club was added to Radarr.")]     // saved, then failed to answer
     public async Task AnAddWithoutAClearAnswerLooksBeforeItSaysItFailed(string post, bool arrived, string expected)
     {
         var posted = false;

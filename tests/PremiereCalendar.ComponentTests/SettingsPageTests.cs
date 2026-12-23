@@ -1330,7 +1330,7 @@ public sealed partial class SettingsPageTests : BunitContext
     }
 
     [Theory]
-    [InlineData("simkl-id", "SIMKL: Online")]     // the release calendar needs no access token
+    [InlineData("simkl-id", "SIMKL: Configured")]     // the release calendar needs no access token
     [InlineData("", "SIMKL: Needs setup")]
     public void SettingsPage_SimklStatusFollowsWhatTheCalendarNeeds(string clientId, string expected)
     {
@@ -1366,6 +1366,17 @@ public sealed partial class SettingsPageTests : BunitContext
         component.Find("input[aria-label='Sync viewing on this browser']").Change(false);
         if (onAgain) component.Find("input[aria-label='Sync viewing on this browser']").Change(true);
         component.Find("button[aria-label='Save view sync settings']").Click();
+        if (!onAgain)
+        {
+            // Saved as left: ticking again must not bring the old group back.
+            component.WaitForAssertion(() => Assert.False(component.Find("input[aria-label='Sync viewing on this browser']").HasAttribute("checked")));
+            component.Find("input[aria-label='Sync viewing on this browser']").Change(true);
+            component.Find("button[aria-label='Save view sync settings']").Click();
+            component.WaitForAssertion(() => Assert.True(_viewSyncService.LastSavedEnabled));
+            Assert.Null(_viewSyncService.LastSavedGroupId);
+            return;
+        }
+
 
         component.WaitForAssertion(() => Assert.Equal("device-a", _viewSyncService.LastSavedDeviceId));
         Assert.Equal(onAgain, _viewSyncService.LastSavedEnabled);
