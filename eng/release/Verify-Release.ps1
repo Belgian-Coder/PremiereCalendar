@@ -28,6 +28,7 @@ param(
     [Parameter(Mandatory)][string] $Bundle,
     [switch] $AllowMutation,
     [ValidateRange(1, 30)][int] $HealthyWithinMinutes = 3,
+    [ValidateRange(1, 120)][int] $StackHealthyWithinMinutes = 30,
     [ValidateRange(5, 120)][int] $RequestTimeoutSeconds = 30,
     [ValidateRange(1, 10)][int] $RequestAttempts = 3
 )
@@ -45,7 +46,7 @@ $expectedRevisionAfter = [int]$cfg.expectedStackRevision + 1
 
 $plan = @(
     "Refuse if the installed evidence ($($names -join ', ')) exists",
-    "Read-only Portainer checks: $($cfg.appContainer) healthy within $HealthyWithinMinutes min on the audited digest with production hardening; database and backup containers unchanged",
+    "Read-only Portainer checks: $($cfg.appContainer) healthy within $HealthyWithinMinutes min on the audited digest with production hardening; database and backup containers healthy within $StackHealthyWithinMinutes min and unchanged",
     "GET /health/version, /health/ready, / and /_framework/blazor.web.js on $($cfg.directUrl) and $($cfg.privateUrl) ($RequestAttempts attempts, $RequestTimeoutSeconds s each)",
     "version $($cfg.version), schema $($cfg.databaseSchemaVersion), healthy database, zero dropped events / writer failures / logging failures",
     "Stack $($cfg.stackId) at revision $expectedRevisionAfter pins the new digest; the compose file under $($cfg.composeRoot) pins it too",
@@ -71,6 +72,7 @@ do {
     Start-Sleep -Seconds 2
 } while ($true)
 
+foreach ($name in $cfg.databaseContainer, $cfg.backupContainer) { Wait-ReleaseContainerHealthy -Container $name -TimeoutSeconds ($StackHealthyWithinMinutes * 60) }
 $before = @(Read-Json (Join-Path $ctx.Installed 'containers-before.json'))
 $after = foreach ($prior in $before) {
     $c = Invoke-ReleaseApi -Path "$endpoint/containers/$($prior.Name.TrimStart('/'))/json"

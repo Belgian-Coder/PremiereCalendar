@@ -237,5 +237,13 @@ Assert-Speed (Test-Refused { Assert-ReleaseDatabaseVerify $gate 5 } 'database ve
 Assert-ReleaseTrivyCoverage ([pscustomobject]@{ Results = @([pscustomobject]@{ Class = 'os-pkgs' }, [pscustomobject]@{ Class = 'lang-pkgs' }) })
 Assert-Speed (Test-Refused { Assert-ReleaseTrivyCoverage ([pscustomobject]@{ Results = $null }) } 'empty') 'An empty vulnerability report passed.'
 
+# --- an unhealthy stack container fails the verification after a bounded wait
+$script:Health = 'unhealthy'
+function Invoke-ReleaseApi { param([string] $Path) [pscustomobject]@{ State = [pscustomobject]@{ Status = 'running'; Health = [pscustomobject]@{ Status = $script:Health } } } }
+Assert-Speed (Test-Refused { Wait-ReleaseContainerHealthy -Container 'backup' -TimeoutSeconds 1 -DelaySeconds 1 } 'not running and healthy') 'An unhealthy backup container passed.'
+$script:Health = 'healthy'
+Wait-ReleaseContainerHealthy -Container 'backup' -TimeoutSeconds 1
+Remove-Item Function:\Invoke-ReleaseApi
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."

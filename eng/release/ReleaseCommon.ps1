@@ -533,6 +533,18 @@ function Assert-ReleasePostgresMajor {
     if ($live[0] -cne $tested) { throw "The live database runs PostgreSQL $($live[0]) but this bundle tests PostgreSQL $tested. Create a new bundle with the matching image (-Postgres19Candidate selects 19)." }
 }
 
+function Wait-ReleaseContainerHealthy {
+    # Read-only wait: the backup container can be busy for a long time, so it gets a bounded time to report healthy.
+    param([Parameter(Mandatory)][string] $Container, [Parameter(Mandatory)][int] $TimeoutSeconds, [int] $DelaySeconds = 15)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $state = (Invoke-ReleaseApi -Path "/api/endpoints/$($script:ReleaseEndpointId)/docker/containers/$Container/json").State
+        if ($state.Status -eq 'running' -and $state.Health.Status -eq 'healthy') { return }
+        if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) { throw "Container $Container is not running and healthy after $TimeoutSeconds s (status $($state.Status), health $($state.Health.Status))." }
+        Start-Sleep -Seconds $DelaySeconds
+    }
+}
+
 function Get-AppDatabaseStartupBlockers {
     # Settings lines ("KEY=value" environment entries or "KEY: value" Compose lines) that make 1.2.20+ refuse to start:
     # a non-empty AppDatabase Path (SQLite) or a Provider other than PostgreSql. Returns one message per blocker.
