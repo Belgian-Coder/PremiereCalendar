@@ -722,6 +722,22 @@ public sealed partial class PremiereServiceTests
         Assert.NotEqual(CalendarCacheCompleteness.Complete, (await files.ReadAsync(date, filters)).Metadata.Completeness);
     }
 
+    [Fact]
+    public async Task AWeekWithAMovieThatTmdbDeletedIsSavedAsComplete()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var tmdb = ItemCacheMovie(date);
+        tmdb.MovieDetailsById.Clear();
+        var clock = new ItemCacheClock();
+        var filters = new CalendarFilters { ShowSeries = false, MovieFilters = { RuntimeMinMinutes = 45 } };
+
+        await DegradedFinalAsync(CreateService(tmdb, calendarCache: files.CreateCache(),
+            itemEnrichmentCache: ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock)), date, filters: filters);
+
+        Assert.Equal(CalendarCacheCompleteness.Complete, (await files.ReadAsync(date, filters)).Metadata.Completeness);
+    }
+
     private static async Task<PremiereLoadProgress> DegradedFinalAsync(PremiereService service, DateOnly date,
         bool forceRefresh = false, CalendarFilters? filters = null)
     {

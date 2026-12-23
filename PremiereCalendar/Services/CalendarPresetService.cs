@@ -151,18 +151,23 @@ public sealed class CalendarPresetService
     /// <summary>Reads a stored or imported preset list; null when the text is not one.</summary>
     internal static List<CalendarFilterPreset>? TryRead(string json)
     {
-        try { return JsonSerializer.Deserialize<List<CalendarFilterPreset>>(json, JsonOptions); }
+        try { return JsonSerializer.Deserialize<List<CalendarFilterPreset>>(json, JsonOptions) is { } list && !list.Contains(null!) ? list : null; }
         catch (JsonException) { return null; }
     }
 
     internal static string Write(IEnumerable<CalendarFilterPreset> presets) => JsonSerializer.Serialize(presets, JsonOptions);
 
-    private Task SaveAllAsync(List<CalendarFilterPreset> presets, CancellationToken cancellationToken)
+    private async Task SaveAllAsync(List<CalendarFilterPreset> presets, CancellationToken cancellationToken)
     {
+        // Keep a list that cannot be read; saving would otherwise destroy it.
+        if (await _store.GetValueAsync(StorageKey, cancellationToken) is { } stored
+            && !string.IsNullOrWhiteSpace(stored) && TryRead(stored) is null)
+            await _store.SetValueAsync("Unreadable." + StorageKey, stored, cancellationToken);
+
         var ordered = presets
             .OrderBy(preset => preset.PageMode)
             .ThenBy(preset => preset.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
-        return _store.SetValueAsync(StorageKey, JsonSerializer.Serialize(ordered, JsonOptions), cancellationToken);
+        await _store.SetValueAsync(StorageKey, JsonSerializer.Serialize(ordered, JsonOptions), cancellationToken);
     }
 }

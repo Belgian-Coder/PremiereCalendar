@@ -123,6 +123,35 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task ImportingARedactedExportKeepsALoginTypedIntoTheSonarrAddress()
+    {
+        var saved = SettingsWithSecrets();
+        saved = saved with { Sonarr = saved.Sonarr with { BaseUrl = "http://user:pw@nas:8989/", ApiKey = "sonarr-key" } };
+        var settings = new FakeSettingsStore(saved);
+        var service = new SettingsBackupService(settings, new FakeStateStore(), TimeProvider.System);
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        Assert.DoesNotContain("user:pw", json, StringComparison.Ordinal);
+
+        await service.ImportAsync(json, CancellationToken.None);
+
+        var after = await settings.GetAsync(CancellationToken.None);
+        Assert.Equal("http://user:pw@nas:8989/", after.Sonarr.BaseUrl);
+        Assert.Equal("sonarr-key", after.Sonarr.ApiKey);
+    }
+
+    [Fact]
+    public async Task SavingAPresetKeepsACopyOfAListThatCannotBeRead()
+    {
+        var states = new FakeStateStore();
+        states.Values[CalendarPresetService.StorageKey] = "[{ cut off";
+        var presets = new CalendarPresetService(states, TimeProvider.System);
+
+        await presets.SaveAsync("New", CalendarPageMode.All, new CalendarFilters(), CancellationToken.None);
+
+        Assert.Contains("[{ cut off", states.Values.Values);
+    }
+
+    [Fact]
     public async Task ADamagedPresetListIsRefusedAndNothingChanges()
     {
         var states = new FakeStateStore();

@@ -20,6 +20,7 @@ public sealed partial class PremiereService
         var identity = new ItemEnrichmentIdentity(PremiereMediaType.Movie, item.Id);
         var needsEligibilityCheck = requestedMovieCriteria is { } criteria && (criteria.OriginalLanguages.Length > 0
             || criteria.RuntimeMinMinutes > 0 || criteria.RuntimeMaxMinutes < 360);
+        var detailsMissing = false;
         if (!forceRefresh && needsEligibilityCheck && !session.MetadataFresh(identity))
         {
             await session.GetAsync(identity, forceRefresh, async (previous, metadataDue, _, token) =>
@@ -34,6 +35,7 @@ public sealed partial class PremiereService
                 {
                     var core = await MapMovieUncachedCoreAsync(item, token, forceRefresh || previous.Record.MetadataInvalidatedUtc > previous.Record.MetadataFetchedUtc,
                         coreOnly: true);
+                    detailsMissing |= attempt.DetailsMissing;
                     var metadata = core is not null && attempt.MetadataSucceeded ? CaptureCoreMovieMetadata(attempt, core, previous.Metadata) : null;
                     return new(metadata, null, RefreshMetadataClock: metadata is not null,
                         MetadataFailed: metadata is null, RefreshRatingsClock: false);
@@ -74,6 +76,7 @@ public sealed partial class PremiereService
                     // Every producer of the shared entry checks the same availability providers.
                     var mapped = await MapMovieUncachedCoreAsync(item, token, attempt.ForceMetadata, null, allowWatchmodeAvailabilityFallback: true,
                         requestedMovieCriteria: forceRefresh ? requestedMovieCriteria : null, coreMetadataAvailable: coreMetadataAvailable);
+                    detailsMissing |= attempt.DetailsMissing;
                     var metadata = mapped is not null && attempt.MetadataSucceeded
                         ? attempt.CoreMetadataOnly ? CaptureCoreMovieMetadata(attempt, mapped, previous.Metadata)
                         : attempt.CaptureMetadata(mapped) with { AvailabilityComplete = !attempt.AvailabilityFailed,
@@ -102,7 +105,7 @@ public sealed partial class PremiereService
         if (forceRefresh && outcome.Metadata?.CoreMetadataOnly == true) return result;
         // Without its details the runtime is unknown and the runtime filter leaves the movie out,
         // so the week must be looked at again.
-        if (result.RuntimeMinutes is null && requestedMovieCriteria is { RuntimeMinMinutes: > 0 } && !session.MetadataFresh(identity))
+        if (result.RuntimeMinutes is null && requestedMovieCriteria is { RuntimeMinMinutes: > 0 } && !detailsMissing && !session.MetadataFresh(identity))
             session.MarkDiscoveryUnverified(PremiereMediaType.Movie);
         return MovieMatchesKnownCriteria(result, requestedMovieCriteria) ? result : null;
     }
@@ -563,6 +566,7 @@ public sealed partial class PremiereService
         public DateTimeOffset? CoreMetadataProofUtc => MetadataSucceeded ? CurrentUtc
             : PreviousMetadata?.CoreMetadataOnly == true ? previousMetadataFetchedUtc : null;
         public bool MetadataFailed;
+        public bool DetailsMissing;
         public bool AvailabilityFailed;
         public bool OptionalMetadataFailed;
         public bool TvmazeFailed;

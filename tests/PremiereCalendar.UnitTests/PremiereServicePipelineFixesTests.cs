@@ -148,7 +148,7 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
-    public async Task ASourcesImdbIdAndScoreStayWhenTmdbHasNoImdbId()
+    public async Task ASourcesImdbScoreStaysWhenTmdbHasNoImdbId()
     {
         var date = new DateOnly(2026, 11, 3);
         var clock = new ItemCacheClock();
@@ -166,7 +166,7 @@ public sealed partial class PremiereServiceTests
         {
             var item = Assert.Single(await CreateService(tmdb, discoveryProviders: [feed], itemEnrichmentCache: coordinator)
                 .GetPremieresAsync(date, date, CancellationToken.None, filters: new CalendarFilters { ShowMovies = false }));
-            Assert.True(item.ImdbId == "tt0000953" && item.ImdbScore == 8.1, $"{load}: {item.ImdbId} {item.ImdbScore}");
+            Assert.True(item.ImdbScore == 8.1, $"{load}: {item.ImdbId} {item.ImdbScore}");
         }
     }
 

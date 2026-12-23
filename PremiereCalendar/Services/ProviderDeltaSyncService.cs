@@ -336,7 +336,10 @@ public sealed class ProviderDeltaSyncService : BackgroundService
                             histories[id] = await _tmdbClient.GetLastMetadataChangeUtcAsync(mediaType, id, start, historyEnd, token);
                         }
                         // Throttling, an open circuit and an unreachable server say nothing about this title.
-                        catch (ExternalApiException exception) when (exception.InnerException is not HttpRequestException)
+                        catch (ExternalApiException exception) when (exception.InnerException is not HttpRequestException http
+                            || http is ProviderResponseTooLargeException
+                            || http is not (ProviderCircuitOpenException or ProviderRetryAfterException)
+                                && http.StatusCode >= System.Net.HttpStatusCode.InternalServerError)
                         {
                             // A title that keeps failing counts as unknown, so it cannot hold back all the others.
                             if (failedHistories.AddOrUpdate(id, 1, (_, count) => count + 1) >= MaximumHistoryFailures)

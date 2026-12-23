@@ -278,6 +278,12 @@ public sealed class SettingsBackupService
         var currentSimkl = currentSources.Simkl ?? new SimklSourceSettings();
         var importedSonarr = imported.Sonarr ?? new SonarrIntegrationSettings();
         var importedRadarr = imported.Radarr ?? new RadarrIntegrationSettings();
+        if (!useImportedSecrets)
+        {
+            // A redacted export leaves the login out of an address; that is the same server, not another one.
+            importedSonarr = importedSonarr with { BaseUrl = KeepSavedLogin(importedSonarr.BaseUrl, current.Sonarr?.BaseUrl) };
+            importedRadarr = importedRadarr with { BaseUrl = KeepSavedLogin(importedRadarr.BaseUrl, current.Radarr?.BaseUrl) };
+        }
 
         // A SIMKL token only works with the client ID it was made for, so neither the saved nor the imported token is ever
         // stored with another client ID.
@@ -389,6 +395,10 @@ public sealed class SettingsBackupService
             }
         };
     }
+
+    private static string KeepSavedLogin(string imported, string? saved)
+        => saved is not null && WithoutUserInfo(saved) is var redacted && redacted != saved
+            && SecretHostBinding.SameBaseUrl(imported, redacted) ? saved : imported;
 
     // A name and password typed into the address are secrets too.
     private static string WithoutUserInfo(string url)

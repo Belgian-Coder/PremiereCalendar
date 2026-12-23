@@ -646,7 +646,11 @@ public sealed partial class PremiereService
         {
             // Continue the original complete mapper with the same failed core
             // observation; a speculative split must not retry the HTTP request.
-            if (_itemEnrichmentAttempt.Value is { } attempt) attempt.MetadataFailed = true;
+            if (_itemEnrichmentAttempt.Value is { } attempt)
+            {
+                attempt.MetadataFailed = true;
+                attempt.DetailsMissing = failedCore.Missing;
+            }
             RecordItemComponent("tmdb", "metadata", "preserved_failed", started, "core_fallback",
                 itemId: tmdbId, mediaType: mediaType);
             return failedCore.Details;
@@ -656,8 +660,13 @@ public sealed partial class PremiereService
             var details = await getDetails();
             if (details is not null && details.Id == tmdbId && _itemEnrichmentAttempt.Value is { } attempt)
                 attempt.MetadataSucceeded = true;
-            else if (_itemEnrichmentAttempt.Value is { } failed) failed.MetadataFailed = true;
-            if (details is null || details.Id != tmdbId) RememberColdDetailFailure(mediaType, tmdbId, details);
+            else if (_itemEnrichmentAttempt.Value is { } failed)
+            {
+                failed.MetadataFailed = true;
+                // An answer without the title: TMDb does not have it. A failed request throws instead.
+                failed.DetailsMissing = details is null;
+            }
+            if (details is null || details.Id != tmdbId) RememberColdDetailFailure(mediaType, tmdbId, details, missing: details is null);
             RecordItemComponent("tmdb", "metadata", details is not null && details.Id == tmdbId ? "provider_fetch_success" : "preserved_failed",
                 started, itemId: tmdbId, mediaType: mediaType);
             return details;

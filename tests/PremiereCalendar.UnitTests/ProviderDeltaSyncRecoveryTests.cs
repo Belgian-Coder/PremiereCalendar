@@ -268,6 +268,26 @@ public sealed partial class ProviderDeltaSyncServiceTests
     }
 
     [Fact]
+    public async Task ATitleWhoseHistoryAlwaysAnswers500IsCountedToo()
+    {
+        var items = new DeltaItems();
+        var tmdb = new RecordingTmdbClient
+        {
+            MovieChanges = [new() { Id = 1 }, new() { Id = 2 }],
+            History = (id, _) => id == 1 ? throw new ExternalApiException("broken title",
+                    new HttpRequestException("server error", null, System.Net.HttpStatusCode.InternalServerError))
+                : Task.FromResult<DateTimeOffset?>(DateTimeOffset.MinValue)
+        };
+        var service = Delta(tmdb, new InMemoryProviderCacheStateStore(), items, new() { UseTvmazeUpdates = false, ChangeHistoryConcurrency = 1 });
+        await Assert.ThrowsAsync<ExternalApiException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ExternalApiException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+
+        await service.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal([1], items.Invalidations.Keys.ToArray());
+    }
+
+    [Fact]
     public async Task ThrottledHistoryLookupsNeverCountAsABrokenTitle()
     {
         var items = new DeltaItems();

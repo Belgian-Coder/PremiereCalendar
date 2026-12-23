@@ -102,13 +102,13 @@ public sealed partial class PremiereService
         }
     }
 
-    private sealed record ColdDetailFailure(ItemEnrichmentIdentity Identity, TmdbDetailsWithExtras? Details);
+    private sealed record ColdDetailFailure(ItemEnrichmentIdentity Identity, TmdbDetailsWithExtras? Details, bool Missing = false);
 
-    private void RememberColdDetailFailure(PremiereMediaType mediaType, int id, TmdbDetailsWithExtras? details)
+    private void RememberColdDetailFailure(PremiereMediaType mediaType, int id, TmdbDetailsWithExtras? details, bool missing = false)
     {
         if (_coldDiscoverySource.Value is not { } source) return;
         var identity = new ItemEnrichmentIdentity(mediaType, id);
-        source.DetailFailures[identity] = new(identity, details);
+        source.DetailFailures[identity] = new(identity, details, missing);
     }
 
     private IDisposable UseColdDetailFailure(ColdDiscoverySource source, ItemEnrichmentIdentity identity)
