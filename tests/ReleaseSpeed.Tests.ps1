@@ -194,5 +194,23 @@ Assert-ReleasePostgresMajor $live19 'postgres:19.0-alpine3.24@sha256:aa'
 Assert-Speed (Test-Refused { Assert-ReleasePostgresMajor $live19 'postgres:18.7-alpine3.24@sha256:aa' } 'runs PostgreSQL 19') 'A bundle testing PostgreSQL 18 was accepted for a live 19.'
 Assert-Speed (Test-Refused { Assert-ReleasePostgresMajor ([pscustomobject]@{ Config = [pscustomobject]@{ Env = @() } }) 'postgres:19.0@sha256:aa' } 'unknown') 'An unknown live PostgreSQL version was accepted.'
 
+# --- schema comparison: a schema raise adds exactly one schemamigrations row per version
+function Invoke-SchemaCompare([string] $Name, [int] $RowsAfter) {
+    $dir = Join-Path $work $Name; $null = New-Item -ItemType Directory -Path $dir
+    $tables = 'appparameters', 'calendarfilterusage', 'viewsyncgroups', 'viewsyncdevices', 'viewsyncgroupstate', 'simklsyncstate'
+    foreach ($side in @(@{ File = 'before'; Schema = 4; Rows = 4 }, @{ File = 'after'; Schema = 5; Rows = $RowsAfter })) {
+        $lines = @("SCHEMA_VERSION|$($side.Schema)", "schemamigrations|$($side.Rows)") + @(1..4 | ForEach-Object { "MIGRATION_HISTORY|$_|m$_|c$_" }) +
+            @($tables | ForEach-Object { "PREF_FINGERPRINT|$_|0|x" }) + 'RETAINED_ITEM_ENRICHMENTS|0|x'
+        Set-Content -LiteralPath (Join-Path $dir "$($side.File).txt") -Value $lines
+    }
+    Set-Content -LiteralPath (Join-Path $dir 'restore.json') -Value '{"restoreExitCode":0,"inputPipeFailed":false,"timedOut":false,"backupSha256":"aa","backupBytes":1}'
+    Set-Content -LiteralPath (Join-Path $dir 'summary.json') -Value '{"DatabaseDumpSha256":"aa","DatabaseDumpBytes":1}'
+    $null = & $PythonExecutable -I (Join-Path $root 'eng/release/compare_schema_state.py') --before (Join-Path $dir 'before.txt') --after (Join-Path $dir 'after.txt') `
+        --output (Join-Path $dir 'report.json') --restore-proof (Join-Path $dir 'restore.json') --backup-summary (Join-Path $dir 'summary.json') --old-schema 4 --new-schema 5 2>&1
+    $LASTEXITCODE
+}
+Assert-Speed ((Invoke-SchemaCompare 'schema-up' 5) -eq 0) 'A schema raise failed on the new schemamigrations row.'
+Assert-Speed ((Invoke-SchemaCompare 'schema-up-extra' 6) -eq 1) 'An unexpected schemamigrations row was accepted.'
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."

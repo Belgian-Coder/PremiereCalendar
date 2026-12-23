@@ -49,9 +49,13 @@ def main():
         raise SystemExit('Refusing to replace existing compatibility evidence')
     before, after = parse(args.before), parse(args.after)
     old, new = args.old_schema, args.new_schema
+    # A schema upgrade adds one schemamigrations row per new version; exactly that many are expected.
+    expected = dict(before['counts'])
+    if new > old and 'schemamigrations' in expected:
+        expected['schemamigrations'] += new - old
     count_changes = {name: {'before': before['counts'].get(name), 'after': after['counts'].get(name)}
                      for name in sorted(set(before['counts']) | set(after['counts']))
-                     if before['counts'].get(name) != after['counts'].get(name)
+                     if expected.get(name) != after['counts'].get(name)
                      and not (new > old and name not in before['counts'])}
     pref_changes = {name: {'before': before['prefs'].get(name), 'after': after['prefs'].get(name)}
                     for name in sorted(set(before['prefs']) | set(after['prefs'])) if before['prefs'].get(name) != after['prefs'].get(name)}
