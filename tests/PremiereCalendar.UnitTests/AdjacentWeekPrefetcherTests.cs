@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using PremiereCalendar.Hosting;
 using PremiereCalendar.Models;
 using PremiereCalendar.Options;
 using PremiereCalendar.Services;
@@ -336,6 +337,66 @@ public sealed class AdjacentWeekPrefetcherTests
         });
         var overlapping = Assert.Single(scheduler.Requests, request => request.DedupeKey.StartsWith("prefetch:20260511:", StringComparison.Ordinal));
         Assert.Equal((ProviderWorkPriority)((int)ProviderWorkPriority.Adjacent + 1), overlapping.Priority);
+    }
+
+    [Fact]
+    public async Task AllViewSavedAsSeriesAndMoviesIsNotPrefetchedAgain()
+    {
+        using var lifetime = new FakeHostApplicationLifetime();
+        var filters = new CalendarFilters { ShowSeries = true, ShowMovies = true };
+        var saved = new[] { CalendarPageMode.Series, CalendarPageMode.Movies }.Select(mode =>
+        {
+            var pageFilters = CalendarFilterState.Clone(filters);
+            CalendarFilterState.ApplyPageMode(pageFilters, mode);
+            CalendarFilterState.Normalize(pageFilters);
+            return PremiereDiscoveryCriteria.FromFilters(pageFilters).CacheKey();
+        }).ToArray();
+        var scheduler = new RecordingScheduler();
+        await using var provider = new ServiceCollection().AddSingleton<ICalendarCache>(new KeyedCalendarCache(saved)).BuildServiceProvider();
+        using var prefetcher = new AdjacentWeekPrefetcher(provider.GetRequiredService<IServiceScopeFactory>(), lifetime,
+            Microsoft.Extensions.Options.Options.Create(new CalendarCacheOptions
+                { Enabled = true, AdjacentWeekPrefetchEnabled = true, FuturePrefetchWeeks = 1, PastPrefetchWeeks = 0 }),
+            NullLogger<AdjacentWeekPrefetcher>.Instance, workScheduler: scheduler);
+
+        prefetcher.PrefetchAdjacentWeeks(new(2026, 5, 4), filters);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => scheduler.Attempted.Task.WaitAsync(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken));
+        await prefetcher.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task OnePagesBrowsingDoesNotCancelAnotherPagesPrefetch()
+    {
+        using var lifetime = new FakeHostApplicationLifetime();
+        var cache = new BlockingMissingCalendarCache();
+        var scheduler = new RecordingScheduler();
+        var services = new ServiceCollection().AddLogging()
+            .AddSingleton<IHostApplicationLifetime>(lifetime)
+            .AddSingleton<ICalendarCache>(cache)
+            .AddSingleton(Microsoft.Extensions.Options.Options.Create(new CalendarCacheOptions
+                { Enabled = true, AdjacentWeekPrefetchEnabled = true, FuturePrefetchWeeks = 1, PastPrefetchWeeks = 0 }))
+            .AddPremiereScheduling()
+            .AddSingleton<IProviderWorkScheduler>(scheduler);
+        await using var provider = services.BuildServiceProvider();
+        // One scope for each open page.
+        await using var first = provider.CreateAsyncScope();
+        await using var second = provider.CreateAsyncScope();
+        first.ServiceProvider.GetRequiredService<IAdjacentWeekPrefetcher>().PrefetchAdjacentWeeks(new(2026, 5, 4));
+        await cache.Entered.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+
+        second.ServiceProvider.GetRequiredService<IAdjacentWeekPrefetcher>().PrefetchAdjacentWeeks(new(2026, 6, 1));
+        cache.Release.TrySetResult();
+
+        await WaitForAsync(() => scheduler.Requests.Count == 2);
+    }
+
+    private sealed class KeyedCalendarCache(string[] savedKeys) : ICalendarCache
+    {
+        public Task<IReadOnlyList<PremiereItem>?> GetWeekAsync(DateOnly start, DateOnly end, string cacheKey,
+            CancellationToken cancellationToken, bool allowExpired = false)
+            => Task.FromResult<IReadOnlyList<PremiereItem>?>(savedKeys.Contains(cacheKey) ? [] : null);
+        public Task SetWeekAsync(DateOnly start, DateOnly end, string cacheKey, IReadOnlyList<PremiereItem> items, CancellationToken cancellationToken)
+            => Task.CompletedTask;
     }
 
     private sealed class BlockingMissingCalendarCache : ICalendarCache

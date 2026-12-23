@@ -64,7 +64,7 @@ public static class FeatureServiceExtensions
         services.AddHostedService<ProviderWorkSchedulerHostedService>();
         services.AddHostedService<ItemEnrichmentCacheBackfillService>();
         services.AddSingleton<AdjacentWeekPrefetcher>();
-        services.AddSingleton<IAdjacentWeekPrefetcher>(provider => provider.GetRequiredService<AdjacentWeekPrefetcher>());
+        services.AddScoped<IAdjacentWeekPrefetcher>(provider => provider.GetRequiredService<AdjacentWeekPrefetcher>().CreateViewer());
         services.AddHostedService(provider => provider.GetRequiredService<AdjacentWeekPrefetcher>());
         services.AddSingleton<CalendarWarmupAttempts>();
         services.AddScoped<CurrentWeekCalendarWarmupRunner>();
