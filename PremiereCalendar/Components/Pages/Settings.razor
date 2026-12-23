@@ -19,6 +19,8 @@
 
 <PageTitle>Settings</PageTitle>
 
+<NavigationLock ConfirmExternalNavigation="@HasUnsavedChanges" OnBeforeInternalNavigation="ConfirmLeaveAsync" />
+
 <ToastStack Messages="_toasts" OnDismiss="DismissToast" />
 @foreach (var notice in _keyNotices.ToArray())
 {

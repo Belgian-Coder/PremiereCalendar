@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.JSInterop;
 using PremiereCalendar.Models;
@@ -275,9 +276,38 @@ public partial class Settings
 
     private string SimklConnectButtonText => HasSimklAccessToken ? "Reconnect SIMKL" : "Connect SIMKL";
 
-    private string SettingsDirtyText => _form.HasUnsavedChanges ? "Unsaved changes" : "All changes saved";
+    private string SettingsDirtyText => HasUnsavedChanges ? "Unsaved changes" : "All changes saved";
 
-    private string SettingsDirtyClass => _form.HasUnsavedChanges ? "settings-dirty dirty" : "settings-dirty clean";
+    private string SettingsDirtyClass => HasUnsavedChanges ? "settings-dirty dirty" : "settings-dirty clean";
+
+    private bool HasUnsavedChanges => _form.HasUnsavedChanges || HasUnsavedViewSync;
+
+    private bool HasUnsavedViewSync => _viewSyncLoaded
+        && _viewSyncOverview?.Device is { } device
+        && (_viewSyncEnabled != device.SyncEnabled
+            || (_selectedViewSyncGroupId ?? "") != (device.GroupId ?? "")
+            || _viewSyncDeviceName != device.DisplayName);
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context)
+    {
+        // A change of only the query or fragment keeps this page and what was typed.
+        if (!HasUnsavedChanges
+            || Navigation.ToAbsoluteUri(context.TargetLocation).AbsolutePath == Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath)
+        {
+            return;
+        }
+
+        var leave = false;
+        try
+        {
+            leave = await JS.InvokeAsync<bool>("confirm", "Leave this page and drop your unsaved changes?");
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+        }
+
+        if (!leave) context.PreventNavigation();
+    }
 
     private string ViewSyncSaveButtonText
     {
@@ -569,8 +599,10 @@ public partial class Settings
     {
         try
         {
-            _backupJson = await SettingsBackupService.ExportAsync(_includeBackupSecrets, _disposeCancellation.Token);
-            var message = _includeBackupSecrets
+            // The box can be changed while the export runs; the message is about the text that was made.
+            var includeSecrets = _includeBackupSecrets;
+            _backupJson = await SettingsBackupService.ExportAsync(includeSecrets, _disposeCancellation.Token);
+            var message = includeSecrets
                 ? "Settings backup JSON is ready with API secrets included."
                 : "Settings backup JSON is ready with API secrets redacted.";
             ShowToast(ToastKind.Success, "Backup exported", message);
@@ -738,10 +770,11 @@ public partial class Settings
             _viewSyncLoaded = true;
             await InvokeAsync(StateHasChanged);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_disposeCancellation.IsCancellationRequested)
         {
         }
-        catch (Exception ex) when (ex is InvalidOperationException or JSException or JSDisconnectedException)
+        // A sleeping phone does not answer in time, and that is a cancellation too.
+        catch (Exception ex) when (ex is InvalidOperationException or JSException or JSDisconnectedException or OperationCanceledException)
         {
             _viewSyncLoaded = true;
             _viewSyncEnabled = false;
@@ -965,6 +998,8 @@ public partial class Settings
             _isRequestingSimklPin = true;
             try
             {
+                if (form.HasUnsavedChanges && !await JS.InvokeAsync<bool>("confirm",
+                        "Connecting SIMKL first saves all unsaved changes on this page. Save them and connect?")) return;
                 if (!await SaveFormAsync(form)) return;
 
                 var clientId = form.ShownSecret(SecretField.SimklClientId).Trim();
@@ -1203,9 +1238,10 @@ public partial class Settings
         try
         {
             if (!await SaveFormAsync(form, overwrite?.Revision)) return;
+            if (HasUnsavedViewSync) await SaveViewSyncSettingsAsync();
 
             ShowToast(ToastKind.Success, "Settings saved", "Integration and source API parameters were saved to the local database.");
-            if (!form.HasUnsavedChanges && !HasMissingTmdbToken() && !string.IsNullOrWhiteSpace(_tmdbReturnUrl))
+            if (!HasUnsavedChanges && !HasMissingTmdbToken() && !string.IsNullOrWhiteSpace(_tmdbReturnUrl))
             {
                 Navigation.NavigateTo(_tmdbReturnUrl, replace: true);
             }
