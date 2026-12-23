@@ -258,8 +258,9 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
                         pageScope,
                         forceRefresh), token, _ => searchOutcome.Successful,
                         result => result.HasAnyScore ? "completed" : "absent");
-                    // Scores the search did find count, also when the Wikidata lookup before it failed.
-                    if (searchOutcome.Successful && scores.HasAnyScore) (fetchOutcome.Successful, fetchOutcome.Failure) = (true, null);
+                    // Scores the search did find count when only the Wikidata lookup before it failed.
+                    // A failed page stays unverified, so that it is read again.
+                    if (!fetchOutcome.PageRequested && searchOutcome.Successful && scores.HasAnyScore) (fetchOutcome.Successful, fetchOutcome.Failure) = (true, null);
                     else
                     {
                         fetchOutcome.Successful &= searchOutcome.Successful;
@@ -372,6 +373,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
                 return RottenTomatoesScores.Empty;
             }
 
+            fetchOutcome.PageRequested = true;
             return await FetchDirectScoresAsync(rottenTomatoesId, fallbackCriticScore: null,
                 cancellationToken, fetchOutcome, pageScope, forceRefresh);
         }
@@ -599,6 +601,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
         public bool Successful { get; set; } = true;
         public ProviderFailure? Failure { get; set; }
         public bool VerifiedAbsent { get; set; }
+        public bool PageRequested { get; set; }
     }
 
     private static RottenTomatoesSearchResult? SelectBestSearchResult(
