@@ -3,7 +3,7 @@ using Microsoft.Playwright.Xunit;
 
 namespace PremiereCalendar.BrowserTests;
 
-/// <summary>The swipe that closes the filter panel (week-scroll.js).</summary>
+/// <summary>The gestures of week-scroll.js: the swipe on the filter panel and the wheel over a day.</summary>
 [Collection(BrowserAppCollection.Name)]
 public sealed class WeekScrollScriptTests(BrowserAppFixture application) : PageTest
 {
@@ -53,6 +53,44 @@ public sealed class WeekScrollScriptTests(BrowserAppFixture application) : PageT
             """);
 
         Assert.Equal([0, 0, 1], closes);
+    }
+
+    [Fact]
+    public async Task Wheel_stays_on_a_day_that_still_has_titles_to_load()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await OpenCalendarAsync();
+
+        // Whether the "next day" and "previous day" prompts appear, with and without titles still to come.
+        var prompts = await Page.EvaluateAsync<bool[]>("""
+            () => {
+                const week = document.querySelector("[data-testid='calendar-week']");
+                // The fixture's own day may still have titles to come; each case sets that itself.
+                week.querySelectorAll('[data-day-autoload-sentinel], [data-day-window-spacer]').forEach(node => {
+                    node.removeAttribute('data-day-autoload-sentinel');
+                    node.removeAttribute('data-day-window-spacer');
+                });
+                const prompted = (name, deltaY, unseen) => {
+                    const marker = document.createElement('div');
+                    if (unseen) { marker.setAttribute(unseen, ''); week.append(marker); }
+                    window.scrollTo({ top: deltaY > 0 ? document.documentElement.scrollHeight : 0, behavior: 'instant' });
+                    week.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
+                    marker.remove();
+                    const prompt = document.querySelector(`[data-day-scroll-prompt="${name}"]`);
+                    const active = prompt.classList.contains('is-active');
+                    prompt.classList.remove('is-active');
+                    return active;
+                };
+                return [
+                    prompted('next', 200, 'data-day-autoload-sentinel'),
+                    prompted('next', 200, null),
+                    prompted('previous', -200, 'data-day-window-spacer'),
+                    prompted('previous', -200, null)
+                ];
+            }
+            """);
+
+        Assert.Equal([false, true, false, true], prompts);
     }
 
     private async Task OpenCalendarAsync()
