@@ -133,10 +133,10 @@ public sealed class ItemEnrichmentCacheCoordinator
         var sources = (await _integrationSettingsStore.GetAsync(cancellationToken)).Sources;
         var effective = JsonSerializer.Serialize(new
         {
-            // Without a key a source gives nothing, so adding one later has to refresh the titles just like switching it on.
-            Tvmaze = sources.Tvmaze.Enabled, Omdb = sources.Omdb.Enabled && !string.IsNullOrWhiteSpace(sources.Omdb.ApiKey), Fanart = sources.Fanart.Enabled && !string.IsNullOrWhiteSpace(sources.Fanart.ApiKey),
-            TheTvdb = sources.TheTvdb.Enabled && !string.IsNullOrWhiteSpace(sources.TheTvdb.ApiKey), Wikimedia = sources.Wikimedia.Enabled,
-            Watchmode = sources.Watchmode.Enabled && !string.IsNullOrWhiteSpace(sources.Watchmode.ApiKey),
+            // Without a key OMDb gives nothing, so adding one later has to refresh the ratings just like switching it on.
+            Tvmaze = sources.Tvmaze.Enabled, Omdb = sources.Omdb.Enabled && !string.IsNullOrWhiteSpace(sources.Omdb.ApiKey), Fanart = sources.Fanart.Enabled,
+            TheTvdb = sources.TheTvdb.Enabled, Wikimedia = sources.Wikimedia.Enabled,
+            Watchmode = sources.Watchmode.Enabled,
             Regions = sources.Watchmode.Regions.Select(region => region.Trim().ToUpperInvariant()).Order().ToArray(),
             sources.Watchmode.EnableAvailabilityEnrichment
         });
@@ -334,8 +334,12 @@ public sealed class ItemEnrichmentCacheCoordinator
         {
             var key = ComponentKey(identity, provider, componentIdentity);
             if (successful) owner._componentRetryAfter.TryRemove(key, out _);
-            else owner._componentRetryAfter[key] = deadline > Now ? deadline.Value : Now.AddMinutes(
-                Math.Max(1, provider is "omdb" or "rottentomatoes" or "imdb_dataset" ? owner._options.RatingsFailureRetryMinutes : owner._options.MetadataFailureRetryMinutes));
+            else
+            {
+                ProviderRefreshScope.Current?.NoteFailure(key);
+                owner._componentRetryAfter[key] = deadline > Now ? deadline.Value : Now.AddMinutes(
+                    Math.Max(1, provider is "omdb" or "rottentomatoes" or "imdb_dataset" ? owner._options.RatingsFailureRetryMinutes : owner._options.MetadataFailureRetryMinutes));
+            }
             // Past waits go first. Then the waits of over an hour, the oldest first: those are mostly sources with nothing to
             // ask, where asking again costs little. A short wait protects a source that has just failed.
             if (owner._componentRetryAfter.Count > 8192)
@@ -363,7 +367,7 @@ public sealed class ItemEnrichmentCacheCoordinator
         private bool RetryAllowed(ConcurrentDictionary<string, DateTimeOffset> retries, string key)
         {
             // "Refresh sources" is the user asking: titles that wait after a failure are asked now.
-            if (ProviderRefreshScope.Current?.ForceDiscoveryRefresh == true) return true;
+            if (ProviderRefreshScope.Current is { ForceDiscoveryRefresh: true } asked && !asked.Failed(key)) return true;
             if (!retries.TryGetValue(key, out var retry)) return true;
             if (retry > owner._clock.GetUtcNow()) return false;
             retries.TryRemove(key, out _);
@@ -862,6 +866,7 @@ public sealed class ItemEnrichmentCacheCoordinator
                 var result = await refresh(current, metadataDue, ratingsDue, token);
                 if (result.MetadataFailed)
                 {
+                    ProviderRefreshScope.Current?.NoteFailure($"{RetryKey(identity)}:{current.Record.Generation}");
                     owner._metadataRetryAfter[$"{RetryKey(identity)}:{current.Record.Generation}"] = owner._clock.GetUtcNow().AddMinutes(Math.Max(1, owner._options.MetadataFailureRetryMinutes));
                     if (owner._metadataRetryAfter.Count > 8192)
                         foreach (var entry in owner._metadataRetryAfter.OrderBy(entry => entry.Value).Take(owner._metadataRetryAfter.Count - 8192))
@@ -871,7 +876,11 @@ public sealed class ItemEnrichmentCacheCoordinator
                     owner._metadataRetryAfter.TryRemove($"{RetryKey(identity)}:{current.Record.Generation}", out _);
                 void UpdateOptionalRetry(ConcurrentDictionary<string, DateTimeOffset> retries, bool failed, bool complete)
                 {
-                    if (failed) retries[RetryKey(identity)] = owner._clock.GetUtcNow().AddMinutes(Math.Max(1, owner._options.MetadataFailureRetryMinutes));
+                    if (failed)
+                    {
+                        ProviderRefreshScope.Current?.NoteFailure(RetryKey(identity));
+                        retries[RetryKey(identity)] = owner._clock.GetUtcNow().AddMinutes(Math.Max(1, owner._options.MetadataFailureRetryMinutes));
+                    }
                     else if (complete) retries.TryRemove(RetryKey(identity), out _);
                     if (retries.Count > 8192)
                         foreach (var entry in retries.OrderBy(entry => entry.Value).Take(retries.Count - 8192)) retries.TryRemove(entry.Key, out _);

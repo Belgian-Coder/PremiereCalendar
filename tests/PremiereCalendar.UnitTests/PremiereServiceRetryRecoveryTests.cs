@@ -6,33 +6,6 @@ namespace PremiereCalendar.UnitTests;
 public sealed partial class PremiereServiceTests
 {
     [Theory]
-    [InlineData("watchmode")]
-    [InlineData("fanart")]
-    [InlineData("thetvdb")]
-    public async Task AKeyThatIsAddedLaterRefreshesTheTitles(string source)
-    {
-        var settings = new ItemCacheSettingsStore();
-        var sources = settings.Settings.Sources;
-        sources.Watchmode.Enabled = sources.Fanart.Enabled = sources.TheTvdb.Enabled = true;
-        var clock = new ItemCacheClock();
-        var coordinator = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock, settings);
-        var identity = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 901);
-        await using (var without = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken))
-        {
-            without.RecordComponentOutcome(identity, "artwork", false);
-            Assert.False(without.ComponentRetryAllowed(identity, "artwork"));
-        }
-
-        if (source == "watchmode") sources.Watchmode.ApiKey = "added";
-        else if (source == "fanart") sources.Fanart.ApiKey = "added";
-        else sources.TheTvdb.ApiKey = "added";
-
-        // Another cache partition: nothing of the keyless one is carried over.
-        await using var with = await coordinator.CreateSessionAsync(TestContext.Current.CancellationToken);
-        Assert.True(with.ComponentRetryAllowed(identity, "artwork"));
-    }
-
-    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task OnlyAnAskedRefreshSkipsTheWaitAfterAFailure(bool asked)
@@ -44,7 +17,12 @@ public sealed partial class PremiereServiceTests
         session.RecordComponentOutcome(identity, "tvmaze", false);
 
         using (ProviderRefreshScope.Use(ProviderRefreshScope.Create(asked)))
+        {
             Assert.Equal(asked, session.ComponentRetryAllowed(identity, "tvmaze"));
+            // Once it fails again, the other sources of the same title do not ask a second time.
+            session.RecordComponentOutcome(identity, "tvmaze", false);
+            Assert.False(session.ComponentRetryAllowed(identity, "tvmaze"));
+        }
         Assert.False(session.ComponentRetryAllowed(identity, "tvmaze"));
     }
 
@@ -100,6 +78,28 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(poster, (await LoadAsync()).PosterUrl);
         clock.Advance(TimeSpan.FromMinutes(1));
         Assert.Equal(poster, (await LoadAsync()).PosterUrl);
+    }
+
+    [Fact]
+    public async Task ARefreshDuringAWatchmodeWaitKeepsTheNewNetwork()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var watchmode = new FakeWatchmodeClient { SourcesOutcomeSuccessful = false };
+        async Task<PremiereItem> LoadAsync(string network)
+        {
+            var tmdb = OptionalOwnershipTmdb(date, true, null);
+            tmdb.TvDetailsById[901] = tmdb.TvDetailsById[901] with { Networks = [new TmdbNetwork { Id = network.Length, Name = network }] };
+            return Assert.Single(await CreateService(tmdb, omdb: ItemCacheOmdb("7.1"), watchmode: watchmode, itemEnrichmentCache: coordinator)
+                .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: new CalendarFilters { ShowMovies = false }));
+        }
+        await LoadAsync("Old channel");
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await store.InvalidateTmdbAsync(PremiereMediaType.Series, [901], clock.GetUtcNow(), TestContext.Current.CancellationToken);
+
+        Assert.Contains("A new channel", (await LoadAsync("A new channel")).SourceNames);
     }
 
     [Fact]

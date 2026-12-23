@@ -15,6 +15,11 @@ public sealed class ProviderRefreshScope
 
     public bool ForceDiscoveryRefresh { get; }
 
+    // An asked refresh skips the waits from before it, not the ones for what failed during it.
+    private readonly ConcurrentDictionary<string, byte> _failedWaits = new(StringComparer.Ordinal);
+    public void NoteFailure(string waitKey) => _failedWaits.TryAdd(waitKey, 0);
+    public bool Failed(string waitKey) => _failedWaits.ContainsKey(waitKey);
+
     public static ProviderRefreshScope Create(bool forceDiscoveryRefresh = false) => new(forceDiscoveryRefresh);
 
     public static ProviderRefreshScope? Current => Ambient.Value;
