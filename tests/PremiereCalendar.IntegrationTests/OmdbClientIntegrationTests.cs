@@ -58,6 +58,24 @@ public sealed class OmdbClientIntegrationTests : IDisposable
         Assert.Contains("Request limit reached", error.Message);
     }
 
+    // The cache key of a lookup is written to the performance log, so it may not tell which key was used.
+    [Fact]
+    public async Task TheLoggedCacheKeyDoesNotDependOnMoreOfTheApiKeyThanItsShortMark()
+    {
+        static string Mark(string key) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(key)))[..4];
+        var other = Enumerable.Range(0, int.MaxValue).Select(number => $"other{number}").First(key => Mark(key) == Mark("first-key"));
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json("""{"Response":"False","Error":"Incorrect IMDb ID."}"""));
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        OmdbClient Client(string key) => new(new HttpClient(handler) { BaseAddress = new Uri("https://www.omdbapi.com/") }, cache,
+            Microsoft.Extensions.Options.Options.Create(new OmdbOptions { Enabled = true, ApiKey = key }));
+
+        await Client("first-key").GetByImdbIdAsync("tt0000100", CancellationToken.None);
+        await Client(other).GetByImdbIdAsync("tt0000100", CancellationToken.None);
+
+        Assert.Single(handler.Requests);
+    }
+
     [Fact]
     public async Task GetByImdbIdAsync_CachesSuccessfulResponse()
     {

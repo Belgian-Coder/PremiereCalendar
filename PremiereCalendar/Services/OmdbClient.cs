@@ -153,7 +153,9 @@ public sealed class OmdbClient : IOmdbClient
             return Failed(persisted?.Item ?? previousMemory, new("local_backoff", null, rateLimitedUntil, true));
         }
 
-        var partition = OptionalProviderResponseCache.Partition(_httpClient.BaseAddress, settings.ApiKey, imdbId.Trim().ToLowerInvariant());
+        // The partition's hash is written to the performance log. A short OMDb key could be guessed from it,
+        // so only the key's four-character mark goes in.
+        var partition = OptionalProviderResponseCache.Partition(_httpClient.BaseAddress, KeyMark(settings), imdbId.Trim().ToLowerInvariant());
         var outcomeKey = $"payload-outcome-v1:{partition}";
         var outcomeMemoryKey = $"omdb:payload-outcome:{partition}";
         var payloadFailures = new ProviderFailureCache(_cache, "omdb-payload", _httpClient.BaseAddress, partition);
