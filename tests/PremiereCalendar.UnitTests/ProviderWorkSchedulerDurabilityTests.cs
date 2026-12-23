@@ -26,13 +26,14 @@ public sealed partial class ProviderWorkSchedulerTests
         await using var services = new ServiceCollection().AddSingleton<IPremiereLoadPipeline>(pipeline).BuildServiceProvider();
         var recovery = new DatabaseRecoveryState();
         recovery.Set(new(DatabaseSchema.CurrentVersion, DatabaseSchema.CurrentVersion, true, "ready", null));
+        var log = new FirstErrorLogger();
         using var worker = new ProviderWorkSchedulerHostedService(_scheduler, services.GetRequiredService<IServiceScopeFactory>(),
-            recovery, Microsoft.Extensions.Options.Options.Create(new ProviderSchedulerOptions { LeaseSeconds = 30 }),
-            NullLogger<ProviderWorkSchedulerHostedService>.Instance);
+            recovery, Microsoft.Extensions.Options.Options.Create(new ProviderSchedulerOptions { LeaseSeconds = 30 }), log);
         await worker.StartAsync(CancellationToken.None);
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+            // The claim has failed before the trigger goes away, or the test would prove nothing.
+            await log.FirstError.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
             Assert.False(pipeline.Entered.Task.IsCompleted);
             await ExecuteSqlAsync("DROP TRIGGER RefuseClaim ON ProviderWorkJobs", "");
             await pipeline.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
@@ -610,6 +611,19 @@ public sealed partial class ProviderWorkSchedulerTests
             await Task.Yield();
             cancellationToken.ThrowIfCancellationRequested();
             yield return new PremiereLoadProgress("Complete", 1, 1, [Item(2)], IsFinal: true);
+        }
+    }
+
+    private sealed class FirstErrorLogger : Microsoft.Extensions.Logging.ILogger<ProviderWorkSchedulerHostedService>
+    {
+        public TaskCompletionSource FirstError { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+            TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Error) FirstError.TrySetResult();
         }
     }
 
