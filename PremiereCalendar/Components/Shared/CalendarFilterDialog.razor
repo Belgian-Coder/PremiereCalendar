@@ -5,7 +5,10 @@
     var activeFilters = ActiveFilters();
 }
 
-<div class="filter-overlay" data-testid="filter-overlay" @onclick="CloseAsync">
+<div class="filter-overlay"
+     data-testid="filter-overlay"
+     @onmousedown="() => _pressedBeside = true"
+     @onclick="CloseBesideAsync">
     <section class="filter-pane"
              role="dialog"
              aria-modal="true"
@@ -14,6 +17,8 @@
              tabindex="-1"
              data-testid="filter-pane"
              data-filter-pane
+             @onmousedown="() => _pressedBeside = false"
+             @onmousedown:stopPropagation="true"
              @onclick:stopPropagation="true">
         <header class="filter-pane-header">
             <div>
@@ -222,6 +227,16 @@
     private Task CloseAsync()
     {
         return OnClose.InvokeAsync();
+    }
+
+    private bool _pressedBeside;
+
+    // A drag that starts in the panel and ends beside it also clicks the overlay, and must not drop the draft.
+    private Task CloseBesideAsync()
+    {
+        var pressedBeside = _pressedBeside;
+        _pressedBeside = false;
+        return pressedBeside ? CloseAsync() : Task.CompletedTask;
     }
 
     // Best scores first, but the earliest date and the letter A first.

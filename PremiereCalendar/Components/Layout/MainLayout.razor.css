@@ -18,6 +18,8 @@ main {
 #blazor-error-ui {
     color-scheme: light only;
     background: lightyellow;
+    /* Light in both themes, so the text must not follow the theme. */
+    color: #17212b;
     bottom: 0;
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
     box-sizing: border-box;
@@ -27,6 +29,10 @@ main {
     position: fixed;
     width: 100%;
     z-index: 1000;
+}
+
+#blazor-error-ui a {
+    color: #0f655d;
 }
 
 #blazor-error-ui .dismiss {

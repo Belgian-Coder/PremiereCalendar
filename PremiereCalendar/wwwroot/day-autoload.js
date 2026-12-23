@@ -1,4 +1,6 @@
-const dayAutoloadSelector = "[data-day-autoload-sentinel], [data-day-window-previous]";
+// The spacer is what shows after a jump to the top: the previous sentinel is then far below it.
+const dayPreviousSelector = "[data-day-window-previous], [data-day-window-spacer]";
+const dayAutoloadSelector = `[data-day-autoload-sentinel], ${dayPreviousSelector}`;
 const dayLoadMoreSelector = "[data-day-load-more]";
 const dayLoadPreviousSelector = "[data-day-load-previous]";
 const observedDayAutoloadSentinels = new Set();
@@ -72,7 +74,7 @@ function loadMoreUntilComplete(sentinel) {
       return;
     }
 
-    const isPrevious = sentinel.matches("[data-day-window-previous]");
+    const isPrevious = sentinel.matches(dayPreviousSelector);
     const buttonSelector = isPrevious ? dayLoadPreviousSelector : dayLoadMoreSelector;
     const button = sentinel.closest("[data-testid='calendar-day']")?.querySelector(buttonSelector);
     if (!(button instanceof HTMLElement)) {
@@ -81,7 +83,14 @@ function loadMoreUntilComplete(sentinel) {
     }
 
     const day = sentinel.closest("[data-testid='calendar-day']");
-    if (!isPrevious && day instanceof HTMLElement) {
+    // Near the previous sentinel, that one loads; two clicks for one scroll would restore two batches.
+    const previous = sentinel.matches("[data-day-window-spacer]") && day?.querySelector("[data-day-window-previous]");
+    if (previous && isNearDayAutoloadViewport(previous)) {
+      sentinel.dataset.autoloadLoading = "false";
+      return;
+    }
+
+    if ((!isPrevious || sentinel.matches("[data-day-window-spacer]")) && day instanceof HTMLElement) {
       // IntersectionObserver reports only visibility changes. A click ignored while a move is pending,
       // or a move that completes without toggling pending, would otherwise stall autoload while the
       // sentinel stays in view, so resume once the window settles.
@@ -102,6 +111,11 @@ function isNearDayAutoloadViewport(element) {
   return rect.bottom >= -400 && rect.top <= window.innerHeight + 400;
 }
 
+function isOnScreen(element) {
+  const rect = element.getBoundingClientRect();
+  return rect.bottom > 0 && rect.top < window.innerHeight;
+}
+
 function repumpWhenWindowSettles(day) {
   if (day.premiereCalendarRepump) {
     return;
@@ -118,11 +132,14 @@ function repumpWhenWindowSettles(day) {
       return;
     }
 
-    // Only the forward direction resumes. Resuming previous (or whichever is near) could round-trip
-    // forward and previous forever when the whole mounted window fits in the viewport.
+    // Previous resumes only while the spacer is on screen and the forward sentinel is not near. Both at once could
+    // round-trip forward and previous forever when the whole mounted window fits in the viewport.
     const next = day.querySelector("[data-day-autoload-sentinel]");
+    const spacer = day.querySelector("[data-day-window-spacer]");
     if (next instanceof HTMLElement && isNearDayAutoloadViewport(next)) {
       loadMoreUntilComplete(next);
+    } else if (spacer instanceof HTMLElement && isOnScreen(spacer)) {
+      loadMoreUntilComplete(spacer);
     }
   });
   observer.observe(day, {

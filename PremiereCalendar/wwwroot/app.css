@@ -2713,6 +2713,8 @@ html[data-theme="dark"] .links span {
     background: var(--surface-strong);
     box-shadow: var(--shadow);
     color: var(--ink);
+    /* A tap on the message must not press what lies under it. */
+    pointer-events: auto;
 }
 
 .toast-message strong {
@@ -2743,7 +2745,6 @@ html[data-theme="dark"] .links span {
     color: var(--ink);
     font: inherit;
     cursor: pointer;
-    pointer-events: auto;
 }
 
 .toast-message.success {
@@ -3399,6 +3400,12 @@ html[data-theme="dark"] .arr-add-button.radarr {
     border-color: #c4a6ff;
     background: #34234f;
     color: #efe4ff;
+}
+
+html[data-theme="dark"] .status-panel.error,
+html[data-theme="dark"] .update-result.failed,
+html[data-theme="dark"] .validation-message {
+    color: var(--coral);
 }
 
 html[data-theme="dark"] .toast-message {

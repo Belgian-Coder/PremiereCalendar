@@ -13,6 +13,7 @@
     <textarea class="settings-input backup-json"
               aria-label="Settings backup JSON"
               value="@BackupJson"
+              @oninput="ChangeBackupJson"
               @onchange="ChangeBackupJson"></textarea>
     <small class="settings-help">The export holds settings and saved presets. Keys and sign-in details are left empty unless you include them.</small>
 </section>

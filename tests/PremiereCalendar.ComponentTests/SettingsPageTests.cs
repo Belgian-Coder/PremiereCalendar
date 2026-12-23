@@ -24,6 +24,8 @@ public sealed partial class SettingsPageTests : BunitContext
         Directory.CreateDirectory(_root);
         JSInterop.Mode = JSRuntimeMode.Loose;
         JSInterop.Setup<string>("premiereViewSync.getOrCreateDeviceId").SetResult("device-a");
+        // The user answers yes, unless a test says otherwise.
+        JSInterop.Setup<bool>("confirm", _ => true).SetResult(true);
         Services.AddLogging();
         Services.AddSingleton<IViewSyncService>(_viewSyncService);
         Services.AddSingleton<IAppStateStore>(_appStateStore);
@@ -1627,13 +1629,17 @@ public sealed partial class SettingsPageTests : BunitContext
         /// <summary>Holds every save until it is completed.</summary>
         public TaskCompletionSource? SaveGate { get; set; }
 
+        /// <summary>Holds every read until it is completed.</summary>
+        public TaskCompletionSource? ReadGate { get; set; }
+
         // Like the database-backed store, hand out independent copies so unsaved page edits are not "persisted".
-        public Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
+        public async Task<IntegrationSettings> GetAsync(CancellationToken cancellationToken = default)
         {
+            if (ReadGate is { } gate) await gate.Task.WaitAsync(cancellationToken);
             if (FailRead) throw new IOException("Settings database is unavailable.");
             var settings = Clone(Settings);
             settings.Revision = _revision;
-            return Task.FromResult(settings);
+            return settings;
         }
 
         // Like the database-backed store, refuse settings that were read before the last save.

@@ -472,7 +472,8 @@ function initializeFilterPane(pane) {
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
         const active = document.activeElement;
-        if (event.shiftKey && active === first) {
+        // A click on the background focuses the panel itself.
+        if (event.shiftKey && (active === first || active === pane)) {
             event.preventDefault();
             last.focus({ preventScroll: true });
         } else if (!event.shiftKey && active === last) {
