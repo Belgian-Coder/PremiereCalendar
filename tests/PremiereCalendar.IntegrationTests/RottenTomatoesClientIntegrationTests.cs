@@ -412,6 +412,8 @@ public sealed class RottenTomatoesClientIntegrationTests
     [Theory]
     [InlineData("Sh\u014Dgun", "Shogun")]
     [InlineData("Am\u00E9lie", "Amelie")]
+    [InlineData("S\u00F8ren", "Soren")]
+    [InlineData("Oshi no Ko \u63a8\u3057\u306e\u5b50", "Oshi no Ko")]
     public async Task GetScoresAsync_MatchesTitlesWithoutTheirAccents(string title, string listed)
     {
         var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath == "/search" ? Html(

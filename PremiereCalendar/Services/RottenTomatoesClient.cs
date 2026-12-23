@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text;
 using System.Diagnostics;
 using System.Globalization;
@@ -605,13 +606,23 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
             .Where(result => result.MediaType == mediaType
                 && string.Equals(NormalizeTitle(result.Title), normalizedTitle, StringComparison.Ordinal))
             .ToArray();
+        var folded = WithoutLatinAccents(normalizedTitle);
         if (exactMatches.Length == 0)
         {
             // "Shogun" is listed for "Sh\u014Dgun"; only when no listing has the title as written.
-            var folded = WithoutLatinAccents(normalizedTitle);
             exactMatches = results
                 .Where(result => result.MediaType == mediaType
                     && string.Equals(WithoutLatinAccents(NormalizeTitle(result.Title)), folded, StringComparison.Ordinal))
+                .ToArray();
+        }
+
+        if (exactMatches.Length == 0 && folded.Any(char.IsAsciiLetter))
+        {
+            // "Oshi no Ko" is listed for a title that repeats its name in another script.
+            var latin = LatinPart(folded);
+            exactMatches = results
+                .Where(result => result.MediaType == mediaType
+                    && string.Equals(LatinPart(WithoutLatinAccents(NormalizeTitle(result.Title))), latin, StringComparison.Ordinal))
                 .ToArray();
         }
 
@@ -889,20 +900,44 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
         return WhitespaceRegex().Replace(normalized, " ").Trim();
     }
 
-    // Marks on Latin letters only: in other scripts they make a different letter.
+    // A table, not String.Normalize: the app image has no Unicode library, so that call changes nothing there.
+    // Latin letters only: in other scripts a mark makes a different letter.
+    private static readonly FrozenDictionary<char, string> LatinLetters = new[]
+    {
+        ("\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u0101\u0103\u0105", "a"), ("\u00e7\u0107\u0109\u010b\u010d", "c"),
+        ("\u010f\u0111\u00f0", "d"), ("\u00e8\u00e9\u00ea\u00eb\u0113\u0115\u0117\u0119\u011b", "e"),
+        ("\u011d\u011f\u0121\u0123", "g"), ("\u0125\u0127", "h"), ("\u00ec\u00ed\u00ee\u00ef\u0129\u012b\u012d\u012f\u0131", "i"),
+        ("\u0135", "j"), ("\u0137", "k"), ("\u013a\u013c\u013e\u0140\u0142", "l"), ("\u00f1\u0144\u0146\u0148", "n"),
+        ("\u00f2\u00f3\u00f4\u00f5\u00f6\u00f8\u014d\u014f\u0151", "o"), ("\u0155\u0157\u0159", "r"),
+        ("\u015b\u015d\u015f\u0161\u0219", "s"), ("\u0163\u0165\u0167\u021b", "t"),
+        ("\u00f9\u00fa\u00fb\u00fc\u0169\u016b\u016d\u016f\u0171\u0173", "u"), ("\u0175", "w"),
+        ("\u00fd\u00ff\u0177", "y"), ("\u017a\u017c\u017e", "z"), ("\u00df", "ss"), ("\u00e6", "ae"), ("\u0153", "oe")
+    }.SelectMany(group => group.Item1.Select(letter => KeyValuePair.Create(letter, group.Item2))).ToFrozenDictionary();
+
     private static string WithoutLatinAccents(string value)
     {
         var letters = new StringBuilder(value.Length);
         var latin = false;
-        foreach (var character in value.Normalize(NormalizationForm.FormD))
+        foreach (var character in value)
         {
+            // A title may also carry the accent as a separate mark.
             if (latin && character is >= '\u0300' and <= '\u036F') continue;
+            if (LatinLetters.TryGetValue(character, out var plain))
+            {
+                letters.Append(plain);
+                latin = true;
+                continue;
+            }
+
             latin = char.IsAsciiLetter(character);
             letters.Append(character);
         }
 
-        return letters.ToString().Normalize(NormalizationForm.FormC);
+        return letters.ToString();
     }
+
+    private static string LatinPart(string folded)
+        => WhitespaceRegex().Replace(new string(folded.Where(character => char.IsAscii(character)).ToArray()), " ").Trim();
 
     // Rotten Tomatoes lists English titles: one written in another script is not found by searching.
     private static bool CanSearchByName(string normalizedTitle)
