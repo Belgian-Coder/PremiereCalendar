@@ -33,5 +33,23 @@
         }
     };
 
-    window.premiereCalendarActions = { downloadText, copyText };
+    // Safari lets only the click itself write the clipboard, and the call from the server comes after it.
+    // So a button with data-copy-text copies at once, and the server's call for the same text gets that result.
+    let clickCopy = null;
+    document.addEventListener("click", event => {
+        const text = event.target.closest?.("[data-copy-text]")?.dataset.copyText;
+        if (text) {
+            clickCopy = { text, done: copyText(text) };
+            clickCopy.done.catch(() => {});
+        }
+    }, true);
+
+    window.premiereCalendarActions = {
+        downloadText,
+        copyText: text => {
+            const copied = clickCopy?.text === text ? clickCopy.done : null;
+            clickCopy = null;
+            return copied ?? copyText(text);
+        }
+    };
 })();
