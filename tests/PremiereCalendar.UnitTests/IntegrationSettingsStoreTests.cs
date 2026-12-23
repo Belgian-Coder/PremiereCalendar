@@ -52,6 +52,32 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task APastedKeyWithALineBreakIsStoredAndReadWithoutIt()
+    {
+        var store = new IntegrationSettingsStore(_database.Options);
+        var token = TestContext.Current.CancellationToken;
+        var settings = await store.GetAsync(token);
+        settings.Sources.Tmdb.BearerToken = "abc\r\ndef";
+        settings.Sources.Trakt.ClientId = "tra\nkt";
+        settings.Sources.Simkl.AccessToken = "sim\r\n  kl";
+        settings.Sources.TheTvdb.ApiKey = "tv\ndb";
+        settings.Sonarr.ApiKey = "son\narr";
+        await store.SaveAsync(settings, token);
+
+        var read = await new IntegrationSettingsStore(_database.Options).GetAsync(token);
+
+        Assert.Equal(["abcdef", "trakt", "simkl", "tvdb", "sonarr"], new[] { read.Sources.Tmdb.BearerToken,
+            read.Sources.Trakt.ClientId, read.Sources.Simkl.AccessToken, read.Sources.TheTvdb.ApiKey, read.Sonarr.ApiKey });
+        // A value that an older version stored with its line break.
+        await using var connection = DatabaseConnectionFactory.Create(_database.Options.Value);
+        await connection.OpenAsync(token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE AppParameters SET Value = 'old' || chr(10) || 'row' WHERE Key = 'Sources.Omdb.ApiKey'";
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        Assert.Equal("oldrow", (await new IntegrationSettingsStore(_database.Options).GetAsync(token)).Sources.Omdb.ApiKey);
+    }
+
+    [Fact]
     public async Task ASavedFormMatchesWhatTheStoreReturns()
     {
         // Otherwise the Settings page would name parts as changed that nobody changed.

@@ -55,6 +55,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
             }
 
             _cachedSettings = MapSettings(values);
+            CleanCredentials(_cachedSettings);
             _cachedSettings.Revision = _revision;
             return _cachedSettings.Copy();
         }
@@ -78,6 +79,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
             await using var connection = CreateConnection();
             await connection.OpenAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            CleanCredentials(settings);
             var parameters = FlattenSettings(settings);
 
             foreach (var parameter in parameters)
@@ -231,6 +233,25 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
                 }
             }
         };
+    }
+
+    // No key or token holds a space or line break. A pasted one must never reach an HTTP header:
+    // .NET puts the whole value in the text of the error, and so in the log.
+    private static void CleanCredentials(IntegrationSettings settings)
+    {
+        static string Clean(string value) => string.Concat(value.Where(c => !char.IsWhiteSpace(c) && !char.IsControl(c)));
+        settings.Sonarr.ApiKey = Clean(settings.Sonarr.ApiKey);
+        settings.Radarr.ApiKey = Clean(settings.Radarr.ApiKey);
+        var sources = settings.Sources;
+        sources.Tmdb.BearerToken = Clean(sources.Tmdb.BearerToken);
+        sources.Trakt.ClientId = Clean(sources.Trakt.ClientId);
+        sources.Omdb.ApiKey = Clean(sources.Omdb.ApiKey);
+        sources.Fanart.ApiKey = Clean(sources.Fanart.ApiKey);
+        sources.TheTvdb.ApiKey = Clean(sources.TheTvdb.ApiKey);
+        sources.Watchmode.ApiKey = Clean(sources.Watchmode.ApiKey);
+        sources.Simkl.ClientId = Clean(sources.Simkl.ClientId);
+        sources.Simkl.ClientSecret = Clean(sources.Simkl.ClientSecret);
+        sources.Simkl.AccessToken = Clean(sources.Simkl.AccessToken);
     }
 
     private static IReadOnlyList<KeyValuePair<string, string>> FlattenSettings(IntegrationSettings settings)
