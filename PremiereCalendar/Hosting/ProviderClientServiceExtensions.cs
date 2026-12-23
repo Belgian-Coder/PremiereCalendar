@@ -119,7 +119,7 @@ public static class ProviderClientServiceExtensions
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         // Redirects are followed by FileImageCache itself, validating every hop against the image host allow-list.
         .AddHttpMessageHandler(sp => sp.GetRequiredService<AdaptiveProviderHandlerFactory>()
-            .Create("images", 4, TimeSpan.FromSeconds(20)));
+            .Create("images", 4, TimeSpan.FromSeconds(20), isolateHosts: true));
         services.AddHttpClient<IArrIntegrationService, ArrIntegrationService>(client =>
         {
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));

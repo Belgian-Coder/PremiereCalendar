@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using PremiereCalendar.Hosting;
 using PremiereCalendar.Options;
 using PremiereCalendar.Services;
 
@@ -888,6 +890,29 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
         Assert.Equal(1, nextInner.SendCount);
         Assert.Equal(ProviderCircuitState.Closed, Assert.Single(restartedPolicy.GetSnapshots()).CircuitState);
         Assert.Null((await _store.GetAsync("denied", CancellationToken.None))!.AccessDenialStatusCode);
+    }
+
+    [Fact]
+    public async Task ARefusedPictureFailsOnlyThatPicture()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new AdaptiveProviderHandlerFactory(CreatePolicy()));
+        services.AddPremiereProviderClients();
+        var inner = new ScriptedHandler(
+            _ => new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden),
+            _ => new HttpResponseMessage(System.Net.HttpStatusCode.NoContent),
+            _ => new HttpResponseMessage(System.Net.HttpStatusCode.NoContent));
+        services.AddHttpClient(nameof(FileImageCache)).ConfigurePrimaryHttpMessageHandler(() => inner);
+        await using var provider = services.BuildServiceProvider();
+        var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(FileImageCache));
+
+        using var refused = await client.GetAsync("https://image.tmdb.org/refused.jpg", TestContext.Current.CancellationToken);
+        using var sameHost = await client.GetAsync("https://image.tmdb.org/other.jpg", TestContext.Current.CancellationToken);
+        using var otherHost = await client.GetAsync("https://static.tvmaze.com/other.jpg", TestContext.Current.CancellationToken);
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, sameHost.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, otherHost.StatusCode);
     }
 
     [Fact]

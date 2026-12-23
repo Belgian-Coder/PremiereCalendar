@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -429,6 +430,7 @@ public sealed class FileImageCache : IImageCache, IImageCacheMaintenance
                         // a real raster image; the upstream header alone is not trusted.
                         cachedContentType = await SniffRasterContentTypeAsync(stagedBodyPath, cancellationToken)
                             ?? throw new ExternalApiException("Image response is not a supported raster image (jpeg, png, gif, webp or avif).");
+                        if (cachedContentType == "image/jpeg") await RejectCutOffJpegAsync(stagedBodyPath, cancellationToken);
                     }
 
                     var fetchedUtc = DateTimeOffset.UtcNow;
@@ -505,6 +507,39 @@ public sealed class FileImageCache : IImageCache, IImageCacheMaintenance
                 throw;
             }
         }
+    }
+
+    // A JPEG that broke off still decodes (grey below the break), so it would replace a good copy.
+    private static async Task RejectCutOffJpegAsync(string path, CancellationToken cancellationToken)
+    {
+        if (IsCutOffJpeg(await File.ReadAllBytesAsync(path, cancellationToken)))
+            throw new ExternalApiException("Image response is incomplete.");
+    }
+
+    /// <summary>
+    /// True when a segment runs past the end, or the picture data started and no end marker follows. Segments are
+    /// skipped by their length, so the end marker of an embedded thumbnail does not count. Bytes after the end are fine.
+    /// </summary>
+    internal static bool IsCutOffJpeg(ReadOnlySpan<byte> data)
+    {
+        var scanned = false;
+        var position = 2;
+        while (position + 1 < data.Length)
+        {
+            if (data[position] != 0xFF) { position++; continue; }
+            var marker = data[position + 1];
+            if (marker == 0xD9) return false;
+            if (marker == 0xFF) { position++; continue; }
+            // Stuffed bytes, restart and other markers without a length.
+            if (marker is 0x00 or 0x01 or (>= 0xD0 and <= 0xD8)) { position += 2; continue; }
+            if (position + 3 >= data.Length) break;
+            position += 2 + BinaryPrimitives.ReadUInt16BigEndian(data[(position + 2)..]);
+            // Only a real JPEG segment counts: anything else is damage that decoders may still accept.
+            if (position > data.Length) return scanned || marker >= 0xC0;
+            scanned |= marker == 0xDA;
+        }
+
+        return scanned;
     }
 
     private static async Task<string?> SniffRasterContentTypeAsync(string path, CancellationToken cancellationToken)
@@ -606,6 +641,7 @@ public sealed class FileImageCache : IImageCache, IImageCacheMaintenance
             // but ImageMagick's policy has no AVIF coder, so an AVIF can only be stored verbatim (no width), never resized.
             var sniffedContentType = await SniffRasterContentTypeAsync(tempSourcePath, cancellationToken)
                 ?? throw new ExternalApiException("Image response is not a supported raster image (jpeg, png, gif, webp or avif).");
+            if (sniffedContentType == "image/jpeg") await RejectCutOffJpegAsync(tempSourcePath, cancellationToken);
 
             using (await _decodeLimiter.AcquireDecodeAsync(cancellationToken))
             {

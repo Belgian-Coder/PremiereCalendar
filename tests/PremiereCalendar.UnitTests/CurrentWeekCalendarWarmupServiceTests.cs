@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using PremiereCalendar.Models;
@@ -179,6 +180,60 @@ public sealed class CurrentWeekCalendarWarmupServiceTests
         await runner.RunOnceAsync(CancellationToken.None);
 
         Assert.Empty(premiereService.Calls);
+    }
+
+    [Fact]
+    public async Task RunOnceWithResultAsync_BrowsingDuringAWarmupIsNotAFailure()
+    {
+        var coordinator = new CalendarLoadCoordinator();
+        var runner = new CurrentWeekCalendarWarmupRunner(new RecordingPremiereService(), new RecordingFilterUsageStore(), coordinator,
+            Microsoft.Extensions.Options.Options.Create(new CalendarWarmupOptions()),
+            new TestTimeProvider(new DateTimeOffset(2026, 5, 8, 12, 0, 0, TimeSpan.Zero)),
+            NullLogger<CurrentWeekCalendarWarmupRunner>.Instance, loadPipeline: new PreemptedPipeline(coordinator));
+
+        var result = await runner.RunOnceWithResultAsync(CancellationToken.None);
+
+        Assert.True(result.Skipped);
+    }
+
+    [Fact]
+    public async Task TurningWarmupOffKeepsCacheCleanupRunning()
+    {
+        var maintenanceAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var provider = new ServiceCollection().AddScoped<CacheMaintenanceRunner>(_ =>
+        {
+            maintenanceAsked.TrySetResult();
+            throw new InvalidOperationException("observed");
+        }).BuildServiceProvider();
+        using var service = new CurrentWeekCalendarWarmupService(provider.GetRequiredService<IServiceScopeFactory>(),
+            new FixedMonitor<CalendarWarmupOptions>(new() { Enabled = false, StartupDelaySeconds = 0 }),
+            new FixedMonitor<CacheMaintenanceOptions>(new() { Enabled = true }),
+            TimeProvider.System, NullLogger<CurrentWeekCalendarWarmupService>.Instance);
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+
+        await maintenanceAsked.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        await service.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    private sealed class FixedMonitor<T>(T value) : IOptionsMonitor<T>
+    {
+        public T CurrentValue => value;
+        public T Get(string? name) => value;
+        public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+
+    private sealed class PreemptedPipeline(CalendarLoadCoordinator coordinator) : IPremiereLoadPipeline
+    {
+        public async IAsyncEnumerable<PremiereLoadProgress> StreamCoreAsync(DateOnly start, DateOnly end, bool forceRefresh,
+            CalendarFilters? filters, ProviderWorkResumeState? resumeState,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            using var foreground = coordinator.BeginForegroundLoad();
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            yield break;
+        }
     }
 
     [Fact]

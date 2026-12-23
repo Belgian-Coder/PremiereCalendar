@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using PremiereCalendar.Models;
 using PremiereCalendar.Options;
 
 namespace PremiereCalendar.Services;
 
-public sealed class FileCalendarCache : ICalendarCache, ICalendarCacheMaintenance
+public sealed partial class FileCalendarCache : ICalendarCache, ICalendarCacheMaintenance
 {
     private const int CurrentSchemaVersion = 8;
     private const int MetadataHeaderReadLimit = 16 * 1024;
@@ -692,7 +693,9 @@ public sealed class FileCalendarCache : ICalendarCache, ICalendarCacheMaintenanc
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!TryGetWeekEndFromFileName(path, out var weekEnd) || weekEnd >= cutoffDate)
+            // The folder can hold other files; only names this cache writes are removed.
+            if (!OwnedCacheFileName().IsMatch(Path.GetFileName(path))
+                || !TryGetWeekEndFromFileName(path, out var weekEnd) || weekEnd >= cutoffDate)
             {
                 continue;
             }
@@ -712,7 +715,8 @@ public sealed class FileCalendarCache : ICalendarCache, ICalendarCacheMaintenanc
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (File.GetLastWriteTimeUtc(path) >= cutoffUtc.UtcDateTime)
+            if (!OwnedTemporaryFileName().IsMatch(Path.GetFileName(path))
+                || File.GetLastWriteTimeUtc(path) >= cutoffUtc.UtcDateTime)
             {
                 continue;
             }
@@ -730,6 +734,12 @@ public sealed class FileCalendarCache : ICalendarCache, ICalendarCacheMaintenanc
 
         return Task.FromResult(removed);
     }
+
+    [GeneratedRegex(@"^\d{8}-\d{8}(-[\w-]+)?\.json$")]
+    private static partial Regex OwnedCacheFileName();
+
+    [GeneratedRegex(@"^\d{8}-\d{8}(-[\w-]+)?\.json\.[0-9A-Za-z]+\.tmp$")]
+    private static partial Regex OwnedTemporaryFileName();
 
     private string CachePath(DateOnly start, DateOnly end, string cacheKey)
     {

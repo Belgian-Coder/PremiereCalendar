@@ -26,6 +26,7 @@ public sealed class AdjacentWeekPrefetcher : IAdjacentWeekPrefetcher, IHostedSer
     private int _workerStarted;
     private int _reconciledGeneration;
     private string[] _desiredDedupeKeys = [];
+    private readonly Dictionary<object, string[]> _desiredByViewer = [];
     private Task? _workerTask;
     private volatile bool _disposed;
 
@@ -50,6 +51,12 @@ public sealed class AdjacentWeekPrefetcher : IAdjacentWeekPrefetcher, IHostedSer
     }
 
     public void PrefetchAdjacentWeeks(DateOnly weekStart, CalendarFilters? filters = null)
+        => PrefetchFor(this, weekStart, filters);
+
+    /// <summary>One per open page (circuit), so that one person's browsing does not cancel another's prefetch.</summary>
+    public IAdjacentWeekPrefetcher CreateViewer() => new Viewer(this);
+
+    private void PrefetchFor(object viewer, DateOnly weekStart, CalendarFilters? filters)
     {
         if (!_options.Enabled || !_options.AdjacentWeekPrefetchEnabled)
         {
@@ -67,19 +74,55 @@ public sealed class AdjacentWeekPrefetcher : IAdjacentWeekPrefetcher, IHostedSer
         {
             if (_disposed) return;
             generation = ++_nextGeneration;
-            foreach (var key in _pendingRequests.Keys) _scheduledWeeks.TryRemove(key, out _);
-            _pendingRequests.Clear();
-            _queue.Clear();
-            _desiredDedupeKeys = PrefetchWeekOffsets().Select(offset =>
+            _desiredByViewer[viewer] = PrefetchWeekOffsets().Select(offset =>
                 $"prefetch:{weekStart.AddDays(offset * 7):yyyyMMdd}:{PremiereDiscoveryCriteria.FromFilters(filtersSnapshot).CacheKey()}").ToArray();
-        }
+            CombineDesiredKeys();
 
-        foreach (var offset in PrefetchWeekOffsets())
-        {
-            QueuePrefetch(weekStart.AddDays(offset * 7), filtersSnapshot, generation, rank++);
+            // Inside the lock: a call for another viewer must not make these look outdated.
+            foreach (var offset in PrefetchWeekOffsets())
+            {
+                QueuePrefetch(weekStart.AddDays(offset * 7), filtersSnapshot, generation, rank++);
+            }
         }
         EnsureWorkerStarted();
         _queueSignal.Release();
+    }
+
+    // Callers hold _queueGate. Ranks interleave, so every viewer's next week comes before anyone's later weeks.
+    private void CombineDesiredKeys()
+    {
+        _desiredDedupeKeys = _desiredByViewer.Values
+            .SelectMany(keys => keys.Select((key, rank) => (key, rank)))
+            .OrderBy(entry => entry.rank)
+            .Select(entry => entry.key)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        foreach (var key in _pendingRequests.Keys.ToArray())
+        {
+            if (_desiredDedupeKeys.Contains("prefetch:" + key)) continue;
+            _pendingRequests.Remove(key);
+            _scheduledWeeks.TryRemove(key, out _);
+        }
+    }
+
+    private void Forget(object viewer)
+    {
+        lock (_queueGate)
+        {
+            if (_disposed || !_desiredByViewer.Remove(viewer)) return;
+            _nextGeneration++;
+            CombineDesiredKeys();
+        }
+
+        _queueSignal.Release();
+    }
+
+    private sealed class Viewer(AdjacentWeekPrefetcher owner) : IAdjacentWeekPrefetcher, IDisposable
+    {
+        public void PrefetchAdjacentWeeks(DateOnly weekStart, CalendarFilters? filters = null)
+            => owner.PrefetchFor(this, weekStart, filters);
+
+        public void Dispose() => owner.Forget(this);
     }
 
     private async Task QueueDurablePrefetchAsync(PrefetchRequest request, CancellationToken cancellationToken)
@@ -93,8 +136,7 @@ public sealed class AdjacentWeekPrefetcher : IAdjacentWeekPrefetcher, IHostedSer
             var criteria = PremiereDiscoveryCriteria.FromFilters(filters);
             await using var scope = _scopeFactory.CreateAsyncScope();
             if (scope.ServiceProvider.GetService<ICalendarCache>() is { } cache
-                && await cache.GetWeekSnapshotAsync(weekStart, weekStart.AddDays(6), criteria.CacheKey(), cancellationToken)
-                    is { IsComplete: true }) return;
+                && await IsSavedCompleteAsync(cache, weekStart, filters, criteria, cancellationToken)) return;
             if (CurrentDesiredRequest(request) is not { } latest) return;
             current = latest;
             var payload = new CalendarProviderWorkPayload(
@@ -121,6 +163,22 @@ public sealed class AdjacentWeekPrefetcher : IAdjacentWeekPrefetcher, IHostedSer
             if (CurrentDesiredRequest(request) is { } current)
                 QueuePrefetch(current.WeekStart, current.Filters, current.Generation, current.Rank);
         }
+    }
+
+    private static async Task<bool> IsSavedCompleteAsync(ICalendarCache cache, DateOnly weekStart,
+        CalendarFilters? filters, PremiereDiscoveryCriteria criteria, CancellationToken cancellationToken)
+    {
+        var keys = CurrentWeekCalendarWarmupRunner.ShouldUseSharedMediaCache(criteria)
+            ? new[] { CalendarPageMode.Series, CalendarPageMode.Movies }.Select(mode => PremiereDiscoveryCriteria
+                .FromFilters(CurrentWeekCalendarWarmupRunner.FiltersForPageMode(filters, mode)).CacheKey()).ToArray()
+            : [criteria.CacheKey()];
+        foreach (var key in keys)
+        {
+            if (await cache.GetWeekSnapshotAsync(weekStart, weekStart.AddDays(6), key, cancellationToken)
+                is not { IsComplete: true }) return false;
+        }
+
+        return true;
     }
 
     private PrefetchRequest? CurrentDesiredRequest(PrefetchRequest request)

@@ -834,6 +834,26 @@ public sealed class FileCalendarCacheTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task CleanupAsync_LeavesOtherFilesInTheCacheFolder()
+    {
+        var cache = CreateCache();
+        var directory = Path.Combine(_root, "cache");
+        Directory.CreateDirectory(directory);
+        string[] foreign = [Path.Combine(directory, "backup-20200101.json"), Path.Combine(directory, "notes.tmp")];
+        foreach (var path in foreign)
+        {
+            await File.WriteAllTextAsync(path, "keep", TestContext.Current.CancellationToken);
+            File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        }
+
+        var removed = await ((ICalendarCacheMaintenance)cache).CleanupAsync(
+            new DateTimeOffset(2026, 5, 8, 10, 0, 0, TimeSpan.Zero), TimeSpan.FromDays(60), CancellationToken.None);
+
+        Assert.Equal(0, removed);
+        Assert.All(foreign, path => Assert.True(File.Exists(path)));
+    }
+
     private FileCalendarCache CreateCache(int weekCacheHours = 6)
     {
         return new FileCalendarCache(

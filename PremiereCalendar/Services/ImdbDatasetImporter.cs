@@ -301,24 +301,23 @@ public sealed class ImdbDatasetImporter : IImdbDatasetImporter
         int savedCount,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var isHeader = true;
+        // Another IMDb file (names, episodes) must not replace the ratings, however many rows it has.
+        if (await reader.ReadLineAsync(cancellationToken) is not { } header
+            || !header.Trim().Equals("tconst\taverageRating\tnumVotes", StringComparison.Ordinal))
+            throw new InvalidDataException("IMDb ratings dataset has no ratings header, so no usable ratings. The saved ratings are kept.");
+
         var count = 0;
         // One bit for each title number (16 MB), so a repeated row does not hide a missing one.
         var seen = new BitArray(1 << 27);
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
-            if (isHeader)
-            {
-                isHeader = false;
-                continue;
-            }
-
-            if (!TryParseRating(line, importedAtUtc, out var record))
+            if (!TryParseRating(line, importedAtUtc, out var record)
+                || !record.ImdbId.StartsWith("tt", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            if (int.TryParse(record.ImdbId.AsSpan(Math.Min(2, record.ImdbId.Length)), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            if (int.TryParse(record.ImdbId.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
                 && number < seen.Length && !seen[number])
             {
                 seen[number] = true;

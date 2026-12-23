@@ -73,6 +73,28 @@ public sealed class WikimediaClientIntegrationTests
     }
 
     [Fact]
+    public async Task GetReusableImageUrlAsync_PrefersTheThumbnailOverALargeOriginal()
+    {
+        var handler = new StubHttpMessageHandler(request => StubHttpMessageHandler.Json(request.RequestUri!.Host == "www.wikidata.org"
+            ? """{"entities":{"Q123":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Large.jpg"}}}]}}}}"""
+            : request.RequestUri.Query.Contains("iiurlwidth=1280", StringComparison.Ordinal)
+                ? """{"query":{"pages":{"1":{"imageinfo":[{"url":"https://upload.wikimedia.org/large.jpg","thumburl":"https://upload.wikimedia.org/thumb/1280px-large.jpg","extmetadata":{"LicenseShortName":{"value":"CC0"}}}]}}}}"""
+                : """{"query":{"pages":{"1":{"imageinfo":[{"url":"https://upload.wikimedia.org/large.jpg","extmetadata":{"LicenseShortName":{"value":"CC0"}}}]}}}}"""));
+        var client = new WikimediaClient(
+            new HttpClient(handler) { BaseAddress = new Uri("https://www.wikidata.org/") },
+            new MemoryCache(new MemoryCacheOptions()),
+            Microsoft.Extensions.Options.Options.Create(new WikimediaOptions
+            {
+                Enabled = true,
+                CommonsApiUrl = "https://commons.wikimedia.org/w/api.php"
+            }));
+
+        var imageUrl = await client.GetReusableImageUrlAsync("Q123", CancellationToken.None);
+
+        Assert.Equal("https://upload.wikimedia.org/thumb/1280px-large.jpg", imageUrl);
+    }
+
+    [Fact]
     public async Task GetReusableImageUrlAsync_ReturnsNullWhenHttpClientTimesOutWithoutCallerCancellation()
     {
         var handler = new StubHttpMessageHandler(_ => throw new TaskCanceledException("Simulated HTTP timeout."));

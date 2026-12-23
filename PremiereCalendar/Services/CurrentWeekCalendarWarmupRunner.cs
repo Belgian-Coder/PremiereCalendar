@@ -67,7 +67,19 @@ public sealed class CurrentWeekCalendarWarmupRunner
             return new CalendarWarmupRunResult(Skipped: true, WarmedProfiles: 0, FailedProfiles: 0);
         }
 
-        var runToken = loadLease.Token;
+        try
+        {
+            return await WarmProfilesAsync(loadLease.Token, resumeState);
+        }
+        catch (OperationCanceledException) when (loadLease.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // Somebody opened the calendar. That is no failure of this job; the next wake continues.
+            return new CalendarWarmupRunResult(Skipped: true, WarmedProfiles: 0, FailedProfiles: 0);
+        }
+    }
+
+    private async Task<CalendarWarmupRunResult> WarmProfilesAsync(CancellationToken runToken, ProviderWorkResumeState? resumeState)
+    {
         var cycleBudget = TimeSpan.FromSeconds(Math.Max(1, _options.CycleBudgetSeconds));
         var cycleStartedAt = Stopwatch.GetTimestamp();
         var nowUtc = _timeProvider.GetUtcNow();
@@ -177,6 +189,8 @@ public sealed class CurrentWeekCalendarWarmupRunner
                     totalItemCount += items.Count;
                     if (incomplete is not null)
                     {
+                        // A preempted load ends incomplete; that says nothing about the sources.
+                        runToken.ThrowIfCancellationRequested();
                         _logger.LogInformation(
                             "Calendar warmup is incomplete for profile {ProfileKey} and window {StartDate} through {EndDate}: {Reason}.",
                             profile.ProfileKey,
@@ -447,12 +461,12 @@ public sealed class CurrentWeekCalendarWarmupRunner
         return today > end ? end : today;
     }
 
-    private static bool ShouldUseSharedMediaCache(PremiereDiscoveryCriteria criteria)
+    internal static bool ShouldUseSharedMediaCache(PremiereDiscoveryCriteria criteria)
     {
         return criteria.IncludeSeries && criteria.IncludeMovies;
     }
 
-    private static CalendarFilters FiltersForPageMode(CalendarFilters? filters, CalendarPageMode pageMode)
+    internal static CalendarFilters FiltersForPageMode(CalendarFilters? filters, CalendarPageMode pageMode)
     {
         var pageFilters = filters is null
             ? CalendarFilters.CreateDefault()

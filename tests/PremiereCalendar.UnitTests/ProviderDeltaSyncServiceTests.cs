@@ -133,6 +133,7 @@ public sealed partial class ProviderDeltaSyncServiceTests
 
         public Task SaveAsync(ProviderCacheState state, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             _states.Add(state);
             return Task.CompletedTask;
         }
