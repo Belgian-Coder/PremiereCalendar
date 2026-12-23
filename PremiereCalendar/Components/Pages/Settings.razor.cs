@@ -308,7 +308,7 @@ public partial class Settings
 
             return HasSimklAccessToken
                 ? "Access token saved locally. Reconnect only if SIMKL access stops working."
-                : "Connect once to let SIMKL sync state use an OAuth access token.";
+                : "Connect once to save a SIMKL access token.";
         }
     }
 
@@ -534,13 +534,13 @@ public partial class Settings
         try
         {
             var result = await DataMaintenanceService.BackfillRecentScoresAsync(_disposeCancellation.Token);
-            _maintenanceResult = $"Score backfill scanned {result.ScannedCount.ToString("N0", CultureInfo.InvariantCulture)} cached cards and updated {result.ChangedCount.ToString("N0", CultureInfo.InvariantCulture)}.";
-            ShowToast(ToastKind.Success, "Score backfill complete", _maintenanceResult);
+            _maintenanceResult = $"Checked {result.ScannedCount.ToString("N0", CultureInfo.InvariantCulture)} saved cards and updated {result.ChangedCount.ToString("N0", CultureInfo.InvariantCulture)}.";
+            ShowToast(ToastKind.Success, "Missing scores filled", _maintenanceResult);
             await RefreshLocalStatusAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ShowToast(ToastKind.Error, "Score backfill failed", ex.Message);
+            ShowToast(ToastKind.Error, "Filling scores failed", ex.Message);
         }
         finally
         {
