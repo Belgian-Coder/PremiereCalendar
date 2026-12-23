@@ -661,6 +661,32 @@ public sealed partial class PremiereServiceTests
         tmdb.SeasonOneEpisodeOneDatesById[901] = date;
         return tmdb;
     }
+    [Fact]
+    public async Task AMovedDateReplacesTheExpiredOneWhenAnotherSourceFails()
+    {
+        using var files = new DegradedCoverageFiles();
+        var (start, end) = (new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 8));
+        var moved = start.AddDays(3);
+        async Task<PremiereLoadProgress> LoadAsync(PremiereService service)
+        {
+            PremiereLoadProgress? final = null;
+            await foreach (var update in service.StreamCoreAsync(start, end, false, DegradedFilters()))
+                if (update.IsFinal) final = update;
+            return Assert.IsType<PremiereLoadProgress>(final);
+        }
+        var before = await LoadAsync(CreateService(ItemCacheMovie(start.AddDays(1)), calendarCache: files.CreateCache()));
+        Assert.Equal(start.AddDays(1), Assert.Single(before.Items).PremiereDate);
+        await files.ExpireWeeksAsync();
+        var failure = new DegradedThrowingProvider("Other source", new ProviderRequestException("other",
+            new ProviderFailure("rate_limited", 429, DateTimeOffset.UtcNow.AddMinutes(15))));
+
+        var partial = await LoadAsync(CreateService(ItemCacheMovie(moved), calendarCache: files.CreateCache(),
+            discoveryProviders: [failure]));
+
+        Assert.True(partial.HasSourceErrors);
+        Assert.Equal(moved, Assert.Single(partial.Items).PremiereDate);
+    }
+
     private static async Task<PremiereLoadProgress> DegradedFinalAsync(PremiereService service, DateOnly date,
         bool forceRefresh = false, CalendarFilters? filters = null)
     {
@@ -714,6 +740,15 @@ public sealed partial class PremiereServiceTests
                 var envelope = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
                 foreach (var notice in envelope["unavailableSources"]!.AsArray())
                     notice!["retryAtUtc"] = DateTimeOffset.UtcNow.AddMinutes(-1);
+                await File.WriteAllTextAsync(path, envelope.ToJsonString());
+            }
+        }
+        public async Task ExpireWeeksAsync()
+        {
+            foreach (var path in Directory.GetFiles(Path.Combine(_root, "cache"), "*.json"))
+            {
+                var envelope = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+                envelope["cachedAtUtc"] = DateTimeOffset.UtcNow.AddDays(-3);
                 await File.WriteAllTextAsync(path, envelope.ToJsonString());
             }
         }

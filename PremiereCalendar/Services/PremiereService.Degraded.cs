@@ -16,6 +16,19 @@ public sealed partial class PremiereService
             || !refreshedIds.Contains(item.CanonicalId))));
     }
 
+    // A partial load may not erase an earlier row. A title that all its earlier sources reported again is current,
+    // though: merged with its old row, the old date would win the tie and be saved again.
+    private static IReadOnlyList<PremiereItem> NotReportedAgain(IReadOnlyList<PremiereItem> seed, IReadOnlyList<PremiereItem> incoming)
+    {
+        var reported = incoming.Where(item => !string.IsNullOrWhiteSpace(item.CanonicalId))
+            .GroupBy(item => item.CanonicalId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key,
+                group => group.SelectMany(item => item.SourceNames).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                StringComparer.Ordinal);
+        return seed.Where(old => string.IsNullOrWhiteSpace(old.CanonicalId) || !reported.TryGetValue(old.CanonicalId, out var names)
+            || old.SourceNames.Any(name => !names.Contains(name))).ToArray();
+    }
+
     private static SourceUnavailableNotice? OptionalAccessDenial(string sourceName, Exception error)
     {
         var leaves = Unwrap(error).ToArray();

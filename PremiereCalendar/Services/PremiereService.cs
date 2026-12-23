@@ -444,7 +444,8 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
                         var rows = PreserveUndiscoveredRows(update.Items, progressSeed);
                         update = update with { Items = rows, SourceItems = rows, TotalItemCount = rows.Count };
                     }
-                    else update = MergeProgressWithSeed(update, progressSeed);
+                    else update = MergeProgressWithSeed(update, update.IsFinal && update.HasSourceErrors
+                        ? NotReportedAgain(progressSeed, update.Items) : progressSeed);
                 }
 
                 if (!string.Equals(update.Phase, "enrichment", StringComparison.Ordinal))
