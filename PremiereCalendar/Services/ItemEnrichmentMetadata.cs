@@ -88,13 +88,14 @@ public sealed record ItemEnrichmentMetadata
 
     public PremiereItem Apply(PremiereItem discovered, bool preferDiscoveryMetadata = true) => discovered with
     {
-        ImdbId = ImdbId, TvdbId = TvdbId, WikidataId = WikidataId,
+        // A source may know an ID that TMDb does not have yet.
+        ImdbId = Text(ImdbId, discovered.ImdbId), TvdbId = TvdbId ?? discovered.TvdbId, WikidataId = WikidataId,
         Title = preferDiscoveryMetadata ? Text(discovered.Title, Title) ?? discovered.Title : Text(Title, discovered.Title) ?? discovered.Title,
         OriginalTitle = preferDiscoveryMetadata ? Text(discovered.OriginalTitle, OriginalTitle) : OriginalTitle,
         Overview = preferDiscoveryMetadata ? Text(discovered.Overview, Overview) : Overview,
         PosterUrl = preferDiscoveryMetadata ? Text(discovered.PosterUrl, PosterUrl) : PosterUrl,
         BackdropUrl = preferDiscoveryMetadata ? Text(discovered.BackdropUrl, BackdropUrl) : BackdropUrl,
-        ImageSource = preferDiscoveryMetadata && discovered.PosterUrl is not null ? discovered.ImageSource : ImageSource, TrailerUrl = TrailerUrl, ImdbUrl = ImdbUrl,
+        ImageSource = preferDiscoveryMetadata && discovered.PosterUrl is not null ? discovered.ImageSource : ImageSource, TrailerUrl = TrailerUrl, ImdbUrl = Text(ImdbUrl, discovered.ImdbUrl),
         OriginalLanguage = preferDiscoveryMetadata ? Text(discovered.OriginalLanguage, OriginalLanguage) ?? "" : OriginalLanguage,
         OriginCountries = preferDiscoveryMetadata && OriginCountries.Length == 0 ? discovered.OriginCountries : OriginCountries,
         Sources = Sources, SourceNames = Sources.Select(source => source.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),

@@ -148,6 +148,29 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task ASourcesImdbIdAndScoreStayWhenTmdbHasNoImdbId()
+    {
+        var date = new DateOnly(2026, 11, 3);
+        var clock = new ItemCacheClock();
+        var tmdb = new FakeTmdbClient();
+        tmdb.TvDetailsById[953] = new TmdbDetailsWithExtras { Id = 953, Name = "Show without an ID", EpisodeRunTime = [45] };
+        tmdb.SeasonOneEpisodeOneDatesById[953] = date;
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Series, date, "Show without an ID", 953, "tt0000953", null, "Fixture feed",
+                ImdbScore: 8.1, ImdbVoteCount: 1200)]
+        };
+        var coordinator = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock);
+
+        foreach (var load in new[] { "first", "cached" })
+        {
+            var item = Assert.Single(await CreateService(tmdb, discoveryProviders: [feed], itemEnrichmentCache: coordinator)
+                .GetPremieresAsync(date, date, CancellationToken.None, filters: new CalendarFilters { ShowMovies = false }));
+            Assert.True(item.ImdbId == "tt0000953" && item.ImdbScore == 8.1, $"{load}: {item.ImdbId} {item.ImdbScore}");
+        }
+    }
+
+    [Fact]
     public async Task OrdinaryUnmatchedExternalIdStillBecomesAnUnverifiedCard()
     {
         var date = new DateOnly(2026, 11, 3);

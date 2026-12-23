@@ -1557,9 +1557,18 @@ internal sealed record ItemEnrichmentSnapshot(ItemEnrichmentRecord Record, ItemE
     public PremiereItem Apply(PremiereItem discovered)
     {
         var applied = Ratings?.Apply(Metadata?.Apply(discovered) ?? discovered) ?? Metadata?.Apply(discovered) ?? discovered;
+        applied = KeepSourceScore(applied, discovered);
         var clocks = SuccessClocks();
         return applied with { LastUpdatedUtc = clocks.Length == 0 ? applied.LastUpdatedUtc : clocks.Min(), EnrichmentVersion = Version };
     }
+
+    // Without an IMDb ID from TMDb there is no looked-up rating that could replace the one the source sent.
+    private PremiereItem KeepSourceScore(PremiereItem applied, PremiereItem discovered) =>
+        !string.IsNullOrWhiteSpace(Metadata?.ImdbId) ? applied : applied with
+        {
+            ImdbScore = applied.ImdbScore ?? discovered.ImdbScore,
+            ImdbVoteCount = applied.ImdbVoteCount ?? discovered.ImdbVoteCount
+        };
 
     public PremiereItem Rebase(PremiereItem item, bool metadataChanged)
     {
@@ -1586,6 +1595,7 @@ internal sealed record ItemEnrichmentSnapshot(ItemEnrichmentRecord Record, ItemE
             && Metadata is { PosterUrl: { } recovered } && Metadata.ArtworkFetchedUtc > seen.MetadataFetchedUtc)
             applied = applied with { PosterUrl = recovered, ImageSource = Metadata.ImageSource };
         if (Ratings is not null) applied = Ratings.Apply(applied);
+        applied = KeepSourceScore(applied, item);
         var sources = applied.Sources.Where(source => !string.Equals(source.Kind, "schedule", StringComparison.OrdinalIgnoreCase))
             .Concat(item.Sources.Where(source => string.Equals(source.Kind, "schedule", StringComparison.OrdinalIgnoreCase)))
             .DistinctBy(source => $"{source.Kind}:{source.Id}:{source.Name}", StringComparer.OrdinalIgnoreCase).ToArray();
