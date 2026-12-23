@@ -35,4 +35,34 @@ public sealed partial class SettingsPageTests
 
         component.WaitForElement("button[aria-label='Save view sync settings']");
     }
+
+    [Fact]
+    public async Task SettingsPage_SaveDoesNotReportSuccessWhenViewSyncFails()
+    {
+        UseSettingsFakes();
+        _viewSyncService.SaveDeviceException = new IOException("Database is away.");
+        var component = RenderSettings();
+        component.WaitForElement("input[aria-label='This device name']").Change("Office PC");
+
+        await component.Find("button[title='Save integration settings']").ClickAsync(new());
+
+        Assert.Contains("View sync failed", component.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain("Settings saved", component.Markup, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SettingsPage_ConnectSimklAlsoSavesViewSync()
+    {
+        var store = new FakeIntegrationSettingsStore();
+        store.Settings.Sources.Simkl.ClientId = "client";
+        Services.AddSingleton<IIntegrationSettingsStore>(store);
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+        var component = RenderSettings();
+        component.WaitForElement("input[aria-label='This device name']").Change("Office PC");
+
+        component.Find("button[aria-label='Connect SIMKL']").Click();
+
+        component.WaitForAssertion(() => Assert.Equal("Office PC", _viewSyncService.LastSavedName));
+    }
 }

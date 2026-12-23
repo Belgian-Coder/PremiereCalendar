@@ -888,11 +888,11 @@ public partial class Settings
         _viewSyncEnabled = true;
     }
 
-    private async Task SaveViewSyncSettingsAsync()
+    private async Task<bool> SaveViewSyncSettingsAsync()
     {
         if (string.IsNullOrWhiteSpace(_viewSyncDeviceId))
         {
-            return;
+            return false;
         }
 
         _isSavingViewSync = true;
@@ -906,10 +906,12 @@ public partial class Settings
                 _disposeCancellation.Token);
             ApplyViewSyncOverview(overview);
             ShowToast(ToastKind.Success, "View sync saved", "This browser's sync settings were saved.");
+            return true;
         }
         catch (Exception ex)
         {
             ShowToast(ToastKind.Error, "View sync failed", ex.Message);
+            return false;
         }
         finally
         {
@@ -1004,9 +1006,10 @@ public partial class Settings
             _isRequestingSimklPin = true;
             try
             {
-                if (form.HasUnsavedChanges && !await JS.InvokeAsync<bool>("confirm",
+                if ((form.HasUnsavedChanges || HasUnsavedViewSync) && !await JS.InvokeAsync<bool>("confirm",
                         "Connecting SIMKL first saves all unsaved changes on this page. Save them and connect?")) return;
                 if (!await SaveFormAsync(form)) return;
+                if (HasUnsavedViewSync) await SaveViewSyncSettingsAsync();
 
                 var clientId = form.ShownSecret(SecretField.SimklClientId).Trim();
                 var pin = await SimklClient.RequestPinCodeAsync(clientId, _disposeCancellation.Token);
@@ -1244,7 +1247,8 @@ public partial class Settings
         try
         {
             if (!await SaveFormAsync(form, overwrite?.Revision)) return;
-            if (HasUnsavedViewSync) await SaveViewSyncSettingsAsync();
+            // The failure has its own message, and "saved" next to it would hide it.
+            if (HasUnsavedViewSync && !await SaveViewSyncSettingsAsync()) return;
 
             ShowToast(ToastKind.Success, "Settings saved", "Integration and source API parameters were saved to the local database.");
             if (!HasUnsavedChanges && !HasMissingTmdbToken() && !string.IsNullOrWhiteSpace(_tmdbReturnUrl))

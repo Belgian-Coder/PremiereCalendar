@@ -1847,6 +1847,7 @@ public sealed partial class SettingsPageTests : BunitContext
         public string? CreatedGroupName { get; private set; }
         public string? UngroupedDeviceId { get; private set; }
         public Exception? GetOverviewException { get; set; }
+        public Exception? SaveDeviceException { get; set; }
 
         public Task<ViewSyncOverview> GetOverviewAsync(string deviceId, CancellationToken cancellationToken)
         {
@@ -1865,6 +1866,11 @@ public sealed partial class SettingsPageTests : BunitContext
             string? groupId,
             CancellationToken cancellationToken)
         {
+            if (SaveDeviceException is not null)
+            {
+                throw SaveDeviceException;
+            }
+
             LastSavedDeviceId = deviceId;
             LastSavedName = displayName;
             LastSavedEnabled = syncEnabled;
