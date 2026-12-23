@@ -98,11 +98,17 @@ internal static class ItemEnrichmentRatingsMerger
         var (critic, audience) = Combine(external, ExternalClock(externalAnswered, externalClock, tomatoes), tomatoes, tomatoesClock);
         // Keep an accepted manual aggregate until its owning component is
         // actually refreshed; a different provider cannot erase that repair.
-        if ((!externalIncoming && !tomatoesIncoming && acceptedExternalMatches && acceptedTomatoesMatches)
-            || !accepted.FreshnessVerified && !tomatoesIncoming && acceptedTomatoesMatches)
+        if (!externalIncoming && !tomatoesIncoming && acceptedTomatoesMatches
+            && (acceptedExternalMatches || !accepted.FreshnessVerified))
         {
             critic = accepted.RottenTomatoesScore;
             audience = accepted.RottenTomatoesAudienceScore;
+        }
+        // A new OMDb answer wins over the repair; the repair only fills what that answer does not have.
+        else if (!accepted.FreshnessVerified && !tomatoesIncoming && acceptedTomatoesMatches)
+        {
+            critic ??= accepted.RottenTomatoesScore;
+            audience ??= accepted.RottenTomatoesAudienceScore;
         }
         var imdbScore = dataset?.ImdbScore ?? external?.ImdbScore;
         var imdbVotes = dataset?.ImdbScore is not null ? dataset.ImdbVoteCount : external?.ImdbVoteCount;

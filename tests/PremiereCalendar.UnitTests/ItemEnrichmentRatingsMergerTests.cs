@@ -37,4 +37,29 @@ public sealed class ItemEnrichmentRatingsMergerTests
         Assert.Equal(datasetOnly ? 91 : 96, merged.RottenTomatoesAudienceScore);
         Assert.Equal(t0, merged.ExternalFetchedUtc);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(60)]
+    public void ANewOmdbScoreReplacesAnUnverifiedRepairsOlderOne(int? repaired)
+    {
+        var t0 = DateTimeOffset.Parse("2026-11-03T12:00:00Z");
+        var t1 = t0.AddHours(1);
+        var identity = new ItemEnrichmentIdentity(PremiereMediaType.Movie, 901);
+        var metadata = new ItemEnrichmentMetadata { ImdbId = "tt901", Title = "Title" };
+        var accepted = new ItemEnrichmentRatings(8.8, 8800, repaired, 77, 70, "tt901", null, "Title", 2026, FreshnessVerified: false)
+        {
+            ProviderFreshnessTracked = true, ExternalFetchedUtc = t0, TomatoesRequired = false
+        };
+        var proposed = accepted with { ExternalFetchedUtc = t1, ExternalValues = new(RottenTomatoesScore: 88), RottenTomatoesScore = 88,
+            FreshnessVerified = true };
+        var current = new ItemEnrichmentRecord(identity, JsonSerializer.Serialize(metadata), JsonSerializer.Serialize(accepted), t0, t0, t0,
+            0, null, null, MetadataRevision: 1);
+
+        var result = ItemEnrichmentRatingsMerger.Merge(current, new(identity, 0, RatingsJson: JsonSerializer.Serialize(proposed),
+            RatingsFetchedUtc: t1, ExpectedMetadataRevision: 1), out _);
+
+        var merged = JsonSerializer.Deserialize<ItemEnrichmentRatings>(result.RatingsJson!)!;
+        Assert.Equal((88, 77), (merged.RottenTomatoesScore, merged.RottenTomatoesAudienceScore));
+    }
 }

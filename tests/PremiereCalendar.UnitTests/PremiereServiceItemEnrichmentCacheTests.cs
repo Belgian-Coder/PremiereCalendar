@@ -88,6 +88,28 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(metadataClock, snapshot.Rebase(first, metadataChanged: true).LastUpdatedUtc);
     }
 
+    [Fact]
+    public async Task FillingMissingScoresAfterASourceChangeKeepsTheScoresThatWereThere()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var settings = new ItemCacheSettingsStore();
+        var coordinator = ItemCacheCoordinator(store, clock, settings);
+        var original = ItemCacheLegacyItem(date, clock) with { ImdbScore = null, RottenTomatoesScore = 80 };
+        await coordinator.ImportAsync([original], CancellationToken.None);
+        var oldPartition = Assert.Single(store.Records.Keys).Partition;
+        settings.Settings.Sources.Tvmaze.Enabled = !settings.Settings.Sources.Tvmaze.Enabled;
+
+        await coordinator.SynchronizeMaintainedProjectionAsync([original], [original with { ImdbScore = 8.1 }],
+            CalendarCacheMaintenanceKind.Scores, CancellationToken.None);
+
+        var record = Assert.Single(store.Records, pair => pair.Key.Partition != oldPartition).Value;
+        var ratings = JsonSerializer.Deserialize<ItemEnrichmentRatings>(record.RatingsJson!)!;
+        Assert.Equal((8.1, 80), (ratings.ImdbScore, ratings.RottenTomatoesScore));
+        Assert.False(ratings.FreshnessVerified);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

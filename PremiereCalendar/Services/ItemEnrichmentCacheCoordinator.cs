@@ -536,7 +536,9 @@ public sealed class ItemEnrichmentCacheCoordinator
                     || item.MetacriticScore != original.MetacriticScore;
                 if (kind == CalendarCacheMaintenanceKind.Scores && scoresChanged && proposedRatings.MatchesMetadata(metadata))
                 {
+                    // A new settings partition has no row yet: the scores already on the card are kept with the new ones.
                     var baseline = current.Ratings?.MatchesMetadata(metadata) == true ? current.Ratings
+                        : current.Ratings is null ? proposedRatings with { FreshnessVerified = false }
                         : new ItemEnrichmentRatings(null, null, null, null, null, item.ImdbId, item.WikidataId, item.Title, item.PremiereDate.Year);
                     var tomatoesMatch = proposedRatings.MatchesTomatoes(baseline.WikidataId, baseline.Title, baseline.Year);
                     ratings = baseline with
