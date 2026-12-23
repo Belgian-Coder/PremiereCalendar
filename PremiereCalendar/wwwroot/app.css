@@ -3664,9 +3664,6 @@ html[data-theme="dark"] .unverified-day-separator small {
         font-size: 0.92rem;
     }
 
-    .calendar-scope-pill,
-    .command-week-range,
-    .calendar-result-count,
     /* On a phone the progress text gives way first, so a warning about the data stays readable. */
     .calendar-status-row > .calendar-refresh-status {
         display: block;
@@ -3677,6 +3674,9 @@ html[data-theme="dark"] .unverified-day-separator small {
         line-height: 1.25rem;
     }
 
+    .calendar-scope-pill,
+    .command-week-range,
+    .calendar-result-count,
     .calendar-refresh-status {
         min-height: 1.48rem;
         padding: 0.1rem 0.38rem;

@@ -159,10 +159,19 @@ public partial class Settings
         }
 
         // A new address was saved without loading its choices: ask it now, so a folder of the old server does not stay.
-        if (form.ChoicesNeedCheck) await LoadConfiguredOptionsAsync(form);
+        if (form.ChoicesNeedCheck)
+        {
+            var choices = Choices(form);
+            await LoadConfiguredOptionsAsync(form);
+            if (choices != Choices(form))
+                AddKeyNotice("The new server does not offer the saved folder or profile. Check them and save again.");
+        }
 
         return true;
     }
+
+    private static (string, int?, string, int?) Choices(SettingsForm form) => (form.Values.Sonarr.RootFolderPath,
+        form.Values.Sonarr.QualityProfileId, form.Values.Radarr.RootFolderPath, form.Values.Radarr.QualityProfileId);
 
     private Task ReloadSavedAsync(SettingsConflict shown) => ReplaceFormAsync(async () =>
     {

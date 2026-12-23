@@ -438,14 +438,9 @@ public sealed class SettingsBackupService
         var authority = end < 0 ? rest : rest[..end];
         var at = authority.LastIndexOf('@');
         // Without one before the first / ? or #, an @ is part of a path, unless what stands there is no host and port.
-        if (at < 0 && (rest.IndexOfAny(['?', '#']) >= 0 || !IsHostAndPort(authority))) at = rest.LastIndexOf('@');
+        // With a colon outside the brackets of an IPv6 address it may be name:password, also when a number follows it.
+        if (at < 0 && (rest.IndexOfAny(['?', '#']) >= 0 || authority.LastIndexOf(':') > authority.LastIndexOf(']'))) at = rest.LastIndexOf('@');
         return at < 0 ? url : prefix + rest[(at + 1)..];
-    }
-
-    private static bool IsHostAndPort(string authority)
-    {
-        var colon = authority.LastIndexOf(':');
-        return colon < 0 || authority.EndsWith(']') || authority[(colon + 1)..].All(char.IsAsciiDigit);
     }
     private sealed record SettingsBackupEnvelope(
         int SchemaVersion,

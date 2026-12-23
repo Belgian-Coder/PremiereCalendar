@@ -74,6 +74,7 @@ public sealed class SettingsBackupServiceSecretsTests
     [InlineData("admin:pa?ss@sonarr:8989", "sonarr:8989")]
     [InlineData("admin:pa/ss@sonarr:8989", "sonarr:8989")]
     [InlineData("//admin:pw@sonarr", "//sonarr")]
+    [InlineData("http://admin:12/34@sonarr", "http://sonarr")]
     [InlineData("http://admin:pa#ss@sonarr:8989", "http://sonarr:8989")]
     public async Task ARedactedExportLeavesOutAPasswordInAnAddressWithoutAScheme(string typed, string exported)
     {

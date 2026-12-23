@@ -44,6 +44,8 @@ document.getElementById("components-keep-button").addEventListener("click", () =
     reconnectModal.close();
     reconnectModal.classList.add("components-reconnect-kept");
     reconnectModal.show();
+    // show() puts the focus on Reload, where a second Enter would drop the changes.
+    document.activeElement?.blur();
 });
 
 function stopAutomaticRetry() {
