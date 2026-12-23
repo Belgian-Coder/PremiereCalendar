@@ -457,7 +457,7 @@ public sealed class ItemEnrichmentCacheCoordinator
                 projected ??= items.ToArray();
                 var cleared = item with { ImdbScore = null, ImdbVoteCount = null, RottenTomatoesScore = null,
                     RottenTomatoesAudienceScore = null, MetacriticScore = null };
-                projected[index] = accepted.Ratings?.Apply(cleared) ?? cleared;
+                projected[index] = accepted.KeepSourceScore(accepted.Ratings?.Apply(cleared) ?? cleared, item);
             }
             return projected ?? items;
         }
@@ -1609,13 +1609,27 @@ internal sealed record ItemEnrichmentSnapshot(ItemEnrichmentRecord Record, ItemE
         return applied with { LastUpdatedUtc = clocks.Length == 0 ? applied.LastUpdatedUtc : clocks.Min(), EnrichmentVersion = Version };
     }
 
-    // Without an IMDb ID from TMDb there is no looked-up rating that could replace the one the source sent.
-    private PremiereItem KeepSourceScore(PremiereItem applied, PremiereItem discovered) =>
-        !string.IsNullOrWhiteSpace(Metadata?.ImdbId) ? applied : applied with
+    // A score the source sent stays where no looked-up rating of the same title replaces it.
+    internal PremiereItem KeepSourceScore(PremiereItem applied, PremiereItem discovered)
+    {
+        var withoutImdbId = string.IsNullOrWhiteSpace(Metadata?.ImdbId);
+        // With the same ID, only SIMKL sends a score of its own; any other one was looked up and may have been withdrawn.
+        if (!withoutImdbId && !discovered.MergeContributions.Any(contribution =>
+                contribution.Source.Contains("Simkl", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(contribution.ImdbId, Metadata!.ImdbId, StringComparison.OrdinalIgnoreCase))) return applied;
+        applied = applied with
         {
             ImdbScore = applied.ImdbScore ?? discovered.ImdbScore,
             ImdbVoteCount = applied.ImdbVoteCount ?? discovered.ImdbVoteCount
         };
+        // Without an IMDb ID from TMDb, these came from a lookup under the source's ID, which is not stored.
+        return !withoutImdbId ? applied : applied with
+        {
+            RottenTomatoesScore = applied.RottenTomatoesScore ?? discovered.RottenTomatoesScore,
+            RottenTomatoesAudienceScore = applied.RottenTomatoesAudienceScore ?? discovered.RottenTomatoesAudienceScore,
+            MetacriticScore = applied.MetacriticScore ?? discovered.MetacriticScore
+        };
+    }
 
     public PremiereItem Rebase(PremiereItem item, bool metadataChanged)
     {

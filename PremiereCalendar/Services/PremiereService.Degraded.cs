@@ -11,9 +11,29 @@ public sealed partial class PremiereService
     {
         var refreshedIds = incoming.Where(item => !string.IsNullOrWhiteSpace(item.CanonicalId))
             .Select(item => item.CanonicalId).ToHashSet(StringComparer.Ordinal);
+        var priorById = prior.Where(item => !string.IsNullOrWhiteSpace(item.CanonicalId))
+            .GroupBy(item => item.CanonicalId, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var current = incoming.Select(item => !string.IsNullOrWhiteSpace(item.CanonicalId)
+            && priorById.TryGetValue(item.CanonicalId, out var old) ? KeepUnreportedScores(item, old) : item);
         // An earlier unconfirmed or date-only card can be the same title as a new one with another ID.
-        return ReconcileAndSortMergedItems(incoming.Concat(prior.Where(item => string.IsNullOrWhiteSpace(item.CanonicalId)
+        return ReconcileAndSortMergedItems(current.Concat(prior.Where(item => string.IsNullOrWhiteSpace(item.CanonicalId)
             || !refreshedIds.Contains(item.CanonicalId))));
+    }
+
+    // The new card replaces the old one, and a partial load cannot prove that a score it lacks is gone.
+    private static PremiereItem KeepUnreportedScores(PremiereItem item, PremiereItem old)
+    {
+        if (!string.IsNullOrWhiteSpace(item.ImdbId) && !string.IsNullOrWhiteSpace(old.ImdbId)
+            && !string.Equals(item.ImdbId, old.ImdbId, StringComparison.OrdinalIgnoreCase))
+            return item;
+        return item with
+        {
+            ImdbId = item.ImdbId ?? old.ImdbId, ImdbUrl = item.ImdbUrl ?? old.ImdbUrl,
+            ImdbScore = item.ImdbScore ?? old.ImdbScore, ImdbVoteCount = item.ImdbVoteCount ?? old.ImdbVoteCount,
+            RottenTomatoesScore = item.RottenTomatoesScore ?? old.RottenTomatoesScore,
+            RottenTomatoesAudienceScore = item.RottenTomatoesAudienceScore ?? old.RottenTomatoesAudienceScore,
+            MetacriticScore = item.MetacriticScore ?? old.MetacriticScore
+        };
     }
 
     // A partial load may not erase an earlier row. A title that all its earlier sources reported again is current,
