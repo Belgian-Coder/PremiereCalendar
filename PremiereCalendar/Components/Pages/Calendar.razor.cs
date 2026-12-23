@@ -76,7 +76,12 @@ public partial class Calendar
     private string? _viewSyncDeviceId;
     private ViewSyncOverview? _viewSyncOverview;
     private ViewSyncGroupState? _queuedViewSyncState;
+    // The view that this page and the group are known to share, so opening it needs no publishing.
     private string? _lastPublishedViewSyncUrl;
+    // The address of the last choice that was made on this page. Only that one, and an address that the user opened as a
+    // new page, become the view of the group. Back, menu links and restored filters are no choice.
+    private string? _chosenUrl;
+    private bool _openedByUser;
     private readonly Dictionary<string, long> _lastAppliedViewSyncRevisions = new(StringComparer.OrdinalIgnoreCase);
     private long _locationChangeRevision;
     // The page of the last address. _pageMode follows later, after the browser and the database answered.
@@ -277,14 +282,19 @@ public partial class Calendar
         // A URL that carries filter parameters is rewritten once to the explicit form so it
         // can be shared; a plain URL keeps its view-sync and saved-filter semantics.
         var canonicalUrl = CanonicalFilterUrlIfNeeded();
-        await PublishCurrentViewSyncUrlAsync(canonicalUrl ?? Navigation.Uri, requireQuery: true);
+        var openedUrl = canonicalUrl ?? Navigation.Uri;
+        if (_openedByUser
+            && !_viewSyncReadFailed
+            && HasAnyQuery(openedUrl)
+            && !string.Equals(ToRelativeCalendarUrl(openedUrl), _lastPublishedViewSyncUrl, StringComparison.Ordinal))
+        {
+            await PublishCurrentViewSyncUrlAsync(openedUrl);
+        }
         if (canonicalUrl is not null)
         {
             // Mark the scope as displayed first so the location handler sees no change and does not reload.
             ResetDisplayedStateForScopeChange();
-            // After a failed read this address is not the choice of a user, so it may not replace the view of the group.
-            _applyingViewSyncNavigation = _viewSyncReadFailed;
-            UpdateUrl(replace: true, forceLoadOnChange: false);
+            UpdateUrl(replace: true, forceLoadOnChange: false, chosen: false);
         }
 
         // The catalog renders again when it arrives so an already-open filter dialog gets its options.
@@ -481,6 +491,7 @@ public partial class Calendar
 
         try
         {
+            _openedByUser = await JS.InvokeAsync<bool>("premiereViewSync.takeOpenedByUser");
             _viewSyncDeviceId = await JS.InvokeAsync<string?>("premiereViewSync.getOrCreateDeviceId");
             if (string.IsNullOrWhiteSpace(_viewSyncDeviceId))
             {
@@ -517,14 +528,13 @@ public partial class Calendar
         var currentUrl = ToRelativeCalendarUrl(location);
         if (meaningful)
         {
-            // An explicit URL normally wins. It only follows the group when this device itself published or applied it
-            // for the route and there is a newer view since (a reload, or the Back button).
+            // An explicit URL normally wins. It only follows the group when it is the URL this device
+            // itself last published or applied for the route and the group has moved on since (a reload).
             lastSeen = await GetLastSeenViewSyncAsync(routeKey);
             // A record from another sync group (or from before groups were recorded) counts as unseen.
             if (lastSeen is null
-                || !string.Equals(lastSeen.GroupId, _viewSyncOverview.Device.GroupId, StringComparison.Ordinal)
-                || (!string.Equals(lastSeen.Url, currentUrl, StringComparison.Ordinal)
-                    && lastSeen.Earlier?.Contains(currentUrl, StringComparer.Ordinal) != true))
+                || !string.Equals(lastSeen.Url, currentUrl, StringComparison.Ordinal)
+                || !string.Equals(lastSeen.GroupId, _viewSyncOverview.Device.GroupId, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -549,9 +559,7 @@ public partial class Calendar
             return false;
         }
 
-        if (lastSeen is not null
-            && state.Revision <= lastSeen.Revision
-            && string.Equals(lastSeen.Url, currentUrl, StringComparison.Ordinal))
+        if (lastSeen is not null && state.Revision <= lastSeen.Revision)
         {
             if (string.Equals(state.RelativeUrl, currentUrl, StringComparison.Ordinal))
             {
@@ -683,7 +691,6 @@ public partial class Calendar
 
         _queuedViewSyncState = null;
         _lastAppliedViewSyncRevisions[state.RouteKey] = Math.Max(lastAppliedRevision, state.Revision);
-        // This device now shows the group's URL; navigating back to its earlier own URL must publish again.
         _lastPublishedViewSyncUrl = relativeUrl;
         _ = RememberViewSyncUrlAsync(relativeUrl, state.Revision, state.GroupId);
         if (string.Equals(ToRelativeCalendarUrl(Navigation.Uri), relativeUrl, StringComparison.Ordinal))
@@ -699,21 +706,18 @@ public partial class Calendar
         return Task.FromResult(true);
     }
 
-    private async Task PublishCurrentViewSyncUrlAsync(string location, bool requireQuery = false)
+    private async Task PublishCurrentViewSyncUrlAsync(string location)
     {
         if (!_viewSyncInitialized
-            || _viewSyncReadFailed
             || string.IsNullOrWhiteSpace(_viewSyncDeviceId)
             || _viewSyncOverview?.Device.SyncEnabled != true
-            || string.IsNullOrWhiteSpace(_viewSyncOverview.Device.GroupId)
-            || (requireQuery && !HasAnyQuery(location)))
+            || string.IsNullOrWhiteSpace(_viewSyncOverview.Device.GroupId))
         {
             return;
         }
 
         var relativeUrl = ToRelativeCalendarUrl(location);
-        if (string.IsNullOrWhiteSpace(relativeUrl)
-            || string.Equals(relativeUrl, _lastPublishedViewSyncUrl, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(relativeUrl))
         {
             return;
         }
@@ -799,21 +803,24 @@ public partial class Calendar
     {
         var revision = Interlocked.Increment(ref _locationChangeRevision);
         var forceLoad = _forceLoadOnNextLocationChange;
-        var suppressViewSyncPublish = _applyingViewSyncNavigation;
+        var appliesGroupView = _applyingViewSyncNavigation;
+        var chosen = _chosenUrl is not null && string.Equals(ToRelativeCalendarUrl(args.Location), ToRelativeCalendarUrl(_chosenUrl), StringComparison.Ordinal);
+        if (chosen) _chosenUrl = null;
         _forceLoadOnNextLocationChange = false;
         _applyingViewSyncNavigation = false;
         var nextMode = ResolvePageMode(args.Location);
         var opensAnotherPage = nextMode != _locationMode;
         _locationMode = nextMode;
-        _ = HandleLocationChangedAsync(args, revision, forceLoad, suppressViewSyncPublish, opensAnotherPage);
+        _ = HandleLocationChangedAsync(args, revision, forceLoad, appliesGroupView, opensAnotherPage, chosen);
     }
 
     private async Task HandleLocationChangedAsync(
         LocationChangedEventArgs args,
         long revision,
         bool forceLoad,
-        bool suppressViewSyncPublish,
-        bool opensAnotherPage)
+        bool appliesGroupView,
+        bool opensAnotherPage,
+        bool chosen)
     {
         try
         {
@@ -832,9 +839,8 @@ public partial class Calendar
                 _viewSyncReadFailed = false;
 
                 // Only a menu link has no query at all; the page itself always names the week. As on a first visit, the
-                // page then follows the group. Publishing the bare link would replace the view of everyone else, and so
-                // would an old address of this device that the Back button opens.
-                if (!suppressViewSyncPublish
+                // page then follows the group.
+                if (!appliesGroupView
                     && (!HasAnyQuery(args.Location) || opensAnotherPage)
                     && await ApplyLatestSyncedUrlIfNeededAsync(args.Location))
                 {
@@ -846,6 +852,8 @@ public partial class Calendar
                     return;
                 }
 
+                // Default filters do not count as filters in an address, but choosing them is a choice.
+                if (chosen) _suppressLocalFilterRestoreOnce = true;
                 if (await RestoreSavedFiltersIfNeededAsync(args.Location))
                 {
                     return;
@@ -885,7 +893,7 @@ public partial class Calendar
                 var sortChanged = _filters.SortMode != previousSortMode
                     || _filters.SortDirection != previousSortDirection;
 
-                if (!suppressViewSyncPublish)
+                if (chosen)
                 {
                     await PublishCurrentViewSyncUrlAsync(args.Location);
                 }
@@ -3064,12 +3072,13 @@ public partial class Calendar
         }
     }
 
-    private bool UpdateUrl(bool replace, bool forceLoadOnChange = true)
+    private bool UpdateUrl(bool replace, bool forceLoadOnChange = true, bool chosen = true)
     {
         var url = BuildFilterUrl();
         if (!string.Equals(Navigation.Uri, url, StringComparison.Ordinal))
         {
             _forceLoadOnNextLocationChange = forceLoadOnChange;
+            _chosenUrl = chosen ? url : null;
             Navigation.NavigateTo(url, replace: replace);
             return true;
         }
@@ -3189,7 +3198,6 @@ public partial class Calendar
             }
 
             _forceLoadOnNextLocationChange = !_hasLoadedAtLeastOnce;
-            _applyingViewSyncNavigation = _viewSyncReadFailed;
             Navigation.NavigateTo(target, replace: true);
             return true;
         }

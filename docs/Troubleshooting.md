@@ -112,7 +112,7 @@ Settings shows one block per group. Each block shows the attached browsers and t
 | Another computer does not follow | Check both browsers use the same View sync group |
 | The wrong browser name shows | Rename it in Settings, then Save view sync |
 | You want to stop syncing | Click Ungroup this device |
-| A copied URL does not follow the group | URLs with filters are treated as intentional and become the newest group view |
+| A copied URL does not follow the group | A URL with filters that you open as a new page is intentional and becomes the newest group view. Going back or reloading never replaces the group view |
 | Series does not follow Movies | This is expected. All, Series, and Movies sync separately |
 | Local filters appear instead | The group has no saved URL for that route, or this browser is not in a group |
 

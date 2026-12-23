@@ -77,7 +77,7 @@ public sealed partial class CalendarPageTests
         Assert.Empty(_viewSyncService.PublishedUrls);
 
         // A choice that the user makes afterwards is shared again.
-        component.InvokeAsync(() => navigation.NavigateTo("/series?week=2026-05-18&day=2026-05-19"));
+        component.Find("button[title='Next week']").Click();
         component.WaitForAssertion(() => Assert.Single(_viewSyncService.PublishedUrls));
     }
 
@@ -100,58 +100,61 @@ public sealed partial class CalendarPageTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ViewSync_BackPastTheLastViewOfThisDeviceDoesNotBringAnOlderOneBack(bool asFirstPage)
+    public void ViewSync_BackToAnOlderViewShowsItOnlyHere(bool asNewPage)
     {
         const string older = "/movies?week=2026-05-11&day=2026-05-12&movieLang=nl";
         const string newest = "/movies?week=2026-05-18&day=2026-05-19&movieLang=nl";
-        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "movies").SetResult(new ViewSyncLastSeen(newest, 11, "group-a", [older]));
+        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "movies").SetResult(new ViewSyncLastSeen(newest, 11, "group-a"));
         _viewSyncService.SetGroupState(StateOf("movies", newest, 11));
 
-        // The Back button also comes from Settings or About, and then it opens the calendar as a new page.
-        var (component, navigation) = RenderSynced(asFirstPage ? older : "/series?week=2026-05-04&day=2026-05-05&seriesLang=nl", keepPublished: true);
-        if (!asFirstPage) component.InvokeAsync(() => navigation.NavigateTo(older));
+        // Back also comes from Settings or another site, and then it opens the calendar as a new page.
+        if (asNewPage) JSInterop.Setup<bool>("premiereViewSync.takeOpenedByUser").SetResult(false);
+        var (component, navigation) = RenderSynced(asNewPage ? older : "/series?week=2026-05-04&day=2026-05-05&seriesLang=nl", keepPublished: asNewPage);
+        if (!asNewPage) component.InvokeAsync(() => navigation.NavigateTo(older));
 
-        component.WaitForAssertion(() => Assert.EndsWith(newest, navigation.Uri, StringComparison.Ordinal));
+        component.WaitForAssertion(() => Assert.Equal("Movies", component.Find(".calendar-mode-pill").TextContent.Trim()));
         component.InvokeAsync(() => { }).GetAwaiter().GetResult();
-        Assert.DoesNotContain(older, _viewSyncService.PublishedUrls);
+        Assert.Contains("/movies?week=2026-05-11", navigation.Uri, StringComparison.Ordinal);
+        Assert.Empty(_viewSyncService.PublishedUrls);
+
+        // What the user chooses from there is for everyone again.
+        component.Find("button[title='Next week']").Click();
+        component.WaitForAssertion(() => Assert.Contains("week=2026-05-18", Assert.Single(_viewSyncService.PublishedUrls), StringComparison.Ordinal));
     }
 
     [Fact]
-    public void ViewSync_TwoQuickBackPressesDoNotBringAnOlderViewBack()
+    public void ViewSync_TwoQuickBackPressesReplaceNothing()
     {
-        const string older = "/series?week=2026-05-04&day=2026-05-05&seriesLang=nl";
-        const string newest = "/series?week=2026-05-18&day=2026-05-19&seriesLang=nl";
         const string movies = "/movies?week=2026-05-11&day=2026-05-12&movieLang=nl";
         JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "movies").SetResult(new ViewSyncLastSeen(movies, 10, "group-a"));
-        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "series").SetResult(new ViewSyncLastSeen(newest, 11, "group-a", [older]));
         _viewSyncService.SetGroupState(StateOf("movies", movies, 10));
-        _viewSyncService.SetGroupState(StateOf("series", newest, 11));
-        var (component, navigation) = RenderSynced(newest);
+        var (component, navigation) = RenderSynced("/series?week=2026-05-18&day=2026-05-19&seriesLang=nl");
         var firstRead = _viewSyncService.LatestStateGate = new TaskCompletionSource();
 
         component.InvokeAsync(() => navigation.NavigateTo(movies));
         component.WaitForAssertion(() => Assert.Null(_viewSyncService.LatestStateGate));
-        component.InvokeAsync(() => navigation.NavigateTo(older));
+        component.InvokeAsync(() => navigation.NavigateTo("/series?week=2026-05-04&day=2026-05-05&seriesLang=nl"));
         firstRead.SetResult();
 
-        component.WaitForAssertion(() => Assert.Contains("/series?week=2026-05-18", navigation.Uri, StringComparison.Ordinal));
+        component.WaitForAssertion(() => Assert.Contains("active", component.Find("button[data-day-target='premiere-day-20260505']").ClassName, StringComparison.Ordinal));
         component.InvokeAsync(() => { }).GetAwaiter().GetResult();
-        Assert.DoesNotContain(older, _viewSyncService.PublishedUrls);
+        Assert.Empty(_viewSyncService.PublishedUrls);
     }
 
     [Fact]
-    public void ViewSync_ALinkFromSomeoneElseStillWinsOverTheViewOfTheGroup()
+    public void ViewSync_AChoiceIsPublishedAlsoWhenTheGroupHadThatViewBefore()
     {
-        const string link = "/movies?week=2026-05-25&day=2026-05-26&movieLang=de";
-        var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05&seriesLang=nl");
-        JSInterop.Setup<ViewSyncLastSeen?>("premiereViewSync.getLastSeen", "movies")
-            .SetResult(new ViewSyncLastSeen("/movies?week=2026-05-11&day=2026-05-12&movieLang=nl", 10, "group-a"));
-        _viewSyncService.SetGroupState(StateOf("movies", "/movies?week=2026-05-18&day=2026-05-19&movieLang=fr", 11));
+        var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05", keepPublished: true);
+        var opened = Assert.Single(_viewSyncService.PublishedUrls);
 
-        component.InvokeAsync(() => navigation.NavigateTo(link));
+        component.InvokeAsync(() => navigation.NavigateTo("/series?week=2026-05-11&day=2026-05-12&seriesLang=en,nl&seriesRuntimeMin=0&seriesRuntimeMax=360"));
+        component.WaitForAssertion(() => Assert.Contains("active", component.Find("button[data-day-target='premiere-day-20260512']").ClassName, StringComparison.Ordinal));
+        component.Find("button[title='Previous week']").Click();
+        component.WaitForAssertion(() => Assert.Equal(2, _viewSyncService.PublishedUrls.Count));
+        component.Find("button[data-day-target='premiere-day-20260505']").Click();
 
-        component.WaitForAssertion(() => Assert.Contains(link, _viewSyncService.PublishedUrls));
-        Assert.EndsWith(link, navigation.Uri, StringComparison.Ordinal);
+        component.WaitForAssertion(() => Assert.Equal(3, _viewSyncService.PublishedUrls.Count));
+        Assert.Equal(opened, _viewSyncService.PublishedUrls[^1]);
     }
 
     [Fact]
@@ -202,10 +205,10 @@ public sealed partial class CalendarPageTests
         var (component, navigation) = RenderSynced("/series?week=2026-05-04&day=2026-05-05");
         QueueAView(component);
 
-        component.InvokeAsync(() => navigation.NavigateTo("/series?week=2026-05-18&day=2026-05-19"));
+        component.Find("button[title='Next week']").Click();
 
         component.WaitForAssertion(() => Assert.Empty(component.FindAll("[data-testid='view-sync-queued']")));
-        Assert.Contains("week=2026-05-18", navigation.Uri, StringComparison.Ordinal);
+        Assert.Contains("week=2026-05-11", navigation.Uri, StringComparison.Ordinal);
     }
 
     [Fact]

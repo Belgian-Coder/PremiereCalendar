@@ -462,7 +462,7 @@ public sealed partial class CalendarPageTests
     }
 
     [Fact]
-    public void CalendarPage_NavigatingBackToTheDevicesOwnEarlierUrlAfterAnAppliedSyncStatePublishesAgain()
+    public void CalendarPage_NavigatingBackToTheDevicesOwnEarlierUrlAfterAnAppliedSyncStateReplacesNothing()
     {
         var service = new FakePremiereService();
         Services.AddSingleton<IPremiereService>(service);
@@ -479,7 +479,9 @@ public sealed partial class CalendarPageTests
 
         navigation.NavigateTo("http://localhost" + ownUrl);
 
-        component.WaitForAssertion(() => Assert.Equal([ownUrl, ownUrl], _viewSyncService.PublishedUrls));
+        component.WaitForAssertion(() => Assert.Contains("active", component.Find("button[data-day-target='premiere-day-20260505']").ClassName));
+        component.InvokeAsync(() => { }).GetAwaiter().GetResult();
+        Assert.Single(_viewSyncService.PublishedUrls);
     }
 
     [Fact]

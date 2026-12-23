@@ -24,6 +24,7 @@ public sealed partial class CalendarPageTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         JSInterop.Setup<string>("premiereViewSync.getOrCreateDeviceId").SetResult("device-a");
+        JSInterop.Setup<bool>("premiereViewSync.takeOpenedByUser").SetResult(true);
         Services.AddLogging();
         Services.AddSingleton<IAdjacentWeekPrefetcher>(_prefetcher);
         Services.AddSingleton<CalendarPageCoordinator>();

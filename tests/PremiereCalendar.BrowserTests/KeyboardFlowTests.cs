@@ -56,20 +56,26 @@ public sealed class KeyboardFlowTests(BrowserAppFixture application) : PageTest
     }
 
     [Fact]
-    public async Task A_tab_remembers_its_earlier_synced_views_for_the_Back_button()
+    public async Task Only_an_address_that_the_user_opened_counts_as_opened()
     {
-        await Page.GotoAsync($"{application.BaseUrl}/about");
-        var remembered = await Page.EvaluateAsync<string>("""
-            (() => {
-                const sync = window.premiereViewSync;
-                for (const url of ['a', 'b', 'a', 'c']) sync.setLastSeen('test', url, 1, 'group-a');
-                const back = sync.getLastSeen('test');
-                for (let i = 0; i < 120; i++) sync.setLastSeen('test', `many-${i}`, 1, 'group-a');
-                const many = sync.getLastSeen('test').earlier.length;
-                sync.setLastSeen('test', 'd', 1, 'group-b');
-                return [back.url, ...back.earlier, many, sync.getLastSeen('test').earlier.length].join(' ');
-            })()
-            """);
-        Assert.Equal("c b a 100 0", remembered);
+        // The calendar page asks once by itself, so About stands in for it here.
+        const string take = "window.premiereViewSync.takeOpenedByUser()";
+        await Page.GotoAsync($"{application.BaseUrl}/about?one");
+        Assert.True(await Page.EvaluateAsync<bool>(take));
+        Assert.False(await Page.EvaluateAsync<bool>(take));
+        await Page.ReloadAsync();
+        Assert.False(await Page.EvaluateAsync<bool>(take));
+        await Page.GotoAsync("about:blank");
+        await Page.GoBackAsync();
+        Assert.False(await Page.EvaluateAsync<bool>(take));
+
+        // A link inside the app is not a new page, and going back to the first address is not either.
+        await Page.GotoAsync($"{application.BaseUrl}/about?two");
+        await Page.Locator(".settings-link").ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/settings"));
+        Assert.False(await Page.EvaluateAsync<bool>(take));
+        await Page.GoBackAsync();
+        await Expect(Page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("two"));
+        Assert.False(await Page.EvaluateAsync<bool>(take));
     }
 }
