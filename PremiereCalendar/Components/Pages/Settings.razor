@@ -100,7 +100,14 @@
                         </label>
                     </div>
 
-                    @if (!_viewSyncLoaded)
+                    @if (_viewSyncLoadFailed)
+                    {
+                        <div class="status-panel error" role="alert">
+                            View sync could not be loaded.
+                            <button type="button" class="tool-button compact-command" aria-label="Try loading view sync again" @onclick="LoadViewSyncOverviewAsync">Try again</button>
+                        </div>
+                    }
+                    else if (!_viewSyncLoaded)
                     {
                         <div class="status-panel">Loading view sync...</div>
                     }

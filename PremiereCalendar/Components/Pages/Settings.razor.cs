@@ -38,6 +38,8 @@ public partial class Settings
     private string? _tmdbReturnUrl;
     private readonly CancellationTokenSource _disposeCancellation = new();
     private bool _viewSyncLoaded;
+    // The stored settings are unknown then, so nothing of view sync is shown or saved.
+    private bool _viewSyncLoadFailed;
     private bool _viewSyncEnabled;
     private bool _isSavingViewSync;
     private bool _isCreatingViewSyncGroup;
@@ -391,6 +393,11 @@ public partial class Settings
 
     private ProviderAvailability ViewSyncProviderStatus()
     {
+        if (_viewSyncLoadFailed)
+        {
+            return ProviderAvailability.Unknown;
+        }
+
         if (!_viewSyncLoaded)
         {
             return new ProviderAvailability("Checking", "configured");
@@ -761,6 +768,7 @@ public partial class Settings
 
     private async Task LoadViewSyncOverviewAsync()
     {
+        _viewSyncLoadFailed = false;
         try
         {
             _viewSyncDeviceId = await JS.InvokeAsync<string?>("premiereViewSync.getOrCreateDeviceId")
@@ -776,15 +784,13 @@ public partial class Settings
         // A sleeping phone does not answer in time, and that is a cancellation too.
         catch (Exception ex) when (ex is InvalidOperationException or JSException or JSDisconnectedException or OperationCanceledException)
         {
-            _viewSyncLoaded = true;
-            _viewSyncEnabled = false;
+            _viewSyncLoadFailed = true;
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "View sync overview load failed.");
-            _viewSyncLoaded = true;
-            _viewSyncEnabled = false;
+            _viewSyncLoadFailed = true;
             await InvokeAsync(StateHasChanged);
         }
     }

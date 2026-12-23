@@ -18,4 +18,21 @@ public sealed partial class SettingsPageTests
 
         Assert.Equal("true", component.Find(".settings-shell").GetAttribute("data-unsaved"));
     }
+
+    [Fact]
+    public void SettingsPage_AFailedViewSyncLoadCannotBeSavedAndCanBeTriedAgain()
+    {
+        UseSettingsFakes();
+        _viewSyncService.GetOverviewException = new IOException("Database is away.");
+        var component = RenderSettings();
+
+        var retry = component.WaitForElement("button[aria-label='Try loading view sync again']");
+        Assert.Empty(component.FindAll("button[aria-label='Save view sync settings']"));
+        Assert.True(component.Find("input[aria-label='Sync viewing on this browser']").HasAttribute("disabled"));
+
+        _viewSyncService.GetOverviewException = null;
+        retry.Click();
+
+        component.WaitForElement("button[aria-label='Save view sync settings']");
+    }
 }
