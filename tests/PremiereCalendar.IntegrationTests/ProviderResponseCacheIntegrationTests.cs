@@ -289,7 +289,7 @@ public sealed class ProviderResponseCacheIntegrationTests : IDisposable
         var requests = Enumerable.Range(0, 20).Select(_ => Scores(client)).ToArray();
         await store.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         store.ReleaseRead.TrySetResult();
-        Assert.All(await Task.WhenAll(requests), value => Assert.Equal(RottenTomatoesScores.Empty, value));
+        Assert.All(await Task.WhenAll(requests), value => Assert.Equal(RottenTomatoesScores.NoPage, value));
         Assert.Equal("/search", Assert.Single(handler.Requests).Uri.AbsolutePath);
         Assert.Equal(1, store.ReadCount);
         Assert.Equal(1, store.WriteCount);
@@ -448,7 +448,7 @@ public sealed class ProviderResponseCacheIntegrationTests : IDisposable
             var wiki = new WikimediaClient(new HttpClient(wikiHandler) { BaseAddress = new Uri("https://www.wikidata.org/") }, memory,
                 Microsoft.Extensions.Options.Options.Create(new WikimediaOptions()));
             var rt = RottenTomatoes(rtHandler, memory, Cache(CreateStore()), wiki);
-            Assert.Equal(RottenTomatoesScores.Empty, await rt.GetScoresAsync(PremiereMediaType.Movie, "Example", 2026, "Q42", CancellationToken.None));
+            Assert.Equal(RottenTomatoesScores.NoPage, await rt.GetScoresAsync(PremiereMediaType.Movie, "Example", 2026, "Q42", CancellationToken.None));
         }
         Assert.Equal(persistEmpty ? 1 : 2, wikiHandler.Requests.Count);
         Assert.Equal(persistEmpty ? 1 : 2, rtHandler.Requests.Count);
