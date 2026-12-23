@@ -149,7 +149,7 @@ public sealed partial class SettingsPageTests : BunitContext
             Assert.Contains("TMDb token required", notice.TextContent);
             Assert.Contains("Save settings", notice.TextContent);
             Assert.Equal("alert", notice.GetAttribute("role"));
-            Assert.Single(notice.QuerySelectorAll("a[href='#tmdb-token']"));
+            Assert.Single(notice.QuerySelectorAll("a[href='settings#tmdb-token']"));
             Assert.Empty(notice.QuerySelectorAll("a[href='/movies?week=2026-05-04&score=imdb']"));
             Assert.Single(component.FindAll("#tmdb-token"));
             Assert.Contains("TMDb API read access token", component.Markup);

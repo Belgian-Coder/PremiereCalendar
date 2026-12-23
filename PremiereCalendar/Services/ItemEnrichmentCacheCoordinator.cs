@@ -473,6 +473,7 @@ public sealed class ItemEnrichmentCacheCoordinator
                 {
                     FirstEpisodeDateChecked = current.Metadata.FirstEpisodeDateChecked,
                     FirstEpisodeDate = current.Metadata.FirstEpisodeDate,
+                    FirstAirYear = current.Metadata.FirstAirYear,
                     TvmazeShowId = current.Metadata.TvmazeShowId,
                     TmdbVotes = current.Metadata.TmdbVotes,
                     AvailabilityComplete = current.Metadata.AvailabilityComplete,

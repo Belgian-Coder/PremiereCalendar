@@ -112,4 +112,36 @@ public sealed partial class PremiereServiceTests
 
         Assert.Equal("Newer", Assert.Single((await cache.GetWeekAsync(date, date, "week", CancellationToken.None))!).Title);
     }
+
+    [Fact]
+    public async Task ARefreshIsSavedOverAWeekThatAnotherLoadFinishedMeanwhile()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var filters = new CalendarFilters { ShowSeries = false };
+        FakeTmdbClient Movie(string title) => new()
+        {
+            MovieItems = [new() { Id = 901, Title = title, ReleaseDate = date.ToString("yyyy-MM-dd") }]
+        };
+        var meanwhile = new CallbackProvider(() => DegradedFinalAsync(
+            CreateService(Movie("Older"), calendarCache: files.CreateCache()), date, filters: filters));
+
+        await DegradedFinalAsync(CreateService(Movie("Refreshed"), calendarCache: files.CreateCache(),
+            discoveryProviders: [meanwhile]), date, forceRefresh: true, filters: filters);
+
+        var reopened = await DegradedFinalAsync(CreateService(Movie("Unused"), calendarCache: files.CreateCache()), date,
+            filters: filters);
+        Assert.Equal("Refreshed", Assert.Single(reopened.Items).Title);
+    }
+
+    private sealed class CallbackProvider(Func<Task> callback) : INamedPremiereDiscoveryProvider
+    {
+        public string DisplayName => "Simkl";
+        public async Task<IReadOnlyList<ExternalPremiereCandidate>> GetCandidatesAsync(DateOnly start, DateOnly end,
+            CancellationToken cancellationToken, bool forceRefresh = false)
+        {
+            await callback();
+            return [];
+        }
+    }
 }

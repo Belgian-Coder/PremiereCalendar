@@ -574,16 +574,19 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         if (finalUpdate is not null && !finalUpdate.HasSourceErrors)
         {
             var publicationStarted = Stopwatch.GetTimestamp();
+            // A requested refresh is always saved. Another load skips a week that was saved complete after it started.
+            var replaceBefore = forceRefresh || resumeState?.RefreshSourceLists == true
+                ? DateTimeOffset.MaxValue : refreshStartedUtc;
             try
             {
                 if (ShouldUseSharedMediaCache(criteria))
                 {
-                    await SetSharedMediaCachesAsync(start, end, finalItems, filters, fetchCriteria, refreshStartedUtc, resumeState, cancellationToken);
+                    await SetSharedMediaCachesAsync(start, end, finalItems, filters, fetchCriteria, replaceBefore, resumeState, cancellationToken);
                 }
                 else
                 {
                     await PublishCalendarCacheAsync(resumeState,
-                        token => _cacheOrchestrator.WriteAsync(start, end, cacheKey, finalItems, refreshStartedUtc, token), cancellationToken);
+                        token => _cacheOrchestrator.WriteAsync(start, end, cacheKey, finalItems, replaceBefore, token), cancellationToken);
                     await RecordWeekCacheStateAsync(start, cacheKey, finalItems.Count, cancellationToken);
                 }
                 _telemetry.RecordDiagnostic("calendar.cache.publication", details: new()
