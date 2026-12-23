@@ -492,6 +492,13 @@ public sealed class ProviderWorkScheduler : IProviderWorkScheduler
                 execution.CompletedSources.Remove(failedKey);
                 execution.SourceCompletedUtc.Remove(failedKey);
             }
+            // A title that failed the item check is in no source's saved rows, so reusing them would lose it.
+            if (calendar is { IsFinal: true }
+                && calendar.FailedSourceNames.Contains(PremiereLoadProgress.ItemCacheValidationSourceName, StringComparer.Ordinal))
+            {
+                execution.CompletedSources.Clear();
+                execution.SourceCompletedUtc.Clear();
+            }
             if (calendar is not null && IsSourceSummary(calendar))
             {
                 execution.SourceSummaries[SummaryKey(calendar)] = progress;

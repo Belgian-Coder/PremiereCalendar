@@ -374,6 +374,18 @@ public sealed partial class ProviderWorkSchedulerTests
     }
 
     [Fact]
+    public async Task AFailedItemCheckDiscardsTheSuccessfulSourcesSoTheyAreLoadedAgain()
+    {
+        var job = await ClaimCalendarAsync("unverified");
+        await PublishSourceAsync(job, "first", 1);
+        await _scheduler.PublishAsync(job, Progress(job, "final", new PremiereLoadProgress("Complete", 1, 1,
+            [Item(1)], IsFinal: true)
+        { HasSourceErrors = true, FailedSourceNames = [PremiereLoadProgress.ItemCacheValidationSourceName] }), CancellationToken.None);
+
+        Assert.Empty(_scheduler.ReadResumeCheckpoint((await _scheduler.GetAsync(job.JobId, TestContext.Current.CancellationToken))!)!.CompletedSources);
+    }
+
+    [Fact]
     public void LegacyCheckpointKeepsDisplayButRerunsUncertainCompletedSources()
     {
         var legacy = JsonSerializer.Serialize(new
