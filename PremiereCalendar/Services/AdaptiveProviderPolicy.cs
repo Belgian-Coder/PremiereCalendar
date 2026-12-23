@@ -586,11 +586,14 @@ public sealed class AdaptiveProviderHandler(
     int maximumConcurrency,
     AdaptiveProviderPolicy policy,
     TimeSpan? requestTimeout = null,
-    bool deferFinalThrottle = false) : DelegatingHandler
+    bool deferFinalThrottle = false,
+    bool isolateHosts = false) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var diagnostics = policy.StartRequestDiagnostics(provider);
+        // Unrelated hosts behind one client each get their own limits and pauses.
+        var stateKey = isolateHosts && request.RequestUri is { IsAbsoluteUri: true } uri ? $"{provider}:{uri.Host}" : provider;
         var requestStarted = policy.GetTimestamp();
         var timeoutSource = policy.CreateRequestTimeoutSource(requestTimeout);
         var timeoutLink = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource?.Token ?? default);
@@ -610,7 +613,7 @@ public sealed class AdaptiveProviderHandler(
                 var responseOwnsLease = false;
                 try
                 {
-                    lease = await policy.AcquireAsync(provider, maximumConcurrency, requestToken, attemptDiagnostics,
+                    lease = await policy.AcquireAsync(stateKey, maximumConcurrency, requestToken, attemptDiagnostics,
                         policy.RemainingRequestBudget(requestStarted, requestTimeout), cancellationToken);
                     HttpResponseMessage response;
                     var requestSent = false;
@@ -662,7 +665,8 @@ public sealed class AdaptiveProviderHandler(
                         && request.Options.TryGetValue(ProviderRequestOptions.AllowAuthenticationRefresh, out var allowRefresh) && allowRefresh;
                     var result = response.StatusCode == HttpStatusCode.TooManyRequests
                         ? ProviderExecutionResult.Throttled
-                        : response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                        : response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden && !isolateHosts
+                            // Without an account (isolateHosts, the picture hosts) a refusal concerns that one file.
                             ? mayRefreshAuthentication ? ProviderExecutionResult.Failed : ProviderExecutionResult.AccessDenied
                         : (int)response.StatusCode >= 500
                             ? ProviderExecutionResult.Failed
@@ -681,7 +685,7 @@ public sealed class AdaptiveProviderHandler(
                         response.Dispose();
                         attemptDiagnostics.BodyAbandonedForRetry(result, "retry_exhausted", true);
                         cancellationToken.ThrowIfCancellationRequested();
-                        throw new ProviderRetryAfterException(provider, policy.GetCooldownUntilUtc(provider) ?? policy.GetUtcNow(), response.StatusCode);
+                        throw new ProviderRetryAfterException(provider, policy.GetCooldownUntilUtc(stateKey) ?? policy.GetUtcNow(), response.StatusCode);
                     }
                     if (attempt == maximumAttempts || mayRefreshAuthentication || result is ProviderExecutionResult.Success or ProviderExecutionResult.AccessDenied)
                     {
@@ -888,8 +892,9 @@ internal sealed class ProviderAttemptDiagnostics
 
 public sealed class AdaptiveProviderHandlerFactory(AdaptiveProviderPolicy policy)
 {
-    public DelegatingHandler Create(string provider, int maximumConcurrency, TimeSpan? requestTimeout = null, bool deferFinalThrottle = false)
-        => new AdaptiveProviderHandler(provider, Math.Max(1, maximumConcurrency), policy, requestTimeout, deferFinalThrottle);
+    public DelegatingHandler Create(string provider, int maximumConcurrency, TimeSpan? requestTimeout = null, bool deferFinalThrottle = false,
+        bool isolateHosts = false)
+        => new AdaptiveProviderHandler(provider, Math.Max(1, maximumConcurrency), policy, requestTimeout, deferFinalThrottle, isolateHosts);
 }
 
 public sealed class ProviderAdaptiveStateStore(IOptions<AppDatabaseOptions> options)
