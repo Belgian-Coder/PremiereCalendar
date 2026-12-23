@@ -59,6 +59,10 @@ That bundle records the image digest and uses it for the disposable test, smoke
 and isolated restore checks. The production database and its volume are not
 changed by this mode; the standard bundle continues to use PostgreSQL 18.
 
+The installed database now runs PostgreSQL 19, and `Prepare-Release.ps1` refuses a
+bundle that tests another major version. So pass `-Postgres19Candidate` for every
+release until `compose.yaml` pins 19.
+
 ## Prerequisites
 
 - PowerShell 7 (`pwsh`; 7.5 or later preferred), Python 3 and git on the host; run the scripts from the machine that holds the local Docker engine. Run them from any folder: they derive every path from their own location.
@@ -274,6 +278,10 @@ pwsh -File "$rel\Invoke-ReleaseTests.ps1" -Bundle $bundle -ExpectedRevision $com
 ```
 
 Requires the same clean commit, freezes fingerprints of the tracked source (it fails when a `*.cs` file contains CR characters), runs `D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1` with `-NoCache -Lane Wsl` and its defaults otherwise (it always executes its own run: a `REUSED` line in the log fails the step, and `reusedResults` in `test-run.json` is false by construction; the receipt's `postgresCpus` comes from the runner's `PC_TEST_BUDGET` line; xUnit.net 4 on Microsoft.Testing.Platform: the unit, component and integration suites against a throwaway PostgreSQL), verifies the fingerprints again and writes `test-summary.json` per suite. The counts come from the CTRF JSON files the script writes to `<repo>\artifacts\test-results\<timestamp>\` (the summary line of each suite's console log is the fallback, `-SummaryJson` an override); the console log, the CTRF and TRX files are copied into the bundle as `test-run.log` and `tests\*` (the folder `local-data`, the test hosts' runtime data and logs, stays in the checkout's `artifacts` and is not copied). A focused or partial run cannot satisfy the gates. Tests may run any time before step 8, also before the build.
+
+Copy the Browser suite results of the same clean commit into `$bundle\browser-tests\`,
+including `Browser.source.json` (written next to the reports by `eng\Test-WithPostgres.ps1`).
+The gate refuses a filtered run, another commit, a changed checkout and unnamed skips.
 
 ## Step 7: smoke test and restored-backup compatibility
 
