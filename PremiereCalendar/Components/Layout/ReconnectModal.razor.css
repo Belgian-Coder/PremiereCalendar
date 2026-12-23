@@ -158,3 +158,15 @@
         opacity: 0;
     }
 }
+
+#components-reconnect-modal.components-reconnect-kept {
+    position: fixed;
+    inset: auto 0 1rem 0;
+    z-index: 1000;
+    margin: 0 auto;
+    padding: 1rem;
+}
+
+#components-reconnect-modal.components-reconnect-kept #components-keep-button {
+    display: none;
+}

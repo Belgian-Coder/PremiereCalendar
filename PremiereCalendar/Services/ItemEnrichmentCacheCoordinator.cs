@@ -1161,15 +1161,16 @@ public sealed class ItemEnrichmentCacheCoordinator
             var count = 0;
             var outcome = "empty";
             var writes = new List<ItemEnrichmentWrite>();
-            var queued = new List<ItemEnrichmentWrite>();
+            var queued = new List<(ItemEnrichmentWrite Asked, ItemEnrichmentWrite Continued)>();
             var ratingChanges = new Dictionary<ItemEnrichmentIdentity, RatingProjectionChange>();
             try
             {
                 foreach (var identity in _writes.Keys)
                     if (_writes.TryRemove(identity, out var write))
                     {
-                        queued.Add(TagLookupWrite(write));
-                        writes.Add(ContinueAcceptedCore(queued[^1]));
+                        var asked = TagLookupWrite(write);
+                        queued.Add((asked, ContinueAcceptedCore(asked)));
+                        writes.Add(queued[^1].Continued);
                         if (_ratingChanges.TryRemove(identity, out var change))
                         {
                             if ((change.ProposedJson ?? JsonSerializer.Serialize(change.Proposed)) == write.RatingsJson) ratingChanges[identity] = change;
@@ -1368,12 +1369,14 @@ public sealed class ItemEnrichmentCacheCoordinator
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 outcome = "failed";
-                // Queue what was asked for, not the continued form: that has the next revision, so a newer write of the same
-                // revision would drop it. The next flush continues it again.
-                foreach (var write in queued)
+                // Queue what was asked for: the continued form has the next revision, so a newer write of the asked revision
+                // would drop it. A newer write made from the stored row has the next revision and joins the continued form.
+                foreach (var (asked, continued) in queued)
                 {
-                    _writes.AddOrUpdate(write.Identity, write, (_, newer) =>
-                        newer.ExpectedGeneration != write.ExpectedGeneration || newer.ExpectedMetadataRevision != write.ExpectedMetadataRevision ? newer
+                    _writes.AddOrUpdate(asked.Identity, asked, (_, newer) =>
+                    {
+                        var write = newer.ExpectedMetadataRevision == continued.ExpectedMetadataRevision ? continued : asked;
+                        return newer.ExpectedGeneration != write.ExpectedGeneration || newer.ExpectedMetadataRevision != write.ExpectedMetadataRevision ? newer
                         : newer with
                         {
                             MetadataJson = newer.MetadataJson ?? write.MetadataJson,
@@ -1386,8 +1389,9 @@ public sealed class ItemEnrichmentCacheCoordinator
                             ExpectedTvmazeReservationToken = newer.MetadataJson is null ? write.ExpectedTvmazeReservationToken : newer.ExpectedTvmazeReservationToken,
                             CoreContinuation = newer.MetadataJson is null ? write.CoreContinuation : newer.CoreContinuation,
                             FreshMovieCore = newer.MetadataJson is null ? write.FreshMovieCore : newer.FreshMovieCore
-                        });
-                    if (ratingChanges.TryGetValue(write.Identity, out var change)) _ratingChanges.TryAdd(write.Identity, change);
+                        };
+                    });
+                    if (ratingChanges.TryGetValue(asked.Identity, out var change)) _ratingChanges.TryAdd(asked.Identity, change);
                 }
                 owner._logger.LogWarning(ex, "Item enrichment cache write failed; provider results remain provisional until database validation.");
             }

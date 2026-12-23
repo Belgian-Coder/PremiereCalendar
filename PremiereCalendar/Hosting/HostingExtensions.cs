@@ -45,12 +45,21 @@ public static class HostingExtensions
         services.AddDataProtection().SetApplicationName("PremiereCalendar");
         services.AddOptions<KeyManagementOptions>().Configure<IHostEnvironment, ILoggerFactory>((options, host, loggers) =>
         {
-            var directory = Directory.CreateDirectory(Path.GetFullPath(
+            var path = Path.GetFullPath(
                 configuration["DataProtection:KeyDirectory"] is { Length: > 0 } configured ? configured : "App_Data/keys",
-                host.ContentRootPath));
-            if (!OperatingSystem.IsWindows())
-                directory.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-            options.XmlRepository = new FileSystemXmlRepository(directory, loggers);
+                host.ContentRootPath);
+            try
+            {
+                var directory = Directory.CreateDirectory(path);
+                if (!OperatingSystem.IsWindows())
+                    directory.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+                options.XmlRepository = new FileSystemXmlRepository(directory, loggers);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The app still works; only pages left open then need a reload after an update.
+                loggers.CreateLogger(typeof(HostingExtensions)).LogWarning(ex, "The key folder cannot be used, so keys are not kept.");
+            }
         });
     }
 

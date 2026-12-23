@@ -39,7 +39,12 @@ function reloadPage() {
 }
 
 document.getElementById("components-reload-button").addEventListener("click", () => location.reload());
-document.getElementById("components-keep-button").addEventListener("click", () => reconnectModal.close());
+// The message stays as a bar that does not cover the page, so nobody takes the dead page for a working one.
+document.getElementById("components-keep-button").addEventListener("click", () => {
+    reconnectModal.close();
+    reconnectModal.classList.add("components-reconnect-kept");
+    reconnectModal.show();
+});
 
 function stopAutomaticRetry() {
     recoveryEnabled = false;

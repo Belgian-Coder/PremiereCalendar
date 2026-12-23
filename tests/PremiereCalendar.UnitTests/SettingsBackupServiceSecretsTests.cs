@@ -70,6 +70,11 @@ public sealed class SettingsBackupServiceSecretsTests
     [InlineData("admin:address-password@sonarr.local:8989", "sonarr.local:8989")]
     [InlineData("admin:address@password@sonarr.local/base", "sonarr.local/base")]
     [InlineData("sonarr.local/path@name", "sonarr.local/path@name")]
+    [InlineData("admin:pa#ss@sonarr:8989", "sonarr:8989")]
+    [InlineData("admin:pa?ss@sonarr:8989", "sonarr:8989")]
+    [InlineData("admin:pa/ss@sonarr:8989", "sonarr:8989")]
+    [InlineData("//admin:pw@sonarr", "//sonarr")]
+    [InlineData("http://admin:pa#ss@sonarr:8989", "http://sonarr:8989")]
     public async Task ARedactedExportLeavesOutAPasswordInAnAddressWithoutAScheme(string typed, string exported)
     {
         var settings = SettingsWithSecrets();
@@ -96,6 +101,24 @@ public sealed class SettingsBackupServiceSecretsTests
 
         var names = (await presets.GetPresetsAsync(CalendarPageMode.All, CancellationToken.None)).Select(preset => preset.Name);
         Assert.Equal(["Weekend", "weekend (2)"], names);
+    }
+
+    [Fact]
+    public async Task AnImportNumbersANameThatTheFileHasTwice()
+    {
+        var states = new FakeStateStore();
+        var presets = new CalendarPresetService(states, TimeProvider.System);
+        var services = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), states, TimeProvider.System);
+        await presets.SaveAsync("One", CalendarPageMode.All, new CalendarFilters(), CancellationToken.None);
+        await presets.SaveAsync("Two", CalendarPageMode.All, new CalendarFilters(), CancellationToken.None);
+        var json = (await services.ExportAsync(includeSecrets: false, CancellationToken.None))
+            .Replace("\\u0022Two\\u0022", "\\u0022One\\u0022", StringComparison.Ordinal);
+        states.Values.Clear();
+
+        await services.ImportAsync(json, CancellationToken.None);
+
+        var names = (await presets.GetPresetsAsync(CalendarPageMode.All, CancellationToken.None)).Select(preset => preset.Name);
+        Assert.Equal(["One", "One (2)"], names);
     }
 
     [Fact]

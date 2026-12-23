@@ -3667,6 +3667,16 @@ html[data-theme="dark"] .unverified-day-separator small {
     .calendar-scope-pill,
     .command-week-range,
     .calendar-result-count,
+    /* On a phone the progress text gives way first, so a warning about the data stays readable. */
+    .calendar-status-row > .calendar-refresh-status {
+        display: block;
+        flex: 0 100 auto;
+        min-width: 2rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.25rem;
+    }
+
     .calendar-refresh-status {
         min-height: 1.48rem;
         padding: 0.1rem 0.38rem;

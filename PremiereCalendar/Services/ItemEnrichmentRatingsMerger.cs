@@ -112,7 +112,7 @@ internal static class ItemEnrichmentRatingsMerger
         }
         // A score filled in after the lookups is in no provider answer. OMDb without one does not withdraw it;
         // Rotten Tomatoes itself still can.
-        else if (!tomatoesIncoming && acceptedTomatoesMatches && acceptedExternalMatches && tomatoesRequired)
+        else if (!tomatoesIncoming && acceptedTomatoesMatches && acceptedExternalMatches)
         {
             var filled = FilledTomatoes(accepted);
             critic ??= filled.Critic;

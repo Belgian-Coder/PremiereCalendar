@@ -94,6 +94,16 @@ public sealed class SettingsBackupService
             throw new InvalidOperationException("The filter presets in the backup cannot be read. Nothing was imported.");
         }
 
+        // A file made before names were unique can hold one twice.
+        if (importedPresets is not null)
+        {
+            var named = new List<CalendarFilterPreset>();
+            foreach (var preset in importedPresets)
+                named.Add(preset with { Name = CalendarPresetService.FreeName(preset, named) });
+            importedPresets = named;
+            importedState[CalendarPresetService.StorageKey] = CalendarPresetService.Write(named);
+        }
+
         // A redacted backup carries blank secrets, and a full one may still leave some blank. Neither may erase
         // the secrets that are stored today; only a non-blank secret from an envelope that includes secrets replaces one.
         var notices = new List<string>();
@@ -420,19 +430,23 @@ public sealed class SettingsBackupService
     // A name and password typed into the address are secrets too.
     private static string WithoutUserInfo(string url)
     {
-        // An address typed without http:// does not parse as one, but can still start with name:password@.
-        if (!url.Contains("://", StringComparison.Ordinal))
-        {
-            var end = url.IndexOfAny(['/', '?', '#']);
-            var at = url.LastIndexOf('@', end < 0 ? url.Length - 1 : end);
-            return url.Length > 0 && at >= 0 ? url[(at + 1)..] : url;
-        }
-
-        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length > 0
-            ? new UriBuilder(uri) { UserName = "", Password = "" }.Uri.ToString()
-            : url;
+        // Read by hand: a password with # or ? in it, or an address without http://, does not parse as an address.
+        var start = url.IndexOf("//", StringComparison.Ordinal);
+        var prefix = start == 0 || start > 0 && url[start - 1] == ':' ? url[..(start + 2)] : "";
+        var rest = url[prefix.Length..];
+        var end = rest.IndexOfAny(['/', '?', '#']);
+        var authority = end < 0 ? rest : rest[..end];
+        var at = authority.LastIndexOf('@');
+        // Without one before the first / ? or #, an @ is part of a path, unless what stands there is no host and port.
+        if (at < 0 && (rest.IndexOfAny(['?', '#']) >= 0 || !IsHostAndPort(authority))) at = rest.LastIndexOf('@');
+        return at < 0 ? url : prefix + rest[(at + 1)..];
     }
 
+    private static bool IsHostAndPort(string authority)
+    {
+        var colon = authority.LastIndexOf(':');
+        return colon < 0 || authority.EndsWith(']') || authority[(colon + 1)..].All(char.IsAsciiDigit);
+    }
     private sealed record SettingsBackupEnvelope(
         int SchemaVersion,
         DateTimeOffset ExportedUtc,

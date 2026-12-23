@@ -158,6 +158,9 @@ public partial class Settings
             _showTmdbRequiredNotice = false;
         }
 
+        // A new address was saved without loading its choices: ask it now, so a folder of the old server does not stay.
+        if (form.ChoicesNeedCheck) await LoadConfiguredOptionsAsync(form);
+
         return true;
     }
 

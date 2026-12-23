@@ -13,6 +13,7 @@
     <textarea class="settings-input backup-json"
               aria-label="Settings backup JSON"
               value="@BackupJson"
+              readonly="@(BackupJson.Length > MaxTypedCharacters)"
               @oninput="ChangeBackupJson"
               @onchange="ChangeBackupJson"></textarea>
     <label class="settings-help backup-file">
@@ -29,23 +30,25 @@
 @code {
     // A file travels in small parts, so it may be far larger than text pasted into the box.
     private const long MaxFileBytes = 10 * 1024 * 1024;
+    // An edit of a longer text would not fit in one message and would end the connection.
+    private const int MaxTypedCharacters = 200_000;
     private string? _fileError;
 
     private async Task LoadFileAsync(InputFileChangeEventArgs args)
     {
         _fileError = null;
-        if (args.File.Size > MaxFileBytes)
-        {
-            _fileError = "This file is over 10 MB, which is not a settings backup.";
-            return;
-        }
-
         try
         {
+            if (args.File.Size > MaxFileBytes)
+            {
+                _fileError = "This file is over 10 MB, which is not a settings backup.";
+                return;
+            }
+
             using var reader = new StreamReader(args.File.OpenReadStream(MaxFileBytes));
             await BackupJsonChanged.InvokeAsync(await reader.ReadToEndAsync());
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or Microsoft.JSInterop.JSException or OperationCanceledException)
         {
             _fileError = "The file could not be read. Choose it again.";
         }

@@ -30,6 +30,22 @@ public sealed class SettingsFormAddressTests
     }
 
     [Fact]
+    public void ANewAddressNeedsItsChoicesCheckedUntilItsServerWasAsked()
+    {
+        var form = Form();
+        Assert.False(form.ChoicesNeedCheck);
+        form.Values.Sonarr.BaseUrl = "http://new";
+        Assert.True(form.ChoicesNeedCheck);
+
+        form.UseSonarrOptions(NewServer);
+        form.Values.Sonarr.RootFolderPath = "/typed";
+        form.UseSonarrOptions(NewServer);
+
+        Assert.False(form.ChoicesNeedCheck);
+        Assert.Equal("/typed", form.Values.Sonarr.RootFolderPath);
+    }
+
+    [Fact]
     public void TheSameAddressKeepsATypedFolderAndAnUnknownProfile()
     {
         var form = Form();

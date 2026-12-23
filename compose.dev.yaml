@@ -51,6 +51,7 @@ services:
       CalendarCache__Directory: /src/PremiereCalendar/App_Data/cache/calendar
       ImageCache__Directory: /src/PremiereCalendar/App_Data/cache/images
       Telemetry__LogDirectory: /src/PremiereCalendar/App_Data/logs
+      DataProtection__KeyDirectory: /src/PremiereCalendar/App_Data/keys
     secrets:
       - postgres_password
     volumes:

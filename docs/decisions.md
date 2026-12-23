@@ -15,5 +15,5 @@ It has no effect until the library sync exists. Rejected: removing it now. Look 
 
 ## Data protection keys live in App_Data/keys (2026-12-23)
 
-So pages left open keep working after an update. The keys only protect antiforgery tokens and are readable by the app
+So pages left open keep working after an update. The keys protect antiforgery tokens and page state and are readable by the app
 user alone. Rejected: keeping them inside the container. Look again if the app gets sign-in.

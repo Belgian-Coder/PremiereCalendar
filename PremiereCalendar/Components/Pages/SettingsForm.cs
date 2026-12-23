@@ -78,11 +78,15 @@ public sealed class SettingsForm
     // ---- Choices of Sonarr and Radarr. They only fit the server they came from. ----
 
     private static readonly ArrConnectionOptions NoOptions = new([], []);
-    // The address the chosen folder and profile were picked for, when the page was loaded.
-    private readonly string _sonarrChoicesUrl;
-    private readonly string _radarrChoicesUrl;
+    // The address the chosen folder and profile were picked for.
+    private string _sonarrChoicesUrl;
+    private string _radarrChoicesUrl;
     private (string Url, ArrConnectionOptions Options) _sonarrOptions = ("", NoOptions);
     private (string Url, ArrConnectionOptions Options) _radarrOptions = ("", NoOptions);
+
+    /// <summary>True when an address changed and its server was not asked yet whether it offers the chosen folder and profile.</summary>
+    public bool ChoicesNeedCheck => !SecretHostBinding.SameBaseUrl(Values.Sonarr.BaseUrl, _sonarrChoicesUrl)
+        || !SecretHostBinding.SameBaseUrl(Values.Radarr.BaseUrl, _radarrChoicesUrl);
 
     public ArrConnectionOptions SonarrOptions => OptionsFor(Values.Sonarr.BaseUrl, _sonarrOptions);
     public ArrConnectionOptions RadarrOptions => OptionsFor(Values.Radarr.BaseUrl, _radarrOptions);
@@ -98,6 +102,8 @@ public sealed class SettingsForm
         var before = (Values.Sonarr.RootFolderPath, Values.Sonarr.QualityProfileId);
         Values.Sonarr.RootFolderPath = FolderOf(Values.Sonarr.RootFolderPath, options, moved);
         Values.Sonarr.QualityProfileId = ProfileOf(Values.Sonarr.QualityProfileId, options, moved);
+        // The choices now belong to this address.
+        _sonarrChoicesUrl = Values.Sonarr.BaseUrl;
         if (before != (Values.Sonarr.RootFolderPath, Values.Sonarr.QualityProfileId)) MarkChanged();
     }
 
@@ -109,6 +115,8 @@ public sealed class SettingsForm
         var before = (Values.Radarr.RootFolderPath, Values.Radarr.QualityProfileId);
         Values.Radarr.RootFolderPath = FolderOf(Values.Radarr.RootFolderPath, options, moved);
         Values.Radarr.QualityProfileId = ProfileOf(Values.Radarr.QualityProfileId, options, moved);
+        // The choices now belong to this address.
+        _radarrChoicesUrl = Values.Radarr.BaseUrl;
         if (before != (Values.Radarr.RootFolderPath, Values.Radarr.QualityProfileId)) MarkChanged();
     }
 
