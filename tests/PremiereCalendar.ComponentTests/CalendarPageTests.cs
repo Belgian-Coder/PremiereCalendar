@@ -2094,6 +2094,10 @@ public sealed partial class CalendarPageTests : BunitContext
         });
         component.Find("[data-testid='score-filter'] input").Change("7");
         component.WaitForAssertion(() => Assert.Contains("Titles without a score stay visible.", component.Find("[data-testid='score-filter']").TextContent));
+
+        // Not true for TMDb, which scores an unrated title 0, nor together with a minimum number of votes.
+        component.Find("[data-testid='score-filter'] select").Change("Tmdb");
+        component.WaitForAssertion(() => Assert.DoesNotContain("without a score", component.Find("[data-testid='filter-pane']").TextContent));
     }
 
     [Fact]

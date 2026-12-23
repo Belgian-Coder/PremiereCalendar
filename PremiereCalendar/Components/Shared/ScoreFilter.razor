@@ -36,7 +36,8 @@
         <p class="filter-hint" id="@ScaleHintId">@ScaleHint</p>
     }
 
-    @if (Filters.MinScore > 0 || Filters.MaxScore < 10)
+    @* TMDb gives an unrated title 0, so a limit hides it there; a minimum of votes hides it everywhere. *@
+    @if ((Filters.MinScore > 0 || Filters.MaxScore < 10) && Filters.ScoreSource != ScoreSource.Tmdb && Filters.MinVoteCount <= 0)
     {
         <p class="filter-hint">Titles without a score stay visible.</p>
     }

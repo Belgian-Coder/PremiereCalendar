@@ -326,10 +326,16 @@ public sealed class PremiereCardTests : BunitContext
             .Add(x => x.OnAddToArr, _ => { clicks++; }));
 
         var button = component.Find(".arr-add-button.sonarr");
-        Assert.Equal("Not on TheTVDB yet", button.TextContent.Trim());
+        Assert.Equal("No TVDB number yet", button.TextContent.Trim());
         Assert.Equal("true", button.GetAttribute("aria-disabled"));
         button.Click();
         Assert.Equal(0, clicks);
+
+        // While the details still load, the number may be on its way.
+        component.Render(parameters => parameters.Add(x => x.DetailsPending, true));
+        Assert.Equal("Add to Sonarr", component.Find(".arr-add-button.sonarr").TextContent.Trim());
+        Assert.Equal("true", component.Find(".arr-add-button.sonarr").GetAttribute("aria-disabled"));
+        component.Render(parameters => parameters.Add(x => x.DetailsPending, false));
 
         // The number can arrive later, with the details.
         component.Render(parameters => parameters.Add(x => x.Item, item with { TvdbId = 54321 }));

@@ -438,16 +438,18 @@
     {
         ArrAddState.Adding => "Adding...",
         ArrAddState.Added => $"In {ArrName}",
-        _ => MissesTvdbId ? "Not on TheTVDB yet" : $"Add to {ArrName}"
+        _ => MissesTvdbId && !DetailsPending ? "No TVDB number yet" : $"Add to {ArrName}"
     };
 
-    // Sonarr finds a series by its number at TheTVDB only, so adding would always fail.
+    // Sonarr finds a series by its number at TheTVDB only, so adding without it would always fail.
     private bool MissesTvdbId => ArrState == ArrAddState.Idle && Item.MediaType != PremiereMediaType.Movie && Item.TvdbId is not > 0;
 
     private string? ArrButtonTitle => ArrState != ArrAddState.Idle
         ? null
         : MissesTvdbId
-            ? "Sonarr can add a series only when TheTVDB knows it"
+            ? DetailsPending
+                ? "The details are still loading"
+                : "Sonarr needs the number of the series at TheTVDB, and none is known yet"
         : Item.MediaType == PremiereMediaType.Movie
             ? "Add this movie to Radarr"
             : "Add this series to Sonarr";
