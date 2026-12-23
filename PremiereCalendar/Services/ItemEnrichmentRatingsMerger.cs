@@ -55,6 +55,10 @@ internal static class ItemEnrichmentRatingsMerger
         var acceptedTomatoesMatches = metadata is null ? true : Same(accepted.WikidataId, metadata.WikidataId);
         var proposedTomatoesMatches = (metadata is null ? revisionMatches : Same(proposed.WikidataId, metadata.WikidataId))
             && (revisionMatches || acceptedTomatoesMatches && accepted.MatchesTomatoes(proposed.WikidataId, proposed.Title, proposed.Year));
+        // Without a new Rotten Tomatoes answer, a card of another year says nothing against the stored scores.
+        if (proposed.TomatoesFetchedUtc is null && accepted.TomatoesFetchedUtc is not null && accepted.Year != proposed.Year
+            && Same(accepted.Title, proposed.Title) && Same(accepted.WikidataId, proposed.WikidataId))
+            proposedTomatoesMatches = false;
         // At the current metadata revision a new discovery binding may replace an
         // old title/year. A stale revision must use the accepted binding instead.
         if (revisionMatches && proposedTomatoesMatches)
