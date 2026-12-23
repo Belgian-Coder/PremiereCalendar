@@ -654,3 +654,9 @@ integration, with one expected Linux file-lock skip, run once in isolated
 containers with an internal tmpfs-only PostgreSQL server. Wall-clock-sensitive
 tests must not assume an idle host: start timers before the first measured
 event and give storage budgets an explicit generous value.
+
+## Text handling in the app image
+
+The app image runs with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true` and has no ICU.
+`String.Normalize` leaves non-ASCII text unchanged there, while tests on the SDK image
+still pass. Run title and text matching tests with that variable set.
