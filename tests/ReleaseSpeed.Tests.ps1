@@ -245,5 +245,17 @@ $script:Health = 'healthy'
 Wait-ReleaseContainerHealthy -Container 'backup' -TimeoutSeconds 1
 Remove-Item Function:\Invoke-ReleaseApi
 
+# --- a lost stack-update reply: the activation record is completed from the live state only when it matches
+$lostContext = [pscustomobject]@{ Config = [pscustomobject]@{ stackId = 20; expectedStackRevision = 32 }; Installed = (Join-Path $work 'installed') }
+$lostRequest = [pscustomobject]@{ attemptTag = 't'; SourceRevision = 's'; ImageConfigurationDigest = 'sha256:new'; PreviousImageConfigurationDigest = 'sha256:old'; ActivationRequestedUtc = 'u' }
+$script:Revision = 32; $script:Pin = 'sha256:old'
+function Invoke-ReleaseApi { param([string] $Path)
+    if ($Path -like '*/file') { [pscustomobject]@{ StackFileContent = "image: $($script:Pin)" } } else { [pscustomobject]@{ Id = 20; StackFileVersion = $script:Revision; Status = 1; UpdateDate = 2 } } }
+Assert-Speed ($null -eq (Complete-ReleaseActivation $lostContext $lostRequest) -and -not (Test-Path (Join-Path $lostContext.Installed 'activation.json'))) 'An unapplied update was recorded as activated.'
+$script:Revision = 33; $script:Pin = 'sha256:new'
+$null = Complete-ReleaseActivation $lostContext $lostRequest
+Assert-Speed ((Read-Json (Join-Path $lostContext.Installed 'activation.json')).StackFileVersion -eq 33) 'The applied update was not completed from the live state.'
+Remove-Item Function:\Invoke-ReleaseApi
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."

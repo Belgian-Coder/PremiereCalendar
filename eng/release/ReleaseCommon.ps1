@@ -545,6 +545,23 @@ function Wait-ReleaseContainerHealthy {
     }
 }
 
+function Complete-ReleaseActivation {
+    # Writes installed\activation.json from the recorded request and the live stack. Returns $null, writing nothing,
+    # unless the live stack is one revision further and pins the requested image instead of the previous one.
+    param([Parameter(Mandatory)] $Context, [Parameter(Mandatory)] $Request)
+    $id = $Context.Config.stackId
+    $stack = Invoke-ReleaseApi -Path "/api/stacks/$id"
+    $source = [string](Invoke-ReleaseApi -Path "/api/stacks/$id/file").StackFileContent
+    if ($stack.StackFileVersion -ne [int]$Context.Config.expectedStackRevision + 1 -or $source.Contains($Request.PreviousImageConfigurationDigest) -or
+        [regex]::Matches($source, [regex]::Escape($Request.ImageConfigurationDigest)).Count -ne 1) { return }
+    $public = [ordered]@{
+        attemptTag = $Request.attemptTag; StackId = $stack.Id; StackFileVersion = $stack.StackFileVersion; Status = $stack.Status; UpdateDate = $stack.UpdateDate
+        SourceRevision = $Request.SourceRevision; ImageConfigurationDigest = $Request.ImageConfigurationDigest; PreviousImageConfigurationDigest = $Request.PreviousImageConfigurationDigest
+        ActivationRequestedUtc = $Request.ActivationRequestedUtc; ActivationDurationMilliseconds = $null; completedFromLiveState = $true }
+    Write-NewJson -Path (Join-Path $Context.Installed 'activation.json') -Object $public
+    $public
+}
+
 function Get-AppDatabaseStartupBlockers {
     # Settings lines ("KEY=value" environment entries or "KEY: value" Compose lines) that make 1.2.20+ refuse to start:
     # a non-empty AppDatabase Path (SQLite) or a Provider other than PostgreSql. Returns one message per blocker.
