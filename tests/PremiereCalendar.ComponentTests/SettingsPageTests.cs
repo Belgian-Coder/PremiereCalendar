@@ -998,11 +998,8 @@ public sealed partial class SettingsPageTests : BunitContext
         {
             Assert.Empty(component.FindAll("button[aria-label='Request SIMKL PIN']"));
             Assert.Contains("Connect SIMKL", component.Find("button[aria-label='Connect SIMKL']").TextContent);
-            Assert.Contains("Recommended: 30 minutes", component.Markup);
-            Assert.Contains("Not used yet", component.Markup);
-            Assert.Equal(
-                "30",
-                component.Find("input[aria-label='SIMKL activity check interval minutes']").GetAttribute("value"));
+            // The interval does nothing until the app syncs the library, so there is no field for it.
+            Assert.Empty(component.FindAll("input[aria-label='SIMKL activity check interval minutes']"));
         });
     }
 

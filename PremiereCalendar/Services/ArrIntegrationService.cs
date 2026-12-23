@@ -26,10 +26,25 @@ public sealed class ArrIntegrationService : IArrIntegrationService
     public async Task<ArrAddResult> AddAsync(PremiereItem item, CancellationToken cancellationToken = default)
     {
         var settings = await _settingsStore.GetAsync(cancellationToken);
-        return item.MediaType == PremiereMediaType.Movie
-            ? await AddMovieAsync(item, settings.Radarr, cancellationToken)
-            : await AddSeriesAsync(item, settings.Sonarr, cancellationToken);
+        // An add is several requests, each with its own limit. Together they stop here.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(AddTimeLimit);
+        var movie = item.MediaType == PremiereMediaType.Movie;
+        try
+        {
+            return movie
+                ? await AddMovieAsync(item, settings.Radarr, limit.Token)
+                : await AddSeriesAsync(item, settings.Sonarr, limit.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            var (target, name) = movie ? (ArrIntegrationTarget.Radarr, "Radarr") : (ArrIntegrationTarget.Sonarr, "Sonarr");
+            return new ArrAddResult(false, false, target, item.Title,
+                $"{name} did not answer in time. Check in {name} whether {item.Title} was added.");
+        }
     }
+
+    internal TimeSpan AddTimeLimit { get; set; } = TimeSpan.FromSeconds(45);
 
     public async Task<ArrConnectionOptions> GetSonarrOptionsAsync(
         SonarrIntegrationSettings settings,

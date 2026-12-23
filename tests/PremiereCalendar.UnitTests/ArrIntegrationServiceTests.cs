@@ -477,6 +477,37 @@ public sealed class ArrIntegrationServiceTests
         };
     }
 
+    private sealed class SilentHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Unreachable.");
+        }
+    }
+
+    [Theory]
+    [InlineData(PremiereMediaType.Movie, "Radarr")]
+    [InlineData(PremiereMediaType.Series, "Sonarr")]
+    public async Task AnAddThatGetsNoAnswerStopsAtItsTotalLimit(PremiereMediaType mediaType, string name)
+    {
+        var service = new ArrIntegrationService(
+            new HttpClient(new SilentHandler()) { Timeout = Timeout.InfiniteTimeSpan },
+            new FakeIntegrationSettingsStore(new IntegrationSettings
+            {
+                Radarr = new RadarrIntegrationSettings { Enabled = true, BaseUrl = "http://radarr.test/", ApiKey = "key" },
+                Sonarr = new SonarrIntegrationSettings { Enabled = true, BaseUrl = "http://sonarr.test/", ApiKey = "key" }
+            }),
+            NullLogger<ArrIntegrationService>.Instance) { AddTimeLimit = TimeSpan.FromMilliseconds(100) };
+        var item = new PremiereItem { MediaType = mediaType, TmdbId = 1, TvdbId = 2, Title = "Slow", PremiereDate = new DateOnly(2026, 12, 21) };
+
+        var result = await service.AddAsync(item, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains($"{name} did not answer in time", result.Message, StringComparison.Ordinal);
+    }
+
     private sealed class FakeHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, Task<HttpResponseMessage>> _handler;
