@@ -1191,6 +1191,22 @@ public sealed class FileImageCacheTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task CutOffJpegDoesNotReplaceTheSavedPoster()
+    {
+        byte[] complete = [0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9];
+        var answers = 0;
+        var cache = CreateCache(new StubHttpMessageHandler(_ => Image(answers++ == 0 ? complete : complete[..^2])));
+        const string url = "https://image.tmdb.org/t/p/w342/cut-off.jpg";
+        await cache.GetOrAddAsync(url, false, CancellationToken.None);
+
+        await Record.ExceptionAsync(() => cache.GetOrAddAsync(url, true, CancellationToken.None));
+        var served = await cache.GetOrAddAsync(url, false, CancellationToken.None);
+
+        Assert.Equal(2, answers);
+        Assert.Equal(complete, await File.ReadAllBytesAsync(served.FilePath, TestContext.Current.CancellationToken));
+    }
+
     private FileImageCache CreateCache(
         HttpMessageHandler handler,
         ImageCacheOptions? options = null,
