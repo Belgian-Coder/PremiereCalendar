@@ -40,7 +40,8 @@ public sealed class CurrentWeekCalendarWarmupService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_warmupOptions.CurrentValue.Enabled)
+        // Cache cleanup runs from this loop too, so it goes on without warmup.
+        if (!_warmupOptions.CurrentValue.Enabled && !_maintenanceOptions.CurrentValue.Enabled)
         {
             return;
         }
@@ -97,11 +98,12 @@ public sealed class CurrentWeekCalendarWarmupService : BackgroundService
         {
             try
             {
-                await _workScheduler.EnqueueAsync(new ProviderWorkRequest(
-                    ProviderWorkKind.CalendarWarmup,
-                    "calendar-warmup:current",
-                    ProviderWorkPriority.Warmup,
-                    "{}"), stoppingToken);
+                if (_warmupOptions.CurrentValue.Enabled)
+                    await _workScheduler.EnqueueAsync(new ProviderWorkRequest(
+                        ProviderWorkKind.CalendarWarmup,
+                        "calendar-warmup:current",
+                        ProviderWorkPriority.Warmup,
+                        "{}"), stoppingToken);
                 if (MaintenanceIsDue())
                 {
                     await using var maintenanceScope = _scopeFactory.CreateAsyncScope();
@@ -115,6 +117,16 @@ public sealed class CurrentWeekCalendarWarmupService : BackgroundService
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Current-week calendar warmup scheduling cycle failed.");
+            }
+            return;
+        }
+
+        if (!_warmupOptions.CurrentValue.Enabled)
+        {
+            if (MaintenanceIsDue())
+            {
+                await using var maintenanceScope = _scopeFactory.CreateAsyncScope();
+                await RunMaintenanceAsync(maintenanceScope.ServiceProvider, stoppingToken);
             }
             return;
         }
