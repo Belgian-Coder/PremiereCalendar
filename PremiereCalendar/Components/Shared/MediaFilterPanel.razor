@@ -730,13 +730,14 @@
 
     private string SelectedSourceSummary()
     {
-        return Filters.SelectedSources.Count switch
+        var sources = Filters.SelectedSources.Count switch
         {
             0 => "All sources",
             1 => _sourceLabelsByValue.GetValueOrDefault(Filters.SelectedSources[0])
                 ?? SourceFilterValue.Label(Filters.SelectedSources[0]),
             _ => $"{Filters.SelectedSources.Count} sources"
         };
+        return string.IsNullOrWhiteSpace(Filters.WatchRegion) ? sources : $"{sources} in {Filters.WatchRegion}";
     }
 
     private string SelectedAvailabilitySummary()

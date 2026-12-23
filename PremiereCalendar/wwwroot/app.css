@@ -169,7 +169,6 @@ a:hover {
     padding: 0.65rem var(--page-x) 2rem;
 }
 
-h1:focus-visible,
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -178,6 +177,11 @@ textarea:focus-visible,
 summary:focus-visible {
     outline: 3px solid var(--amber);
     outline-offset: 3px;
+}
+
+/* A page title gets the focus after a menu link, for screen readers. It is no field, so it shows no ring. */
+h1:focus {
+    outline: none;
 }
 
 html[data-density="compact"] {
@@ -267,11 +271,10 @@ html[data-density="comfortable"] .premiere-card {
     flex-wrap: nowrap;
 }
 
-.preset-name-input,
-.preset-select {
-    min-height: 2rem;
-    max-width: 9.5rem;
+.preset-name-input {
+    flex: 1 1 9rem;
     min-width: 0;
+    min-height: 2rem;
     padding: 0.26rem 0.45rem;
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -282,37 +285,35 @@ html[data-density="comfortable"] .premiere-card {
     font-weight: 700;
 }
 
-.preset-name-input {
-    width: 8.5rem;
-}
-
-.preset-select {
-    width: 7.5rem;
-}
-
-.command-palette,
 .data-freshness-card {
     grid-column: 1 / -1;
 }
 
+/* Lies over the page, so opening it never moves the calendar. */
 .command-palette {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    position: absolute;
+    z-index: 45;
+    top: calc(100% + 0.35rem);
+    right: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.35rem;
-    padding: 0.45rem;
+    width: min(100%, 27rem);
+    max-height: min(75vh, 40rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.55rem;
     border: 1px solid color-mix(in srgb, var(--teal) 22%, var(--line));
     border-radius: 8px;
     background: color-mix(in srgb, var(--surface-strong) 90%, var(--teal-soft));
+    box-shadow: 0 16px 36px rgba(23, 33, 43, 0.28);
 }
 
 .command-palette-presets {
     display: grid;
-    grid-template-columns: max-content minmax(7rem, 9rem) minmax(0, 1fr);
-    align-items: center;
-    gap: 0.35rem;
-    min-width: min(100%, 34rem);
-    padding: 0.35rem;
+    grid-column: 1 / -1;
+    gap: 0.4rem;
+    padding: 0.55rem;
     border: 1px solid color-mix(in srgb, var(--teal) 16%, var(--line));
     border-radius: 6px;
     background: color-mix(in srgb, var(--surface) 84%, var(--teal-soft));
@@ -323,9 +324,58 @@ html[data-density="comfortable"] .premiere-card {
     font-size: 0.8rem;
 }
 
+.preset-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.preset-list {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.preset-list li {
+    display: flex;
+    gap: 0.35rem;
+}
+
+.preset-list .preset-apply {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+.preset-list .preset-delete {
+    flex: 0 0 2.6rem;
+    width: 2.6rem;
+    color: var(--muted);
+    font-size: 1.05rem;
+}
+
+.preset-deleted {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    color: var(--ink);
+    font-size: 0.8rem;
+}
+
+.preset-deleted:empty {
+    display: none;
+}
+
+.preset-deleted .command-palette-item {
+    width: auto;
+}
+
 .command-palette-preset-actions {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
     min-width: 0;
@@ -998,10 +1048,7 @@ html[data-density="comfortable"] .premiere-card {
 }
 
 .command-palette-export-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
+    display: contents;
 }
 
 .mobile-filter-review {
@@ -1434,10 +1481,6 @@ html[data-density="comfortable"] .premiere-card {
     gap: 0.1rem;
     line-height: 1.2;
     white-space: nowrap;
-}
-
-.day-jump-compact-date {
-    display: none;
 }
 
 .day-jump-link:hover,
@@ -2000,6 +2043,19 @@ html[data-density="comfortable"] .premiere-card {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 
+.poster-frame .poster-fallback {
+    display: none;
+}
+
+.poster-frame.poster-failed .poster-fallback {
+    display: grid;
+}
+
+/* Kept in place and not hidden, so a new address for the picture is still loaded. */
+.poster-frame.poster-failed img {
+    height: 0;
+}
+
 .movie-card .poster-frame {
     box-shadow: 0 0 0 3px rgba(200, 79, 47, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
@@ -2346,6 +2402,10 @@ html[data-density="comfortable"] .premiere-card {
     white-space: nowrap;
 }
 
+.score-detail {
+    font: inherit;
+}
+
 .scores-placeholder {
     min-height: 1.6rem;
     align-items: center;
@@ -2616,9 +2676,10 @@ html[data-theme="dark"] .links span {
     transform: none;
 }
 
+/* At the bottom, so a message covers no button of the week. */
 .toast-host {
     position: fixed;
-    top: 4.25rem;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
     right: 1rem;
     z-index: 90;
     display: block;
@@ -3638,32 +3699,15 @@ html[data-theme="dark"] .unverified-day-separator small {
     }
 
     .calendar-command-bar .command-palette {
-        position: absolute;
-        z-index: 45;
-        top: calc(100% + 0.35rem);
-        right: 0;
         left: 0;
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        align-items: stretch;
-        max-height: min(68vh, 28rem);
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        padding: 0.42rem;
-        box-shadow: 0 16px 36px rgba(23, 33, 43, 0.18);
+        width: auto;
+        max-height: min(72vh, 34rem);
     }
 
-    .calendar-command-bar .command-palette-item {
-        width: 100%;
-        min-height: 2.15rem;
-    }
-
-    .calendar-command-bar .command-palette-export-actions {
-        display: contents;
-    }
-
-    .calendar-command-bar .command-palette-presets {
-        grid-column: 1 / -1;
+    .command-palette .command-palette-item,
+    .command-palette .preset-name-input,
+    .command-palette .tool-button {
+        min-height: 44px;
     }
 
     .calendar-status-row {
@@ -3703,32 +3747,6 @@ html[data-theme="dark"] .unverified-day-separator small {
         min-height: 1.48rem;
         padding: 0.1rem 0.38rem;
         font-size: 0.72rem;
-    }
-
-    .command-palette-presets {
-        grid-template-columns: 1fr;
-        align-items: stretch;
-    }
-
-    .command-palette-preset-actions {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        scrollbar-width: none;
-    }
-
-    .command-palette-preset-actions::-webkit-scrollbar {
-        display: none;
-    }
-
-    .preset-name-input {
-        width: 100%;
-        max-width: none;
-    }
-
-    .preset-select {
-        flex: 1 1 6.75rem;
-        width: auto;
-        max-width: none;
     }
 
     .filter-footer-summary {
@@ -3785,16 +3803,6 @@ html[data-theme="dark"] .unverified-day-separator small {
         white-space: normal;
     }
 
-    .day-jump-compact-date {
-        display: inline-flex;
-        position: absolute;
-        top: 0.35rem;
-        right: 0.45rem;
-        color: color-mix(in srgb, var(--teal-strong) 60%, var(--muted));
-        font-size: 0.72rem;
-        font-weight: 900;
-    }
-
     .day-jump-nav::-webkit-scrollbar {
         display: none;
     }
@@ -3841,8 +3849,26 @@ html[data-theme="dark"] .unverified-day-separator small {
     .arr-add-button {
         display: inline-flex;
         align-items: center;
-        min-height: 1.95rem;
-        padding: 0.32rem 0.5rem;
+        min-height: 2.6rem;
+        padding: 0.32rem 0.7rem;
+    }
+
+    /* The whole line opens the details. */
+    .card-details > summary {
+        width: auto;
+        margin-block: -0.35rem;
+        padding-block: 0.75rem;
+    }
+
+    /* Room for every score; the votes and the scale are in Details. */
+    .primary-score {
+        flex-wrap: wrap;
+        height: auto;
+        min-height: 1.6rem;
+    }
+
+    .score-detail {
+        display: none;
     }
 
     .poster-frame {
@@ -3903,7 +3929,6 @@ html[data-theme="dark"] .unverified-day-separator small {
     }
 
     .toast-host {
-        top: 4rem;
         right: 0.75rem;
         width: calc(100vw - 1.5rem);
     }

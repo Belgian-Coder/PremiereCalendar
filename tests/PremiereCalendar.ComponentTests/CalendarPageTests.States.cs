@@ -169,14 +169,67 @@ public sealed partial class CalendarPageTests
         component.Find("input[aria-label='Preset name']").Input("Belgian movies");
         component.Find("button[title='Save current filters as preset']").Click();
         component.WaitForAssertion(() => Assert.Contains("Preset saved", Toasts()));
+        Assert.Equal("", component.Find("input[aria-label='Preset name']").GetAttribute("value") ?? "");
+        component.Find("input[aria-label='Preset name']").Input("belgian movies");
+        Assert.Equal("Replace preset", component.Find("button[title='Save current filters as preset']").TextContent.Trim());
         component.Find("button[title='Save current filters as preset']").Click();
         component.WaitForAssertion(() => Assert.Contains("Preset replaced", Toasts()));
-        component.Find("button[title='Apply saved filter preset']").Click();
+        component.Find(".preset-apply").Click();
         component.WaitForAssertion(() =>
         {
             var applied = Assert.Single(component.FindAll(".toast-message"), toast => toast.TextContent.Contains("Preset applied"));
-            Assert.Contains("Belgian movies", applied.TextContent);
+            Assert.Contains("belgian movies", applied.TextContent);
         });
+    }
+
+    [Fact]
+    public void States_ADeletedPresetCanBeBroughtBack()
+    {
+        var component = RenderPresetPalette();
+        component.Find("input[aria-label='Preset name']").Input("Belgian movies");
+        component.Find("button[title='Save current filters as preset']").Click();
+        component.WaitForAssertion(() => Assert.Single(component.FindAll(".preset-apply")));
+
+        component.Find("button[aria-label='Delete preset Belgian movies']").Click();
+        component.WaitForAssertion(() =>
+        {
+            Assert.Empty(component.FindAll(".preset-apply"));
+            Assert.Contains("Deleted \"Belgian movies\"", component.Find(".preset-deleted").TextContent);
+        });
+
+        component.Find("button[title='Bring the deleted preset back']").Click();
+        component.WaitForAssertion(() =>
+        {
+            Assert.Equal("Belgian movies", component.Find(".preset-apply").TextContent.Trim());
+            Assert.Empty(component.FindAll("button[title='Bring the deleted preset back']"));
+        });
+    }
+
+    [Fact]
+    public void States_AClickBesideMoreClosesItAlsoWhenItIsClosedAlready()
+    {
+        var component = RenderPresetPalette();
+
+        component.Find("[data-command-palette-close]").Click();
+        component.WaitForAssertion(() => Assert.Empty(component.FindAll("[data-testid='command-palette']")));
+        component.Find("[data-command-palette-close]").Click();
+
+        Assert.Empty(component.FindAll("[data-testid='command-palette']"));
+    }
+
+    [Fact]
+    public void States_SortingByScorePutsTheBestFirst()
+    {
+        var component = RenderStates(new FakePremiereService(), "/movies?week=2026-05-04");
+        component.Find("button[title='Open filters']").Click();
+        string Direction() => component.Find("select[aria-label='Sort direction']").GetAttribute("value")!;
+
+        component.Find("select[aria-label='Sort results by']").Change("Score");
+        component.WaitForAssertion(() => Assert.Equal("Descending", Direction()));
+        Assert.Equal(["Lowest first", "Highest first"], component.FindAll("select[aria-label='Sort direction'] option").Select(option => option.TextContent));
+
+        component.Find("select[aria-label='Sort results by']").Change("Title");
+        component.WaitForAssertion(() => Assert.Equal("Ascending", Direction()));
     }
 
     [Fact]
@@ -188,6 +241,6 @@ public sealed partial class CalendarPageTests
         component.Find("input[aria-label='Preset name']").KeyDown("Enter");
 
         component.WaitForAssertion(() =>
-            Assert.Contains("Belgian movies", component.Find("select[aria-label='Saved filter presets']").TextContent));
+            Assert.Contains("Belgian movies", component.Find(".preset-list").TextContent));
     }
 }

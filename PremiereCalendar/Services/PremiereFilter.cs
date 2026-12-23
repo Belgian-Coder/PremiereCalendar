@@ -322,10 +322,11 @@ public static class PremiereFilter
                 sortDirection,
                 item => item.Title,
                 StringComparer.OrdinalIgnoreCase),
-            PremiereSortMode.Score => SortBy(
-                    items,
+            // Titles without a score come last in both directions.
+            PremiereSortMode.Score => ThenSortBy(
+                    items.OrderBy(item => ScoreFor(item, scoreSource) is not > 0),
                     sortDirection,
-                    item => ScoreFor(item, scoreSource) ?? double.MinValue)
+                    item => ScoreFor(item, scoreSource) ?? 0)
                 .ThenBy(item => item.PremiereDate)
                 .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase),
             PremiereSortMode.VoteCount => SortBy(
@@ -350,6 +351,16 @@ public static class PremiereFilter
     private static int VerificationSortRank(PremiereItem item)
     {
         return item.VerificationState == PremiereVerificationState.Unverified ? 1 : 0;
+    }
+
+    private static IOrderedEnumerable<PremiereItem> ThenSortBy<TKey>(
+        IOrderedEnumerable<PremiereItem> items,
+        SortDirection sortDirection,
+        Func<PremiereItem, TKey> keySelector)
+    {
+        return sortDirection == SortDirection.Descending
+            ? items.ThenByDescending(keySelector)
+            : items.ThenBy(keySelector);
     }
 
     private static IOrderedEnumerable<PremiereItem> SortBy<TKey>(

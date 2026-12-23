@@ -45,10 +45,10 @@
                 <h3>Sort</h3>
                 <label>
                     Sort results by
-                    <select aria-label="Sort results by" @bind="_draftFilters.SortMode" @bind:after="NotifyDraftChanged">
+                    <select aria-label="Sort results by" @bind="_draftFilters.SortMode" @bind:after="OnSortModeChanged">
                         <option value="@PremiereSortMode.PremiereDate">Premiere date</option>
                         <option value="@PremiereSortMode.Title">Title</option>
-                        <option value="@PremiereSortMode.Score">Selected score</option>
+                        <option value="@PremiereSortMode.Score">@ScoreSourceName() score</option>
                         <option value="@PremiereSortMode.VoteCount">Vote count</option>
                     </select>
                 </label>
@@ -56,8 +56,8 @@
                 <label>
                     Direction
                     <select aria-label="Sort direction" @bind="_draftFilters.SortDirection" @bind:after="NotifyDraftChanged">
-                        <option value="@SortDirection.Ascending">Ascending</option>
-                        <option value="@SortDirection.Descending">Descending</option>
+                        <option value="@SortDirection.Ascending">@DirectionText(SortDirection.Ascending)</option>
+                        <option value="@SortDirection.Descending">@DirectionText(SortDirection.Descending)</option>
                     </select>
                 </label>
             </div>
@@ -116,7 +116,7 @@
             <div class="filter-section">
                 <h3>Minimum user votes</h3>
                 <label>
-                    Selected-source votes
+                    @VoteSourceName() votes
                     <input type="number"
                            min="0"
                            max="5000"
@@ -131,9 +131,9 @@
             <span class="filter-footer-summary" aria-hidden="true">@draftSummary</span>
             <button class="tool-button"
                     type="button"
-                    title="Clear current page filters"
+                    title="Go back to the default filters"
                     @onclick="ClearDraftFilters">
-                Clear filters
+                Reset filters
             </button>
 
             <div class="filter-footer-actions">
@@ -223,6 +223,39 @@
     {
         return OnClose.InvokeAsync();
     }
+
+    // Best scores first, but the earliest date and the letter A first.
+    private Task OnSortModeChanged()
+    {
+        _draftFilters.SortDirection = _draftFilters.SortMode is PremiereSortMode.Score or PremiereSortMode.VoteCount
+            ? SortDirection.Descending
+            : SortDirection.Ascending;
+        return NotifyDraftChanged();
+    }
+
+    private string DirectionText(SortDirection direction)
+    {
+        var ascending = direction == SortDirection.Ascending;
+        return _draftFilters.SortMode switch
+        {
+            PremiereSortMode.Title => ascending ? "A to Z" : "Z to A",
+            PremiereSortMode.Score => ascending ? "Lowest first" : "Highest first",
+            PremiereSortMode.VoteCount => ascending ? "Fewest first" : "Most first",
+            PremiereSortMode.Runtime => ascending ? "Shortest first" : "Longest first",
+            _ => ascending ? "Earliest first" : "Latest first"
+        };
+    }
+
+    private string ScoreSourceName() => _draftFilters.ScoreSource switch
+    {
+        ScoreSource.Imdb => "IMDb",
+        ScoreSource.RottenTomatoes => "Rotten Tomatoes",
+        ScoreSource.Metacritic => "Metacritic",
+        _ => "TMDb"
+    };
+
+    // Rotten Tomatoes and Metacritic give no number of votes; then the votes of TMDb count (PremiereFilter.VoteCountFor).
+    private string VoteSourceName() => _draftFilters.ScoreSource == ScoreSource.Imdb ? "IMDb" : "TMDb";
 
     private Task ClearDraftFilters()
     {

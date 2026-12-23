@@ -67,6 +67,23 @@ public sealed class PremiereFilterTests
     }
 
     [Theory]
+    [InlineData(SortDirection.Descending, "movie:8,movie:5,movie:none,movie:zero")]
+    [InlineData(SortDirection.Ascending, "movie:5,movie:8,movie:none,movie:zero")]
+    public void Apply_PutsTitlesWithoutAScoreLastInBothDirections(SortDirection direction, string expected)
+    {
+        PremiereItem Item(string id, double? score) => new()
+        {
+            CanonicalId = $"movie:{id}", Title = "Same", MediaType = PremiereMediaType.Movie, Type = PremiereItemType.MovieFirstRelease,
+            TmdbId = 1, PremiereDate = new DateOnly(2026, 5, 4), TmdbScore = score, RuntimeMinutes = 100
+        };
+        var filters = new CalendarFilters { SortMode = PremiereSortMode.Score, SortDirection = direction };
+
+        var sorted = PremiereFilter.Apply([Item("zero", 0), Item("8", 8), Item("none", null), Item("5", 5)], filters);
+
+        Assert.Equal(expected, string.Join(',', sorted.Select(item => item.CanonicalId)));
+    }
+
+    [Theory]
     [InlineData(PremiereSortMode.PremiereDate)]
     [InlineData(PremiereSortMode.Title)]
     [InlineData(PremiereSortMode.Score)]

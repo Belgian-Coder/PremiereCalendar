@@ -173,6 +173,19 @@
     }
   }, true);
 
+  // A click anywhere else closes More, and does its own work too. A Blazor update may already have removed the clicked element.
+  document.addEventListener("click", (event) => {
+    if (!event.isTrusted || !(event.target instanceof Element) || !document.querySelector(panelSelector)) {
+      return;
+    }
+
+    const path = event.composedPath();
+    if (!path.some((node) => node instanceof Element && node.matches(`${panelSelector}, ${toggleSelector}, .toast-host`))) {
+      opened = null;
+      document.querySelector("[data-command-palette-close]")?.click();
+    }
+  }, true);
+
   window.premiereCommandPalette = {
     initialized: true,
     open: openPalette,

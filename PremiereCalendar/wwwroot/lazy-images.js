@@ -119,6 +119,22 @@ function cleanupDetachedLazyImages(roots = []) {
   }
 }
 
+// A picture that cannot be loaded makes place for the initials that stand behind it.
+function showPosterState(image, failed) {
+  if (image instanceof HTMLImageElement) {
+    image.closest(".poster-frame")?.classList.toggle("poster-failed", failed);
+  }
+}
+
+document.addEventListener("error", (event) => showPosterState(event.target, true), true);
+document.addEventListener("load", (event) => showPosterState(event.target, false), true);
+// The first posters are part of the page and can fail before this script runs.
+for (const image of document.querySelectorAll(".poster-frame img")) {
+  if (image.complete && image.naturalWidth === 0) {
+    showPosterState(image, true);
+  }
+}
+
 if (window.premiereCalendarDomObserver) {
   window.premiereCalendarDomObserver.register(observeLazyImages);
   window.premiereCalendarDomObserver.registerCleanup(cleanupDetachedLazyImages);

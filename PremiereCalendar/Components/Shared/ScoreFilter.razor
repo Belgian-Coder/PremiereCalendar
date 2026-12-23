@@ -35,6 +35,11 @@
     {
         <p class="filter-hint" id="@ScaleHintId">@ScaleHint</p>
     }
+
+    @if (Filters.MinScore > 0 || Filters.MaxScore < 10)
+    {
+        <p class="filter-hint">Titles without a score stay visible.</p>
+    }
 </div>
 
 @code {

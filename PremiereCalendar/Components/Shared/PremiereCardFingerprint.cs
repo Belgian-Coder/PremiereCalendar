@@ -41,6 +41,7 @@ internal static class PremiereCardFingerprint
         sink.Add(item.Type);
         sink.Add(item.MediaType);
         sink.Add(item.TmdbId);
+        sink.Add(item.TvdbId is > 0);
         sink.Add(item.VerificationState);
         sink.Add(item.VerificationNote);
         sink.Add(item.ExternalUrl);

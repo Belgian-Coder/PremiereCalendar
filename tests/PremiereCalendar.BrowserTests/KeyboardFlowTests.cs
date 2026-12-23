@@ -56,6 +56,50 @@ public sealed class KeyboardFlowTests(BrowserAppFixture application) : PageTest
     }
 
     [Fact]
+    public async Task More_lies_over_the_calendar_and_a_click_elsewhere_closes_it()
+    {
+        await Page.SetViewportSizeAsync(1080, 900);
+        await Page.GotoAsync(application.BaseUrl);
+        var card = Page.Locator("[data-testid='premiere-card']").First;
+        await card.WaitForAsync(new() { Timeout = 30_000 });
+        var palette = Page.Locator("[data-command-palette-panel]");
+        var before = (await card.BoundingBoxAsync())!.Y;
+
+        await Page.Locator("[data-command-palette-toggle]").ClickAsync();
+        await Expect(palette).ToBeVisibleAsync();
+        Assert.Equal(before, (await card.BoundingBoxAsync())!.Y, 1.0);
+        await palette.GetByRole(AriaRole.Textbox, new() { Name = "Preset name" }).ClickAsync();
+        await Expect(palette).ToBeVisibleAsync();
+
+        // The click also does its own work.
+        var day = Page.Locator("[data-day-button][aria-selected='false']").First;
+        await day.ClickAsync(new() { Position = new() { X = 10, Y = 10 } });
+        await Expect(palette).ToHaveCountAsync(0);
+        await Expect(Page.Locator("[data-day-button]").First).ToHaveAttributeAsync("aria-selected", "true");
+    }
+
+    [Fact]
+    public async Task A_poster_that_cannot_be_loaded_shows_the_initials()
+    {
+        await Page.GotoAsync($"{application.BaseUrl}/about");
+        await Page.EvaluateAsync("""
+            () => {
+              const frame = document.createElement("div");
+              frame.className = "poster-frame";
+              frame.innerHTML = '<img alt=""><div class="poster-placeholder poster-fallback">NS</div>';
+              document.body.append(frame);
+              frame.querySelector("img").src = "/no-such-picture.png";
+            }
+            """);
+        var initials = Page.Locator(".poster-fallback");
+        await Expect(initials).ToBeVisibleAsync();
+
+        // A new address for the same picture brings it back.
+        await Page.EvaluateAsync("document.querySelector('.poster-frame img').src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='");
+        await Expect(initials).ToBeHiddenAsync();
+    }
+
+    [Fact]
     public async Task Only_an_address_that_the_user_opened_counts_as_opened()
     {
         // The calendar page asks once by itself, so About stands in for it here.

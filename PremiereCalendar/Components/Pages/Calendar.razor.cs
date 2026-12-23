@@ -60,7 +60,7 @@ public partial class Calendar
     private bool _integrationSettingsLoaded;
     private bool _hasLoadedAtLeastOnce;
     private string _presetName = "";
-    private string? _selectedPresetId;
+    private CalendarFilterPreset? _deletedPreset;
     private bool _forceLoadOnNextLocationChange;
     private Task? _filterCatalogLoad;
     private bool _filterCatalogFailed;
@@ -2400,6 +2400,13 @@ public partial class Calendar
     private void ToggleCommandPalette()
     {
         _isCommandPaletteOpen = !_isCommandPaletteOpen;
+        _deletedPreset = null;
+    }
+
+    private void CloseCommandPalette()
+    {
+        _isCommandPaletteOpen = false;
+        _deletedPreset = null;
     }
 
     private async Task QuickRefreshFromCommandPaletteAsync()
@@ -2544,6 +2551,8 @@ public partial class Calendar
         MarkScopeChangePending();
         RecalculateVisibleItems();
         var navigationChanged = UpdateUrl(replace: true);
+        // The last day was left at the bottom of the page; the new week starts at the top, like with Next.
+        await ResetCalendarScrollAsync();
         await PersistCurrentFiltersAsync();
         if (!navigationChanged)
         {
@@ -2598,10 +2607,6 @@ public partial class Calendar
         try
         {
             _filterPresets = await CalendarPresetService.GetPresetsAsync(_pageMode, _disposeCancellation.Token);
-            if (_selectedPresetId is not null && !_filterPresets.Any(preset => preset.Id == _selectedPresetId))
-            {
-                _selectedPresetId = null;
-            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2626,8 +2631,8 @@ public partial class Calendar
         try
         {
             var preset = await CalendarPresetService.SaveAsync(_presetName, _pageMode, _filters, _disposeCancellation.Token);
-            _presetName = preset.Name;
-            _selectedPresetId = preset.Id;
+            _presetName = "";
+            _deletedPreset = null;
             await LoadPresetsAsync();
             // A replaced preset keeps the date it was first saved.
             ShowToast(ToastKind.Success, preset.CreatedUtc == preset.UpdatedUtc ? "Preset saved" : "Preset replaced", preset.Name);
@@ -2650,12 +2655,44 @@ public partial class Calendar
         }
     }
 
-    private async Task ApplySelectedPresetAsync()
+    private bool PresetNameExists() => _filterPresets.Any(preset =>
+        string.Equals(preset.Name, _presetName.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    private async Task DeletePresetAsync(CalendarFilterPreset preset)
     {
-        var preset = _filterPresets.FirstOrDefault(candidate => candidate.Id == _selectedPresetId);
-        if (preset is not null)
+        try
         {
-            await ApplyPresetAsync(preset);
+            await CalendarPresetService.DeleteAsync(preset.Id, _disposeCancellation.Token);
+            _deletedPreset = preset;
+            await LoadPresetsAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShowToast(ToastKind.Error, "Preset not deleted", ex.Message);
+        }
+    }
+
+    private async Task UndoDeletePresetAsync()
+    {
+        if (_deletedPreset is not { } preset) return;
+
+        try
+        {
+            if (await CalendarPresetService.RestoreAsync(preset, _disposeCancellation.Token))
+            {
+                ShowToast(ToastKind.Success, "Preset is back", preset.Name);
+            }
+            else
+            {
+                ShowToast(ToastKind.Info, "Preset not brought back", $"There is a newer preset with the name {preset.Name}.");
+            }
+
+            _deletedPreset = null;
+            await LoadPresetsAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ShowToast(ToastKind.Error, "Preset not brought back", ex.Message);
         }
     }
 
@@ -2670,7 +2707,6 @@ public partial class Calendar
         CalendarFilterState.NormalizeForCalendar(filters);
         _filters = filters;
         _selectedDay = selectedDay;
-        _selectedPresetId = preset.Id;
         _isCommandPaletteOpen = false;
         ShowToast(ToastKind.Success, "Preset applied", preset.Name);
         RecalculateVisibleItems();

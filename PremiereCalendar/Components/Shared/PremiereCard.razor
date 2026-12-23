@@ -12,6 +12,8 @@
                  decoding="async"
                  width="104"
                  height="156" />
+            @* Shown by lazy-images.js when the picture cannot be loaded. *@
+            <div class="poster-placeholder poster-fallback" aria-hidden="true">@Initials(Item.Title)</div>
         }
         else if (!string.IsNullOrWhiteSpace(Item.PosterUrl))
         {
@@ -23,6 +25,8 @@
                  decoding="async"
                  width="104"
                  height="156" />
+            @* Shown by lazy-images.js when the picture cannot be loaded. *@
+            <div class="poster-placeholder poster-fallback" aria-hidden="true">@Initials(Item.Title)</div>
         }
         else
         {
@@ -96,11 +100,11 @@
                 }
                 @if (Item.ImdbScore is > 0)
                 {
-                    <span class="@(ScoreSource == ScoreSource.Imdb ? "selected-score" : null)">IMDb @FormatScore(Item.ImdbScore) / 10 (@FormatVoteCount(Item.ImdbVoteCount))</span>
+                    <span class="@(ScoreSource == ScoreSource.Imdb ? "selected-score" : null)">IMDb @FormatScore(Item.ImdbScore)<small class="score-detail"> / 10 (@FormatVoteCount(Item.ImdbVoteCount))</small></span>
                 }
                 @if (Item.TmdbScore is > 0)
                 {
-                    <span class="@(ScoreSource == ScoreSource.Tmdb ? "selected-score" : null)">TMDb @FormatScore(Item.TmdbScore) / 10 (@FormatVoteCount(Item.TmdbVoteCount ?? 0))</span>
+                    <span class="@(ScoreSource == ScoreSource.Tmdb ? "selected-score" : null)">TMDb @FormatScore(Item.TmdbScore)<small class="score-detail"> / 10 (@FormatVoteCount(Item.TmdbVoteCount ?? 0))</small></span>
                 }
                 @if (Item.RottenTomatoesAudienceScore is > 0)
                 {
@@ -124,7 +128,7 @@
                 <button type="button"
                         class="@ArrButtonClass"
                         title="@ArrButtonTitle"
-                        aria-disabled="@(ArrState == ArrAddState.Idle ? null : "true")"
+                        aria-disabled="@(ArrState == ArrAddState.Idle && !MissesTvdbId ? null : "true")"
                         @onclick="AddToArrAsync">
                     @ArrButtonText
                 </button>
@@ -434,11 +438,16 @@
     {
         ArrAddState.Adding => "Adding...",
         ArrAddState.Added => $"In {ArrName}",
-        _ => $"Add to {ArrName}"
+        _ => MissesTvdbId ? "Not on TheTVDB yet" : $"Add to {ArrName}"
     };
+
+    // Sonarr finds a series by its number at TheTVDB only, so adding would always fail.
+    private bool MissesTvdbId => ArrState == ArrAddState.Idle && Item.MediaType != PremiereMediaType.Movie && Item.TvdbId is not > 0;
 
     private string? ArrButtonTitle => ArrState != ArrAddState.Idle
         ? null
+        : MissesTvdbId
+            ? "Sonarr can add a series only when TheTVDB knows it"
         : Item.MediaType == PremiereMediaType.Movie
             ? "Add this movie to Radarr"
             : "Add this series to Sonarr";
@@ -602,7 +611,7 @@
     private Task AddToArrAsync()
     {
         // The button stays focusable while it cannot be used, so the click is ignored here.
-        return ArrState == ArrAddState.Idle ? OnAddToArr.InvokeAsync(Item) : Task.CompletedTask;
+        return ArrState == ArrAddState.Idle && !MissesTvdbId ? OnAddToArr.InvokeAsync(Item) : Task.CompletedTask;
     }
 
     private void LoadDetails()

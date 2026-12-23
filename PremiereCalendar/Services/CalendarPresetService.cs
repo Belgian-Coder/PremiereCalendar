@@ -93,6 +93,30 @@ public sealed class CalendarPresetService
         }
     }
 
+    /// <summary>Puts a deleted preset back as it was. False when its name is in use again.</summary>
+    public async Task<bool> RestoreAsync(CalendarFilterPreset preset, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var presets = await LoadAsync(cancellationToken);
+            if (presets.Any(existing => existing.Id == preset.Id)) return true;
+            if (presets.Any(existing => existing.PageMode == preset.PageMode
+                && string.Equals(existing.Name, preset.Name, StringComparison.CurrentCultureIgnoreCase)))
+            {
+                return false;
+            }
+
+            presets.Add(preset);
+            await SaveAllAsync(presets, cancellationToken);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private static CalendarFilters CreatePresetSnapshot(CalendarFilters filters, CalendarPageMode pageMode)
     {
         var snapshot = CalendarFilterState.Clone(filters);

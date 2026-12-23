@@ -130,6 +130,9 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         await page.Locator("[data-testid='premiere-card']").First.WaitForAsync(new() { Timeout = 30_000 });
         await page.GetByRole(AriaRole.Button, new() { Name = "More tools and actions" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Use comfortable cards" })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Textbox, new() { Name = "Preset name" }).FillAsync("Weekend films");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(page.Locator(".preset-apply")).ToContainTextAsync("Weekend films");
         await InspectAsync(page, device, theme, "actions", problems);
         await page.Keyboard.PressAsync("Escape");
         await page.Locator(".filter-open-button").ClickAsync();

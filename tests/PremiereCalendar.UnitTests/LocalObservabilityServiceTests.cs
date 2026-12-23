@@ -134,6 +134,24 @@ public sealed class LocalObservabilityServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CalendarPresetService_BringsADeletedPresetBackButNeverOverANewerOne()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var service = new CalendarPresetService(CreateAppStateStore(), TimeProvider.System);
+        var first = await service.SaveAsync("Weekend", CalendarPageMode.Movies, new CalendarFilters { MinScore = 7 }, token);
+
+        await service.DeleteAsync(first.Id, token);
+        Assert.Empty(await service.GetPresetsAsync(CalendarPageMode.Movies, token));
+        Assert.True(await service.RestoreAsync(first, token));
+        Assert.Equal(7, Assert.Single(await service.GetPresetsAsync(CalendarPageMode.Movies, token)).Filters.MinScore);
+
+        await service.DeleteAsync(first.Id, token);
+        await service.SaveAsync("weekend", CalendarPageMode.Movies, new CalendarFilters { MinScore = 3 }, token);
+        Assert.False(await service.RestoreAsync(first, token));
+        Assert.Equal(3, Assert.Single(await service.GetPresetsAsync(CalendarPageMode.Movies, token)).Filters.MinScore);
+    }
+
+    [Fact]
     public async Task VisitChangeService_ReturnsSubtleDeltaAgainstPreviousVisit()
     {
         var service = new CalendarVisitChangeService(CreateAppStateStore(), TimeProvider.System);

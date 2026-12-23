@@ -312,6 +312,33 @@ public sealed class PremiereCardTests : BunitContext
     }
 
     [Fact]
+    public void PremiereCard_OffersSonarrOnlyForASeriesThatTheTvdbKnows()
+    {
+        var clicks = 0;
+        var item = new PremiereItem
+        {
+            CanonicalId = "tv:100", Type = PremiereItemType.SeriesPremiere, MediaType = PremiereMediaType.Series,
+            TmdbId = 100, Title = "New Series", PremiereDate = new DateOnly(2026, 5, 4)
+        };
+        var component = Render<PremiereCard>(parameters => parameters
+            .Add(x => x.Item, item)
+            .Add(x => x.IntegrationSettings, new IntegrationSettings { Sonarr = new SonarrIntegrationSettings { Enabled = true } })
+            .Add(x => x.OnAddToArr, _ => { clicks++; }));
+
+        var button = component.Find(".arr-add-button.sonarr");
+        Assert.Equal("Not on TheTVDB yet", button.TextContent.Trim());
+        Assert.Equal("true", button.GetAttribute("aria-disabled"));
+        button.Click();
+        Assert.Equal(0, clicks);
+
+        // The number can arrive later, with the details.
+        component.Render(parameters => parameters.Add(x => x.Item, item with { TvdbId = 54321 }));
+        Assert.Equal("Add to Sonarr", component.Find(".arr-add-button.sonarr").TextContent.Trim());
+        component.Find(".arr-add-button.sonarr").Click();
+        Assert.Equal(1, clicks);
+    }
+
+    [Fact]
     public void PremiereCard_HidesArrButtonWhenIntegrationIsDisabled()
     {
         var item = new PremiereItem

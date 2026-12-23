@@ -1443,7 +1443,7 @@ public sealed partial class CalendarPageTests : BunitContext
         });
 
         component.Find("button[title='Open filters']").Click();
-        component.Find("button[title='Clear current page filters']").Click();
+        component.Find("button[title='Go back to the default filters']").Click();
         component.Find("button[title='Save filters']").Click();
 
         component.WaitForAssertion(() => Assert.Single(component.FindAll("[data-testid='premiere-card']")));
@@ -1893,7 +1893,7 @@ public sealed partial class CalendarPageTests : BunitContext
             var pane = component.Find("[data-testid='filter-pane']");
             Assert.Contains("Runtime from", pane.TextContent);
             Assert.Contains("Runtime to", pane.TextContent);
-            Assert.Contains("Clear filters", pane.TextContent);
+            Assert.Contains("Reset filters", pane.TextContent);
         });
     }
 
@@ -2078,12 +2078,22 @@ public sealed partial class CalendarPageTests : BunitContext
             Assert.Null(component.Find("#filter-pane-summary").GetAttribute("role"));
             Assert.Null(component.Find("#filter-pane-summary").GetAttribute("aria-live"));
             Assert.DoesNotContain("Calendar controls", pane.TextContent);
-            Assert.Contains("Selected score", pane.TextContent);
-            Assert.Contains("Selected-source votes", pane.TextContent);
+            Assert.Contains("TMDb score", pane.TextContent);
+            Assert.Contains("TMDb votes", pane.TextContent);
             Assert.Contains("Vote count", pane.TextContent);
             Assert.DoesNotContain("TMDb user score", pane.TextContent);
-            Assert.DoesNotContain("TMDb votes", pane.TextContent);
         });
+
+        component.Find("[data-testid='score-filter'] select").Change("Imdb");
+        component.WaitForAssertion(() =>
+        {
+            var pane = component.Find("[data-testid='filter-pane']");
+            Assert.Contains("IMDb score", pane.TextContent);
+            Assert.Contains("IMDb votes", pane.TextContent);
+            Assert.DoesNotContain("without a score", pane.TextContent);
+        });
+        component.Find("[data-testid='score-filter'] input").Change("7");
+        component.WaitForAssertion(() => Assert.Contains("Titles without a score stay visible.", component.Find("[data-testid='score-filter']").TextContent));
     }
 
     [Fact]
@@ -2232,7 +2242,7 @@ public sealed partial class CalendarPageTests : BunitContext
 
         component.WaitForAssertion(() => Assert.Single(service.Calls));
         component.Find("button[title='Open filters']").Click();
-        component.Find("button[title='Clear current page filters']").Click();
+        component.Find("button[title='Go back to the default filters']").Click();
         component.Find("button[title='Save filters']").Click();
 
         component.WaitForAssertion(() => Assert.True(service.Calls.Count >= 2));
@@ -2347,7 +2357,7 @@ public sealed partial class CalendarPageTests : BunitContext
         component.WaitForAssertion(() =>
         {
             var palette = component.Find("[data-testid='command-palette']");
-            Assert.Contains("Update visible week", palette.TextContent);
+            Assert.Contains("Update week", palette.TextContent);
             Assert.Contains("Refresh sources", palette.TextContent);
             Assert.Contains("Source details", palette.TextContent);
             Assert.Contains("Filters", palette.TextContent);
@@ -2721,7 +2731,7 @@ public sealed partial class CalendarPageTests : BunitContext
         component.Find("button[title='Save current filters as preset']").Click();
 
         component.WaitForAssertion(() =>
-            Assert.Contains("Belgian movies", component.Find("select[aria-label='Saved filter presets']").TextContent));
+            Assert.Contains("Belgian movies", component.Find(".preset-list").TextContent));
     }
 
     [Fact]
@@ -2743,8 +2753,7 @@ public sealed partial class CalendarPageTests : BunitContext
         component.WaitForAssertion(() => Assert.Single(service.Calls));
 
         component.Find("button[title='More tools and actions (Ctrl+K)']").Click();
-        component.Find("select[aria-label='Saved filter presets']").Change("legacy");
-        component.Find("button[title='Apply saved filter preset']").Click();
+        component.Find(".preset-apply").Click();
 
         component.WaitForAssertion(() =>
         {
@@ -2776,7 +2785,7 @@ public sealed partial class CalendarPageTests : BunitContext
         Assert.Single(component.FindAll("[data-command-palette-panel]"));
         Assert.Contains("Filters", palette.TextContent);
         Assert.Contains("Settings", palette.TextContent);
-        Assert.Contains("Update visible week", palette.TextContent);
+        Assert.Contains("Update week", palette.TextContent);
         Assert.Contains("Refresh sources", palette.TextContent);
         Assert.Contains("This week", palette.TextContent);
         Assert.Contains("Saved filter presets", palette.TextContent);

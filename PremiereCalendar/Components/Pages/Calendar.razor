@@ -83,10 +83,53 @@
             </button>
         </div>
 
+        @* Always there, so a click beside the panel can close it also when another button just did (command-palette.js). *@
+        <button type="button" hidden data-command-palette-close @onclick="CloseCommandPalette"></button>
         @if (_isCommandPaletteOpen)
         {
             <section class="command-palette" id="calendar-command-palette" data-testid="command-palette" data-command-palette-panel aria-label="More tools and actions">
-                <button type="button" class="command-palette-item" @onclick="QuickRefreshFromCommandPaletteAsync">Update visible week</button>
+                <div class="command-palette-presets" role="group" aria-label="Saved filter presets">
+                    <strong>Saved filter presets</strong>
+                    @if (_filterPresets.Count == 0)
+                    {
+                        <p class="preset-hint">Save the filters you use now under a name. One click brings them back later.</p>
+                    }
+                    else
+                    {
+                        <ul class="preset-list">
+                            @foreach (var preset in _filterPresets)
+                            {
+                                <li @key="preset.Id">
+                                    <button type="button" class="command-palette-item preset-apply" title="@($"Use the filters of {preset.Name}")" @onclick="() => ApplyPresetAsync(preset)">@preset.Name</button>
+                                    <button type="button" class="command-palette-item preset-delete" title="@($"Delete preset {preset.Name}")" aria-label="@($"Delete preset {preset.Name}")" @onclick="() => DeletePresetAsync(preset)"><span aria-hidden="true">&times;</span></button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    <div class="preset-deleted" role="status">
+                        @if (_deletedPreset is not null)
+                        {
+                            <span>Deleted "@_deletedPreset.Name".</span>
+                            <button type="button" class="command-palette-item" title="Bring the deleted preset back" @onclick="UndoDeletePresetAsync">Undo</button>
+                        }
+                    </div>
+                    <div class="command-palette-preset-actions">
+                        <input class="preset-name-input"
+                               aria-label="Preset name"
+                               placeholder="Name for the current filters"
+                               @bind="_presetName"
+                               @bind:event="oninput"
+                               @onkeydown="OnPresetNameKeyDownAsync" />
+                        <button class="tool-button compact-command"
+                                type="button"
+                                title="Save current filters as preset"
+                                @onclick="SavePresetAsync"
+                                disabled="@_isSavingPreset">
+                            @(PresetNameExists() ? "Replace preset" : "Save preset")
+                        </button>
+                    </div>
+                </div>
+                <button type="button" class="command-palette-item" @onclick="QuickRefreshFromCommandPaletteAsync">Update week</button>
                 <button type="button" class="command-palette-item" @onclick="FullRefreshFromCommandPaletteAsync">Refresh sources</button>
                 @if (HasQueryProgressEntries())
                 {
@@ -101,40 +144,6 @@
                     <button type="button" class="command-palette-item" disabled="@(_visibleItems.Count == 0)" @onclick='() => ExportVisibleItemsAsync("ics")'>Export ICS</button>
                     <button type="button" class="command-palette-item" disabled="@(_visibleItems.Count == 0)" @onclick='() => ExportVisibleItemsAsync("csv")'>Export CSV</button>
                     <button type="button" class="command-palette-item" disabled="@(_visibleItems.Count == 0)" @onclick='() => ExportVisibleItemsAsync("json")'>Export JSON</button>
-                </div>
-                <div class="command-palette-presets" aria-label="Saved filter presets">
-                    <strong>Saved filter presets</strong>
-                    <input class="preset-name-input"
-                           aria-label="Preset name"
-                           placeholder="Preset name"
-                           @bind="_presetName"
-                           @bind:event="oninput"
-                           @onkeydown="OnPresetNameKeyDownAsync" />
-                    <div class="command-palette-preset-actions">
-                        <button class="tool-button compact-command"
-                                type="button"
-                                title="Save current filters as preset"
-                                @onclick="SavePresetAsync"
-                                disabled="@_isSavingPreset">
-                            Save preset
-                        </button>
-                        <select class="preset-select"
-                                aria-label="Saved filter presets"
-                                @bind="_selectedPresetId">
-                            <option value="">Choose preset</option>
-                            @foreach (var preset in _filterPresets)
-                            {
-                                <option value="@preset.Id">@preset.Name</option>
-                            }
-                        </select>
-                        <button class="tool-button compact-command"
-                                type="button"
-                                title="Apply saved filter preset"
-                                @onclick="ApplySelectedPresetAsync"
-                                disabled="@string.IsNullOrWhiteSpace(_selectedPresetId)">
-                            Apply preset
-                        </button>
-                    </div>
                 </div>
             </section>
         }
