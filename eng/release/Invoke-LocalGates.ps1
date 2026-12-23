@@ -490,6 +490,10 @@ function Test-CanStart($Step, [object[]] $Running) {
     $true
 }
 
+# Every child script (restore, build, scans, smoke, compatibility) reads the distribution from this variable.
+$previousDistro = $env:PREMIERE_RELEASE_WSL_DISTRIBUTION
+if ($bound.ContainsKey('WslDistribution')) { $env:PREMIERE_RELEASE_WSL_DISTRIBUTION = $WslDistribution }
+
 try {
     while ($true) {
         $running = @($steps | Where-Object { $_.Status -eq 'running' })
@@ -535,6 +539,7 @@ try {
     }
 }
 finally {
+    $env:PREMIERE_RELEASE_WSL_DISTRIBUTION = $previousDistro
     $wall.Stop()
     $finishedUtc = [DateTimeOffset]::UtcNow
     # Running children are never killed here; an abort leaves them to finish. Only a step past its own deadline is killed (above).

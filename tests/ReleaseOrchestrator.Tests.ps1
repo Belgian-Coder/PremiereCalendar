@@ -21,7 +21,7 @@ function New-StubRunner {
         param($step)
         $plan = $global:Scenario[$step.Id]
         if (-not $plan) { $plan = @{ Ms = 4; Exit = 0 } }
-        $record = [pscustomobject]@{ Id = $step.Id; Arguments = $step.Arguments; Start = [DateTime]::UtcNow; Done = $null; LogPath = $step.LogPath }
+        $record = [pscustomobject]@{ Id = $step.Id; Arguments = $step.Arguments; Start = [DateTime]::UtcNow; Done = $null; LogPath = $step.LogPath; Distro = $env:PREMIERE_RELEASE_WSL_DISTRIBUTION }
         $global:Calls.Add($record)
         [IO.File]::WriteAllText($step.LogPath, "stub $($step.Id)`n")       # CreateNew semantics are the launcher's contract
         $handle = [pscustomobject]@{ Record = $record; Plan = $plan; Polls = 0; FingerprintFile = $global:FingerprintFile; Killed = $false; KillNote = '' }
@@ -264,6 +264,10 @@ try {
     $bundle = New-Bundle
     $r = Invoke-Gates $bundle
     Assert-That ((& $joined 'tests') -notmatch 'Cpus|MaxThreads|TimeoutSeconds' -and (& $joined 'scans') -notmatch 'IgnoreUnfixed') 'unsupplied parameters are not forwarded (child defaults apply)'
+
+    $bundle = New-Bundle
+    $r = Invoke-Gates $bundle @{ WslDistribution = 'Other-Distro' }
+    Assert-That (@($global:Calls | Where-Object { $_.Distro -cne 'Other-Distro' }).Count -eq 0 -and $global:Calls.Count -eq 8 -and $env:PREMIERE_RELEASE_WSL_DISTRIBUTION -cne 'Other-Distro') '-WslDistribution reaches every step and is restored afterwards'
 
     # 11. -WhatIf runs nothing and creates nothing
     $bundle = New-Bundle
