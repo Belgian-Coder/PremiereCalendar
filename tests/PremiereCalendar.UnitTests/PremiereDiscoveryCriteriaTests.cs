@@ -7,6 +7,20 @@ namespace PremiereCalendar.UnitTests;
 public sealed class PremiereDiscoveryCriteriaTests
 {
     [Fact]
+    public void SelectionsOfDifferentKindsDoNotNarrowTmdbDiscovery()
+    {
+        // The page shows a series that matches any selection; TMDb returns only series that match every parameter.
+        var filters = new CalendarFilters();
+        filters.SeriesFilters.WatchRegion = "BE";
+        filters.SeriesFilters.SelectedSources = [SourceFilterValue.Provider(8, "Netflix"), SourceFilterValue.Network(4, "BBC One")];
+
+        var tmdb = PremiereDiscoveryCriteria.FromFilters(filters).ToTmdbFilters(PremiereMediaType.Series, []);
+
+        Assert.Empty(tmdb.WatchProviderIds);
+        Assert.Empty(tmdb.NetworkIds);
+    }
+
+    [Fact]
     public void Defaults_UseFirstAirDateAndCannotReuseHistoricalEpisodeDefaultCache()
     {
         var implicitCriteria = PremiereDiscoveryCriteria.FromFilters(null);

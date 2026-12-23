@@ -100,6 +100,11 @@ public sealed record PremiereDiscoveryCriteria
         var originalLanguage = originalLanguageOverride
             ?? (mediaFilters.OriginalLanguages.Length == 1 ? mediaFilters.OriginalLanguages[0] : "");
 
+        // The page shows a title that matches any selected source, while TMDb requires every parameter it is sent.
+        // So only a selection of one kind may narrow discovery.
+        var onlyProviders = mediaFilters.SourceValues.All(value => SourceFilterValue.TryGetProviderIds(value, out _));
+        var onlyNetworks = mediaFilters.SourceValues.All(value => SourceFilterValue.TryGetNetworkId(value, out _));
+
         return new TmdbDiscoverFilters
         {
             SortBy = TmdbDateSortBy(mediaType),
@@ -107,7 +112,7 @@ public sealed record PremiereDiscoveryCriteria
             OriginCountries = mediaFilters.OriginCountries,
             GenreIds = mediaFilters.GenreIds,
             WatchRegion = mediaFilters.WatchRegion,
-            WatchProviderIds = mediaFilters.WatchProviderIds,
+            WatchProviderIds = onlyProviders ? mediaFilters.WatchProviderIds : [],
             WatchMonetizationTypes = mediaFilters.MonetizationTypes,
             MinVoteAverage = ScoreSource == ScoreSource.Tmdb && minScore > 0 ? minScore : null,
             MaxVoteAverage = ScoreSource == ScoreSource.Tmdb && maxScore < 10 ? maxScore : null,
@@ -117,7 +122,7 @@ public sealed record PremiereDiscoveryCriteria
             KeywordIds = keywordIds,
             UseEpisodeAirDate = mediaType == PremiereMediaType.Series
                 && mediaFilters.SeriesDateMode == SeriesDateMode.AllEpisodes,
-            NetworkIds = mediaType == PremiereMediaType.Series ? mediaFilters.NetworkIds : [],
+            NetworkIds = mediaType == PremiereMediaType.Series && onlyNetworks ? mediaFilters.NetworkIds : [],
             TvStatusIds = mediaType == PremiereMediaType.Series ? mediaFilters.TvStatusIds : [],
             TvTypeIds = mediaType == PremiereMediaType.Series ? mediaFilters.TvTypeIds : [],
             MovieReleaseTypes = mediaType == PremiereMediaType.Movie ? mediaFilters.MovieReleaseTypes : [],
