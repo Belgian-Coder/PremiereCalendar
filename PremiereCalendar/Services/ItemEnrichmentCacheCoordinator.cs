@@ -29,6 +29,8 @@ public sealed class ItemEnrichmentCacheCoordinator
     private readonly ConcurrentDictionary<string, DateTimeOffset> _availabilityRetryAfter = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _optionalMetadataRetryAfter = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _componentRetryAfter = new(StringComparer.Ordinal);
+    // Titles whose last detail request failed. Kept beyond one load: during the retry wait nothing asks TMDb again.
+    private readonly ConcurrentDictionary<string, byte> _failedDetails = new(StringComparer.Ordinal);
     private long _storeRetryAfterTicks;
     public bool Enabled => _options.Enabled;
     public string Partition { get; }
@@ -284,6 +286,16 @@ public sealed class ItemEnrichmentCacheCoordinator
 
         public bool HasPendingWrites => !_writes.IsEmpty;
         public void MarkDiscoveryUnverified(PremiereMediaType mediaType) => _discoveryChanged[mediaType] = 0;
+
+        public void RememberDetailRequest(ItemEnrichmentIdentity identity, bool failed)
+        {
+            if (failed) owner._failedDetails[RetryKey(identity)] = 0;
+            else owner._failedDetails.TryRemove(RetryKey(identity), out _);
+            if (owner._failedDetails.Count > 8192)
+                foreach (var key in owner._failedDetails.Keys.Take(owner._failedDetails.Count - 8192)) owner._failedDetails.TryRemove(key, out _);
+        }
+
+        public bool DetailsFailed(ItemEnrichmentIdentity identity) => owner._failedDetails.ContainsKey(RetryKey(identity));
         public CancellationToken LifetimeToken { get; } = lifetimeToken;
         public ConcurrentDictionary<(int TmdbId, long Generation), Lazy<Task<FirstEpisodeValidation>>> FirstEpisodeDates { get; } = new();
         public ConcurrentDictionary<string, Lazy<Task<int?>>> ResolvedCandidates { get; } = new(StringComparer.Ordinal);

@@ -4437,6 +4437,7 @@ public sealed partial class PremiereServiceTests
         public Dictionary<int, TmdbDetailsWithExtras> TvDetailsById { get; } = [];
         public Dictionary<int, TmdbDetailsWithExtras> MovieDetailsById { get; } = [];
         public Dictionary<int, Exception> MovieDetailExceptions { get; init; } = [];
+        public Dictionary<int, Exception> TvDetailExceptions { get; init; } = [];
         public ConcurrentBag<DiscoverCall> TvCalls { get; } = [];
         public ConcurrentBag<NetworkDiscoverCall> TvNetworkCalls { get; } = [];
         public ConcurrentBag<DiscoverCall> MovieCalls { get; } = [];
@@ -4585,6 +4586,7 @@ public sealed partial class PremiereServiceTests
 
         private TmdbDetailsWithExtras? CreateTvDetails(int id)
         {
+            if (TvDetailExceptions.TryGetValue(id, out var exception)) throw exception;
             if (MissingTvDetailsIds.Contains(id)) return null;
             if (TvDetailsById.TryGetValue(id, out var details))
             {

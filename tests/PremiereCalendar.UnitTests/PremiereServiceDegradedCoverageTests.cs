@@ -723,6 +723,61 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task AWeekThatDroppedAMovieForMissingDetailsUnderAMaximumRuntimeIsNotSavedAsComplete()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var tmdb = ItemCacheMovie(date);
+        tmdb.MovieDetailsById.Clear();
+        tmdb.MovieDetailExceptions[901] = new ExternalApiException("TMDb movie details failed.");
+        var clock = new ItemCacheClock();
+        var filters = new CalendarFilters { ShowSeries = false, MovieFilters = { RuntimeMaxMinutes = 90 } };
+
+        await DegradedFinalAsync(CreateService(tmdb, calendarCache: files.CreateCache(),
+            itemEnrichmentCache: ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock)), date, filters: filters);
+
+        Assert.NotEqual(CalendarCacheCompleteness.Complete, (await files.ReadAsync(date, filters)).Metadata.Completeness);
+    }
+
+    [Fact]
+    public async Task AWeekWithAHollowSeriesCardForFailedDetailsIsNotSavedAsComplete()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var filters = new CalendarFilters { ShowMovies = false, SeriesFilters = { SeriesDateMode = SeriesDateMode.AllEpisodes } };
+        var tmdb = new FakeTmdbClient
+        {
+            TvItems = [new() { Id = 904, Name = "Hollow show", OriginalLanguage = "en", FirstAirDate = date.ToString("yyyy-MM-dd") }]
+        };
+        tmdb.TvDetailExceptions[904] = new ExternalApiException("TMDb series details failed.");
+        var clock = new ItemCacheClock();
+
+        await DegradedFinalAsync(CreateService(tmdb, calendarCache: files.CreateCache(),
+            itemEnrichmentCache: ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock)), date, filters: filters);
+
+        Assert.NotEqual(CalendarCacheCompleteness.Complete, (await files.ReadAsync(date, filters)).Metadata.Completeness);
+    }
+
+    [Fact]
+    public async Task AWeekWithAMovieThatTmdbDeletedStaysCompleteWhenLoadedAgain()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var tmdb = ItemCacheMovie(date);
+        tmdb.MovieDetailsById.Clear();
+        var clock = new ItemCacheClock();
+        var filters = new CalendarFilters { ShowSeries = false };
+        var coordinator = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock);
+
+        await DegradedFinalAsync(CreateService(tmdb, calendarCache: files.CreateCache(), itemEnrichmentCache: coordinator), date, filters: filters);
+        var again = await DegradedFinalAsync(CreateService(tmdb, calendarCache: files.CreateCache(), itemEnrichmentCache: coordinator),
+            date, forceRefresh: false, filters: filters);
+
+        Assert.False(again.HasSourceErrors);
+        Assert.Equal(CalendarCacheCompleteness.Complete, (await files.ReadAsync(date, filters)).Metadata.Completeness);
+    }
+
+    [Fact]
     public async Task AWeekWithAMovieThatTmdbDeletedIsSavedAsComplete()
     {
         using var files = new DegradedCoverageFiles();

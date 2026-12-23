@@ -650,10 +650,10 @@ public sealed partial class PremiereService
             if (_itemEnrichmentAttempt.Value is { } attempt)
             {
                 attempt.MetadataFailed = true;
-                attempt.DetailsMissing = failedCore.Missing;
             }
             RecordItemComponent("tmdb", "metadata", "preserved_failed", started, "core_fallback",
                 itemId: tmdbId, mediaType: mediaType);
+            if (!failedCore.Missing) RememberDetailRequest(mediaType, tmdbId, failed: true);
             return failedCore.Details;
         }
         try
@@ -664,9 +664,9 @@ public sealed partial class PremiereService
             else if (_itemEnrichmentAttempt.Value is { } failed)
             {
                 failed.MetadataFailed = true;
-                // An answer without the title: TMDb does not have it. A failed request throws instead.
-                failed.DetailsMissing = details is null;
             }
+            // No answer body means TMDb does not have the title, which is not a failure.
+            if (details is null || details.Id == tmdbId) RememberDetailRequest(mediaType, tmdbId, failed: false);
             if (details is null || details.Id != tmdbId) RememberColdDetailFailure(mediaType, tmdbId, details, missing: details is null);
             RecordItemComponent("tmdb", "metadata", details is not null && details.Id == tmdbId ? "provider_fetch_success" : "preserved_failed",
                 started, itemId: tmdbId, mediaType: mediaType);
@@ -675,6 +675,7 @@ public sealed partial class PremiereService
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             RememberColdDetailFailure(mediaType, tmdbId, null);
+            RememberDetailRequest(mediaType, tmdbId, failed: true);
             if (_itemEnrichmentAttempt.Value is { } attempt) attempt.MetadataFailed = true;
             RecordItemComponent("tmdb", "metadata", "preserved_failed", started, "timeout", itemId: tmdbId, mediaType: mediaType);
             _logger.LogWarning(ex, "Skipping TMDb detail enrichment for {MediaType} {TmdbId} after a request timeout.", mediaType, tmdbId);
@@ -683,12 +684,16 @@ public sealed partial class PremiereService
         catch (ExternalApiException ex)
         {
             RememberColdDetailFailure(mediaType, tmdbId, null);
+            RememberDetailRequest(mediaType, tmdbId, failed: true);
             if (_itemEnrichmentAttempt.Value is { } attempt) attempt.MetadataFailed = true;
             RecordItemComponent("tmdb", "metadata", "preserved_failed", started, "request_failed", itemId: tmdbId, mediaType: mediaType);
             _logger.LogWarning(ex, "Skipping TMDb detail enrichment for {MediaType} {TmdbId}.", mediaType, tmdbId);
             return null;
         }
     }
+
+    private void RememberDetailRequest(PremiereMediaType mediaType, int tmdbId, bool failed)
+        => _itemCacheSession.Value?.RememberDetailRequest(new ItemEnrichmentIdentity(mediaType, tmdbId), failed);
 
     private async Task<DateOnly?> GetSeasonOneEpisodeOneDateAsync(
         int tmdbId,
