@@ -425,7 +425,6 @@ public sealed partial class PremiereService
                 {
                     Id = tmdbId.Value,
                     Title = title,
-                    OriginalTitle = title,
                     ReleaseDate = premiereDate,
                     PrimaryReleaseDate = premiereDate,
                     OriginalLanguage = candidate.OriginalLanguage
@@ -440,7 +439,6 @@ public sealed partial class PremiereService
                 {
                     Id = tmdbId.Value,
                     Name = title,
-                    OriginalName = title,
                     FirstAirDate = premiereDate,
                     OriginalLanguage = candidate.OriginalLanguage
                 },

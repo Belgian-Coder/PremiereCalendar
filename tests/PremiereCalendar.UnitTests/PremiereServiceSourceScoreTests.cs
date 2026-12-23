@@ -79,4 +79,22 @@ public sealed partial class PremiereServiceTests
         Assert.True(final.HasSourceErrors);
         Assert.Equal(905, Assert.Single(final.Items).TmdbId);
     }
+
+    [Fact]
+    public async Task ATitleFoundByASourceKeepsTmdbsOriginalTitle()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var tmdb = new FakeTmdbClient();
+        tmdb.MovieDetailsById[906] = new TmdbDetailsWithExtras { Id = 906, Title = "The Host", OriginalTitle = "괴물" };
+        var discovery = new FakeDiscoveryProvider
+        {
+            DisplayName = "Simkl",
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Movie, date, "The Host", 906, null, null, "Simkl")]
+        };
+
+        var final = await DegradedFinalAsync(CreateService(tmdb, discoveryProviders: [discovery]), date,
+            filters: new CalendarFilters { ShowSeries = false });
+
+        Assert.Equal("괴물", Assert.Single(final.Items).OriginalTitle);
+    }
 }
