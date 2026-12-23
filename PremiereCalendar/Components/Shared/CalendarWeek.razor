@@ -43,7 +43,12 @@
                             <span>@day.ToString("ddd", CultureInfo.CurrentCulture)</span>
                             <span>@day.ToString("dd MMM", CultureInfo.CurrentCulture)</span>
                         </span>
-                        <small class="day-jump-count">@DayCountLabel(day)</small>
+                        <small class="day-jump-count">
+                            @foreach (var count in DayCountLabels(day))
+                            {
+                                <span>@count</span>
+                            }
+                        </small>
                     </button>
                 }
             </nav>
@@ -341,19 +346,17 @@
         return day == _selectedDay ? 0 : -1;
     }
 
-    private string DayCountLabel(DateOnly day)
+    private string[] DayCountLabels(DateOnly day)
     {
         if (!_dayGroups.TryGetValue(day, out var group) || group.Items.Count == 0)
         {
-            return IsUpdating ? "Loading…" : "Empty";
+            return [IsUpdating ? "Loading…" : "Empty"];
         }
 
-        return group.MovieCount switch
-        {
-            > 0 when group.SeriesCount > 0 => $"M {group.MovieCount.ToString(CultureInfo.InvariantCulture)} / S {group.SeriesCount.ToString(CultureInfo.InvariantCulture)}",
-            > 0 => $"{group.MovieCount.ToString(CultureInfo.InvariantCulture)} movie{Plural(group.MovieCount)}",
-            _ => $"{group.SeriesCount.ToString(CultureInfo.InvariantCulture)} series"
-        };
+        // Two words, not "M 24 / S 24": they sit side by side, or one above the other on a narrow tab.
+        var movies = $"{group.MovieCount.ToString(CultureInfo.InvariantCulture)} movie{Plural(group.MovieCount)}";
+        var series = $"{group.SeriesCount.ToString(CultureInfo.InvariantCulture)} series";
+        return group.MovieCount > 0 && group.SeriesCount > 0 ? [movies, series] : [group.MovieCount > 0 ? movies : series];
     }
 
     private string DayButtonTitle(DateOnly day)

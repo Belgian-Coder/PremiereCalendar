@@ -40,6 +40,25 @@ public sealed class CalendarWeekTests : BunitContext
     }
 
     [Fact]
+    public void CalendarWeek_DayTabNamesMoviesAndSeries()
+    {
+        var day = new DateOnly(2026, 5, 4);
+        PremiereItem Item(int id, PremiereMediaType media) => new()
+        {
+            CanonicalId = $"{media}:{id}", MediaType = media, TmdbId = id, Title = $"Title {id}", PremiereDate = day,
+            Type = media == PremiereMediaType.Series ? PremiereItemType.SeriesPremiere : PremiereItemType.MovieFirstRelease
+        };
+
+        var component = Render<CalendarWeek>(parameters => parameters
+            .Add(x => x.WeekStart, day)
+            .Add(x => x.Items, new[] { Item(1, PremiereMediaType.Movie), Item(2, PremiereMediaType.Series), Item(3, PremiereMediaType.Series) })
+            .Add(x => x.ScoreSource, ScoreSource.Tmdb));
+
+        var monday = component.FindAll(".day-jump-count")[0];
+        Assert.Equal(["1 movie", "2 series"], monday.QuerySelectorAll("span").Select(span => span.TextContent.Trim()));
+    }
+
+    [Fact]
     public void CalendarWeek_GroupsPremieresIntoMatchingDay()
     {
         var items = new[]

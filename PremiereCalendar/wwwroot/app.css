@@ -1507,8 +1507,11 @@ html[data-density="comfortable"] .premiere-card {
 }
 
 .day-jump-count {
+    display: grid;
+    justify-items: center;
+    line-height: 1.25;
     padding: 0.12rem 0.34rem;
-    border-radius: 999px;
+    border-radius: 8px;
     background: rgba(20, 125, 115, 0.1);
     color: #48545f;
     font-size: 0.68rem;
