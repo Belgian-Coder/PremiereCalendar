@@ -65,6 +65,22 @@ public sealed class EnrichmentReliabilityTests
     }
 
     [Fact]
+    public async Task ScoreBackfill_KeepsTitlesThatDifferOutsideAsciiApart()
+    {
+        var rottenTomatoes = new FakeRottenTomatoesClient
+        {
+            GetScores = (_, title, _, _, _, _) => Task.FromResult(new RottenTomatoesScores(title == "Home" ? 90 : 10, 50))
+        };
+        var service = CreateScoreBackfillService(null, new FakeOmdbClient(), rottenTomatoes, maxConcurrency: 1);
+        var plain = NewItem("plain", 20, "tt1000020") with { Title = "Home" };
+        var other = NewItem("other", 21, "tt1000021") with { Title = "Home \u5bb6" };
+
+        var result = await service.BackfillItemsAsync([plain, other], CancellationToken.None);
+
+        Assert.Equal((90, 10), (result.Items[0].RottenTomatoesScore, result.Items[1].RottenTomatoesScore));
+    }
+
+    [Fact]
     public async Task ScoreBackfill_WithNoImdbIdSkipsProviderLookupsAndPreservesKnownScores()
     {
         var imdb = new FakeImdbRatingsStore();

@@ -8,7 +8,7 @@ namespace PremiereCalendar.Services;
 
 public sealed partial class ScoreBackfillService
 {
-    [GeneratedRegex("[^a-z0-9]+")]
+    [GeneratedRegex("[^\\p{L}\\p{M}\\p{N}]+")]
     private static partial Regex NonAlphaNumericRegex();
 
     [GeneratedRegex("\\s+")]
