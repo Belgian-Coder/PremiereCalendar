@@ -257,5 +257,19 @@ $null = Complete-ReleaseActivation $lostContext $lostRequest
 Assert-Speed ((Read-Json (Join-Path $lostContext.Installed 'activation.json')).StackFileVersion -eq 33) 'The applied update was not completed from the live state.'
 Remove-Item Function:\Invoke-ReleaseApi
 
+# --- Initialize-Release: no secret as required setting, scanner images pinned by digest
+function Invoke-InitializePlan([string] $Key) {
+    $text = (& $pwshExe -NoProfile -File (Join-Path $root 'eng/release/Initialize-Release.ps1') -Version 9.9.9 -ExpectedOldVersion 9.9.8 `
+        -ExpectedOldDigest ('sha256:' + ('a' * 64)) -ExpectedStackRevision 1 -BundleRoot (Join-Path $work 'init') -RequiredSettingKey $Key -RequiredSettingValue x -WhatIf 2>&1) -join "`n"
+    [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text }
+}
+Assert-Speed ((Invoke-InitializePlan 'Sources.Trakt.Enabled').Exit -eq 0) 'An ordinary required setting was refused.'
+foreach ($secret in 'Sources.Tmdb.BearerToken', 'Sources.Simkl.ClientSecret', 'Sources.Omdb.ApiKey', 'Sources.Trakt.ClientId') {
+    $plan = Invoke-InitializePlan $secret
+    Assert-Speed ($plan.Exit -ne 0 -and $plan.Text -match 'looks like a secret') "The secret setting $secret was accepted."
+}
+$initialize = Get-Content -LiteralPath (Join-Path $root 'eng/release/Initialize-Release.ps1') -Raw
+Assert-Speed ([regex]::Matches($initialize, "'(aquasec/trivy|anchore/syft):[^'@]+@sha256:[0-9a-f]{64}'").Count -eq 2) 'The scanner images are not pinned by digest.'
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."

@@ -81,8 +81,8 @@ param(
     [string] $ComposeRoot,
     [string] $PortainerApiScript,
     [switch] $Postgres19Candidate,
-    [string] $TrivyImage = 'aquasec/trivy:0.76.2',
-    [string] $SyftImage = 'anchore/syft:v1.57.2'
+    [ValidatePattern('@sha256:[0-9a-f]{64}$')][string] $TrivyImage = 'aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb',
+    [ValidatePattern('@sha256:[0-9a-f]{64}$')][string] $SyftImage = 'anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -100,6 +100,8 @@ if ([string]::IsNullOrWhiteSpace($PrivateBackupRoot)) { $PrivateBackupRoot = $de
 if ([string]::IsNullOrWhiteSpace($NasReleaseRoot)) { $NasReleaseRoot = $defaults.NasReleaseRoot }
 if ([string]::IsNullOrWhiteSpace($ComposeRoot)) { $ComposeRoot = $defaults.ComposeRoot }
 if ([string]::IsNullOrWhiteSpace($PortainerApiScript)) { $PortainerApiScript = $defaults.PortainerApi }
+# The required setting's name and value are written to the public release records.
+if ($RequiredSettingKey -match '(key|secret|token|password|pwd|credential|clientid|connectionstring)$') { throw "-RequiredSettingKey '$RequiredSettingKey' looks like a secret; its value would be published in the release records." }
 if (($RequiredSettingKey -eq '') -ne ($RequiredSettingValue -eq '')) { throw '-RequiredSettingKey and -RequiredSettingValue must be given together.' }
 
 if ($SubnetOctet -eq 0) {
