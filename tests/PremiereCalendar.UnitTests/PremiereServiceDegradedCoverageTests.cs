@@ -687,6 +687,23 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(moved, Assert.Single(partial.Items).PremiereDate);
     }
 
+    [Fact]
+    public async Task AWeekWithAnUncheckedFirstEpisodeDateIsNotSavedAsComplete()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        var filters = new CalendarFilters { ShowMovies = false };
+        // The season lookup of this show fails.
+        var tmdb = new FakeTmdbClient { TvItems = [new() { Id = 903, Name = "Unchecked show", FirstAirDate = date.ToString("yyyy-MM-dd") }] };
+        tmdb.TvDetailsById[903] = new TmdbDetailsWithExtras { Id = 903, EpisodeRunTime = [47] };
+        var clock = new ItemCacheClock();
+
+        await DegradedFinalAsync(CreateService(tmdb, calendarCache: files.CreateCache(),
+            itemEnrichmentCache: ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock)), date, filters: filters);
+
+        Assert.NotEqual(CalendarCacheCompleteness.Complete, (await files.ReadAsync(date, filters)).Metadata.Completeness);
+    }
+
     private static async Task<PremiereLoadProgress> DegradedFinalAsync(PremiereService service, DateOnly date,
         bool forceRefresh = false, CalendarFilters? filters = null)
     {

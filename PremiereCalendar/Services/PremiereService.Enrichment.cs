@@ -752,7 +752,9 @@ public sealed partial class PremiereService
                 started, generationChanged ? "metadata_generation_changed" : !validation.Successful ? "validation_unverified" : "checked_date",
                 itemId: tmdbId, mediaType: PremiereMediaType.Series);
             session.RememberFirstEpisodeDate(identity, key.Generation, validation);
-            if (!validation.Successful && pendingInvalidation) session.MarkDiscoveryUnverified(PremiereMediaType.Series);
+            // Without any checked date the card may be on the wrong day, so the week must be looked at again.
+            if (!validation.Successful && (pendingInvalidation || cached?.Metadata?.FirstEpisodeDate is null))
+                session.MarkDiscoveryUnverified(PremiereMediaType.Series);
             return validation.Date ?? (validation.Successful ? null : cached?.Metadata?.FirstEpisodeDate);
         }
         var uncached = await ValidateFirstEpisodeDateAsync(tmdbId, cancellationToken, forceRefresh);
