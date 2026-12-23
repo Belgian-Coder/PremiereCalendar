@@ -145,6 +145,8 @@ public sealed record ItemEnrichmentRatings(
     public bool ExternalRequired { get; init; } = true;
     public bool TomatoesRequired { get; init; } = true;
     public DateTimeOffset? ExternalFetchedUtc { get; init; }
+    // Older than ExternalFetchedUtc when a saved OMDb answer was used; Rotten Tomatoes read since then wins over it.
+    public DateTimeOffset? ExternalAnsweredUtc { get; init; }
     public DateTimeOffset? TomatoesFetchedUtc { get; init; }
     public ItemEnrichmentRatingValues? ExternalValues { get; init; }
     public ItemEnrichmentRatingValues? TomatoesValues { get; init; }

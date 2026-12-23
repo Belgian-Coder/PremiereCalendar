@@ -853,7 +853,7 @@ public sealed partial class PremiereService
         {
             ImdbScore = ratings.ImdbScore ?? item.ImdbScore,
             ImdbVoteCount = ratings.ImdbVoteCount ?? item.ImdbVoteCount,
-            RottenTomatoesScore = ratings.RottenTomatoesScore ?? rottenTomatoesScores.CriticScore ?? item.RottenTomatoesScore,
+            RottenTomatoesScore = ratings.CriticBeside(rottenTomatoesScores.CriticScore) ?? item.RottenTomatoesScore,
             RottenTomatoesAudienceScore = ratings.RottenTomatoesAudienceScore ?? rottenTomatoesScores.AudienceScore ?? item.RottenTomatoesAudienceScore,
             MetacriticScore = ratings.MetacriticScore ?? item.MetacriticScore,
             Overview = CoalesceText(item.Overview, ratings.Plot),

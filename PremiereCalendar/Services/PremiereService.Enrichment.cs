@@ -338,7 +338,7 @@ public sealed partial class PremiereService
             TmdbVoteCount = item.VoteCount,
             ImdbScore = ratings.ImdbScore,
             ImdbVoteCount = ratings.ImdbVoteCount,
-            RottenTomatoesScore = ratings.RottenTomatoesScore ?? rottenTomatoesScores.CriticScore,
+            RottenTomatoesScore = ratings.CriticBeside(rottenTomatoesScores.CriticScore),
             RottenTomatoesAudienceScore = ratings.RottenTomatoesAudienceScore ?? rottenTomatoesScores.AudienceScore,
             MetacriticScore = ratings.MetacriticScore,
             DateSemantics = dateSemantics,
@@ -559,7 +559,7 @@ public sealed partial class PremiereService
                 TmdbVoteCount = item.VoteCount,
                 ImdbScore = ratings.ImdbScore,
                 ImdbVoteCount = ratings.ImdbVoteCount,
-                RottenTomatoesScore = ratings.RottenTomatoesScore ?? rottenTomatoesScores.CriticScore,
+                RottenTomatoesScore = ratings.CriticBeside(rottenTomatoesScores.CriticScore),
                 RottenTomatoesAudienceScore = ratings.RottenTomatoesAudienceScore ?? rottenTomatoesScores.AudienceScore,
                 MetacriticScore = ratings.MetacriticScore,
                 DateSemantics = new PremiereDateSemantics(
@@ -899,7 +899,7 @@ public sealed partial class PremiereService
                 if (outcome.Successful) attempt.ExternalSucceeded = true;
                 else attempt.RatingsFailed = true;
             }
-            var omdbRatings = _ratingMapper.Map(omdbItem);
+            var omdbRatings = _ratingMapper.Map(omdbItem) with { AnsweredUtc = omdbItem?.SavedAtUtc };
             var merged = MergeExternalRatings(dataset, omdbRatings);
             if (attempt is not null)
             {

@@ -211,7 +211,7 @@ public sealed partial class PremiereService
         return item with
         {
             ImdbScore = ratings.ImdbScore, ImdbVoteCount = ratings.ImdbVoteCount,
-            RottenTomatoesScore = ratings.RottenTomatoesScore ?? tomatoes.CriticScore,
+            RottenTomatoesScore = ratings.CriticBeside(tomatoes.CriticScore),
             RottenTomatoesAudienceScore = ratings.RottenTomatoesAudienceScore ?? tomatoes.AudienceScore,
             MetacriticScore = ratings.MetacriticScore
         };
@@ -652,7 +652,9 @@ public sealed partial class PremiereService
             var tomatoesFetched = TomatoesSucceeded ? now
                 : previous?.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year) != true ? null
                 : previous.ProviderFreshnessTracked ? previous.TomatoesFetchedUtc : previousRatingsFetchedUtc;
-            var tomatoScores = ItemEnrichmentRatingsMerger.Combine(external, externalFetched, tomatoes, tomatoesFetched);
+            var externalAnswered = ExternalSucceeded ? ExternalProviderResult?.AnsweredUtc
+                : previous?.MatchesImdb(item.ImdbId) == true ? previous.ExternalAnsweredUtc : null;
+            var tomatoScores = ItemEnrichmentRatingsMerger.Combine(external, externalAnswered ?? externalFetched, tomatoes, tomatoesFetched);
             return new(dataset?.ImdbScore ?? external?.ImdbScore, dataset?.ImdbScore is not null ? dataset.ImdbVoteCount : external?.ImdbVoteCount,
                 tomatoScores.Critic, tomatoScores.Audience, external?.MetacriticScore,
                 item.ImdbId, item.WikidataId, item.Title, item.PremiereDate.Year)
@@ -660,7 +662,7 @@ public sealed partial class PremiereService
                 ProviderFreshnessTracked = true, ExternalValues = external, TomatoesValues = tomatoes,
                 ExternalRequired = !ExternalNotRequired, TomatoesRequired = !TomatoesNotRequired,
                 DatasetRequired = DatasetRequired, Dataset = dataset,
-                ExternalFetchedUtc = externalFetched, TomatoesFetchedUtc = tomatoesFetched
+                ExternalFetchedUtc = externalFetched, ExternalAnsweredUtc = externalAnswered, TomatoesFetchedUtc = tomatoesFetched
             };
         }
     }

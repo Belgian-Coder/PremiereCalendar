@@ -146,10 +146,37 @@ public sealed partial class PremiereServiceTests
         Assert.Equal((routine, forced), (omdb.Routine, omdb.Forced));
     }
 
+    [Fact]
+    public async Task ASavedOmdbScoreDoesNotHideARottenTomatoesScoreReadSince()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var filters = new CalendarFilters { ShowSeries = false };
+        await CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"),
+            rottenTomatoes: new ComponentTomatoesClient { Result = new(70, 90) }, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: filters);
+        clock.Advance(TimeSpan.FromHours(25));
+        var omdb = new RoutineCountingOmdb { SavedCritic = 60, SavedAtUtc = clock.GetUtcNow().AddDays(-3) };
+        var tomatoes = new ComponentTomatoesClient { Result = new(75, 91) };
+
+        for (var load = 0; load < 2; load++)
+        {
+            var item = Assert.Single(await CreateService(ItemCacheMovie(date), omdb: omdb, rottenTomatoes: tomatoes,
+                itemEnrichmentCache: coordinator).GetPremieresAsync(date, date, TestContext.Current.CancellationToken, filters: filters));
+            Assert.Equal(75, item.RottenTomatoesScore);
+        }
+        Assert.Equal(1, omdb.Routine);
+        Assert.Equal(1, tomatoes.Calls);
+    }
+
     private sealed class RoutineCountingOmdb : IOmdbClient
     {
         public int Routine;
         public int Forced;
+        public int? SavedCritic;
+        public DateTimeOffset? SavedAtUtc;
 
         public Task<OmdbItem?> GetByImdbIdAsync(string imdbId, CancellationToken cancellationToken, bool forceRefresh = false)
         {
@@ -160,7 +187,11 @@ public sealed partial class PremiereServiceTests
         public Task<ProviderRefreshResult<OmdbItem?>> RefreshByImdbIdAsync(string imdbId, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref Routine);
-            return Task.FromResult(new ProviderRefreshResult<OmdbItem?>(new OmdbItem { Response = "True", ImdbRating = "7.2" }, true));
+            return Task.FromResult(new ProviderRefreshResult<OmdbItem?>(new OmdbItem
+            {
+                Response = "True", ImdbRating = "7.2", SavedAtUtc = SavedAtUtc,
+                Ratings = SavedCritic is { } critic ? [new() { Source = "Rotten Tomatoes", Value = $"{critic}%" }] : []
+            }, true));
         }
     }
 

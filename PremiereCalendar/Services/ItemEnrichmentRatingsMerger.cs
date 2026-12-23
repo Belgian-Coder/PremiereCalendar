@@ -94,7 +94,8 @@ internal static class ItemEnrichmentRatingsMerger
             && datasetRequired == accepted.DatasetRequired)
             return incoming with { RatingsJson = null, RatingsFetchedUtc = null };
         var tomatoesOwner = tomatoesIncoming ? proposed : acceptedTomatoesMatches ? accepted : proposed;
-        var (critic, audience) = Combine(external, externalClock, tomatoes, tomatoesClock);
+        var externalAnswered = externalIncoming ? proposed.ExternalAnsweredUtc : acceptedExternalMatches ? accepted.ExternalAnsweredUtc : null;
+        var (critic, audience) = Combine(external, externalAnswered ?? externalClock, tomatoes, tomatoesClock);
         // Keep an accepted manual aggregate until its owning component is
         // actually refreshed; a different provider cannot erase that repair.
         if ((!externalIncoming && !tomatoesIncoming && acceptedExternalMatches && acceptedTomatoesMatches)
@@ -121,7 +122,7 @@ internal static class ItemEnrichmentRatingsMerger
                 && (datasetIncoming || !datasetRequired))
         {
             ProviderFreshnessTracked = true, ExternalValues = external, TomatoesValues = tomatoes,
-            ExternalFetchedUtc = externalClock, TomatoesFetchedUtc = tomatoesClock,
+            ExternalFetchedUtc = externalClock, ExternalAnsweredUtc = externalAnswered, TomatoesFetchedUtc = tomatoesClock,
             ExternalRequired = externalRequired, TomatoesRequired = tomatoesRequired,
             DatasetRequired = datasetRequired, Dataset = dataset
         };

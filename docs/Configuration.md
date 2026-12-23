@@ -96,7 +96,7 @@ OMDb is disabled by default. Enable it from the Settings page only when an API k
 
 When disabled, Rotten Tomatoes and Metacritic show as `n/a`, OMDb plot/poster fallback is skipped, and the app still uses TMDb and local IMDb dataset scores normally.
 
-OMDb responses are cached in PostgreSQL. The daily score refresh asks OMDb again only when the saved answer is old enough for its release date: daily in the week around the release, every 3 days up to 30 days after it (and when the date is unknown or OMDb does not know the title yet), weekly up to a year and for titles more than a week ahead, and every 30 days after that. "Refresh sources" and "Backfill recent scores" always ask. If OMDb reports a limit or quota problem, the app records a cooldown and serves stale cached data when it has it.
+OMDb responses are cached in PostgreSQL. The daily score refresh asks OMDb again only when the saved answer is old enough for its release date: daily in the week around the release, every 3 days up to 30 days after it (and when the date is unknown or OMDb does not know the title yet), weekly up to a year and for titles more than a week ahead, and every 30 days after that. "Refresh sources" and "Backfill recent scores" always ask, and so does the warmup when `StaleOnlyRemoteRefresh` is off. If OMDb reports a limit or quota problem, the app records a cooldown and serves stale cached data when it has it.
 
 ## IMDb Ratings Dataset
 

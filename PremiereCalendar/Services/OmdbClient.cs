@@ -399,7 +399,7 @@ public sealed class OmdbClient : IOmdbClient
             && _timeProvider.GetUtcNow() - saved.CachedAtUtc < ScoresStayFor(saved.Item))
         {
             ProviderOutcomeDiagnostics.Record(_telemetry, "omdb", saved.Item.Response == "False" ? "absent" : "completed", "cached_response", true);
-            return new(saved.Item, true);
+            return new(saved.Item with { SavedAtUtc = saved.CachedAtUtc }, true);
         }
         return await GetByImdbIdWithStatusAsync(imdbId, cancellationToken, forceRefresh: true);
     }

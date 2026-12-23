@@ -4,6 +4,10 @@ namespace PremiereCalendar.Models;
 
 public sealed record OmdbItem
 {
+    // Set when a saved answer stands in for a new lookup: when OMDb really gave it.
+    [JsonIgnore]
+    public DateTimeOffset? SavedAtUtc { get; init; }
+
     [JsonPropertyName("Response")]
     public string? Response { get; init; }
 
@@ -48,4 +52,10 @@ public sealed record ExternalRatings(
     int? ImdbVoteCount = null,
     int? MetacriticScore = null,
     string? Plot = null,
-    int? RottenTomatoesAudienceScore = null);
+    int? RottenTomatoesAudienceScore = null)
+{
+    public DateTimeOffset? AnsweredUtc { get; init; }
+
+    // A score read from Rotten Tomatoes just now beats the one in a saved OMDb answer.
+    public int? CriticBeside(int? direct) => AnsweredUtc is null ? RottenTomatoesScore ?? direct : direct ?? RottenTomatoesScore;
+}
