@@ -1727,7 +1727,54 @@ public sealed partial class PremiereServiceTests
         Assert.Empty(tmdb.TvCalls);
         Assert.NotEmpty(tmdb.MovieCalls);
         Assert.Contains(progress, update => update.FromCache && update.Items.Any(item => item.Title == "Cached Series"));
-        Assert.Contains(cache.SetCalls, call => call.CacheKey == seriesKey);
+        // The series week was not fetched, so it keeps its own saving time.
+        Assert.DoesNotContain(cache.SetCalls, call => call.CacheKey == seriesKey);
+    }
+
+    [Fact]
+    public async Task AFailedMovieFetchFromTheAllViewLeavesTheSeriesWeekAlone()
+    {
+        var start = new DateOnly(2026, 5, 4);
+        var end = new DateOnly(2026, 5, 10);
+        var filters = new CalendarFilters { ShowSeries = true, ShowMovies = true };
+        var seriesKey = CacheKeyForPageMode(filters, CalendarPageMode.Series);
+        var cache = new FakeCalendarCache();
+        cache.ItemsByKey[(start, end, seriesKey)] =
+        [
+            new PremiereItem
+            {
+                CanonicalId = "series:101",
+                Type = PremiereItemType.SeriesPremiere,
+                MediaType = PremiereMediaType.Series,
+                TmdbId = 101,
+                Title = "Cached Series",
+                PremiereDate = start,
+                OriginalLanguage = "en"
+            }
+        ];
+        var tmdb = new FakeTmdbClient
+        {
+            MovieDetailExceptions = { [201] = new HttpRequestException("down") },
+            MovieItems =
+            [
+                new TmdbMovieDiscoverItem
+                {
+                    Id = 201,
+                    Title = "Fresh Movie",
+                    OriginalTitle = "Fresh Movie",
+                    ReleaseDate = "2026-05-05",
+                    PrimaryReleaseDate = "2026-05-05",
+                    OriginalLanguage = "en"
+                }
+            ]
+        };
+        var service = CreateService(tmdb, calendarCache: cache);
+
+        await service.GetPremieresAsync(start, end, CancellationToken.None, filters: filters);
+
+        Assert.DoesNotContain(seriesKey, cache.PartialKeys);
+        Assert.DoesNotContain(cache.SetCalls, call => call.CacheKey == seriesKey);
+        Assert.NotEmpty(cache.PartialKeys);
     }
 
     [Fact]
@@ -4866,6 +4913,22 @@ public sealed partial class PremiereServiceTests
         public Dictionary<(DateOnly Start, DateOnly End, string CacheKey), IReadOnlyList<PremiereItem>> ItemsByKey { get; } = [];
         public Dictionary<(DateOnly Start, DateOnly End, string CacheKey), IReadOnlyList<PremiereItem>> ExpiredItemsByKey { get; } = [];
         public List<CacheSetCall> SetCalls { get; } = [];
+        public List<string> PartialKeys { get; } = [];
+
+        public Task SetPartialWeekAsync(DateOnly start, DateOnly end, string cacheKey, IReadOnlyList<PremiereItem> items,
+            CancellationToken cancellationToken)
+        {
+            PartialKeys.Add(cacheKey);
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> SetValidatedPartialWeekAsync(DateOnly start, DateOnly end, string cacheKey,
+            IReadOnlyList<PremiereItem> items, DateTimeOffset refreshStartedUtc, CancellationToken cancellationToken,
+            string? expectedGeneration = null)
+        {
+            PartialKeys.Add(cacheKey);
+            return Task.FromResult(true);
+        }
 
         public Task<IReadOnlyList<PremiereItem>?> GetWeekAsync(
             DateOnly start,

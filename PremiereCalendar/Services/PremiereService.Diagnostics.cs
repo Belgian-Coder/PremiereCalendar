@@ -253,7 +253,8 @@ public sealed partial class PremiereService
     private async Task SavePartialCalendarCacheAsync(
         DateOnly start, DateOnly end, CalendarFilters? filters, PremiereDiscoveryCriteria criteria,
         IReadOnlyList<PremiereItem> items, ProviderWorkResumeState? resumeState, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string?>? baselines = null, DateTimeOffset? refreshStartedUtc = null)
+        IReadOnlyDictionary<string, string?>? baselines = null, DateTimeOffset? refreshStartedUtc = null,
+        PremiereDiscoveryCriteria? fetched = null)
     {
         var timer = Stopwatch.GetTimestamp();
         var exact = baselines is not null && refreshStartedUtc.HasValue;
@@ -274,6 +275,7 @@ public sealed partial class PremiereService
                 {
                     var mediaFilters = FiltersForPageMode(filters, mode);
                     var media = mode == CalendarPageMode.Series ? PremiereMediaType.Series : PremiereMediaType.Movie;
+                    if (!Fetches(fetched, media)) continue;
                     var mediaItems = ApplyRequestedFilters(MergePremiereItems(items.Where(item => item.MediaType == media)), mediaFilters);
                     var key = PremiereDiscoveryCriteria.FromFilters(mediaFilters).CacheKey();
                     if (exact)

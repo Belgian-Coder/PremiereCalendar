@@ -69,7 +69,7 @@ public sealed partial class PremiereService
     private async Task<bool> SaveDegradedCalendarCacheAsync(DateOnly start, DateOnly end, CalendarFilters? filters,
         PremiereDiscoveryCriteria criteria, IReadOnlyList<PremiereItem> items,
         IReadOnlyList<SourceUnavailableNotice> unavailableSources, IReadOnlyDictionary<string, string?> baselines, DateTimeOffset refreshStartedUtc,
-        ProviderWorkResumeState? resumeState, CancellationToken cancellationToken)
+        ProviderWorkResumeState? resumeState, CancellationToken cancellationToken, PremiereDiscoveryCriteria? fetched = null)
     {
         var started = Stopwatch.GetTimestamp();
         var saved = false;
@@ -87,6 +87,7 @@ public sealed partial class PremiereService
                     {
                         var mediaFilters = FiltersForPageMode(filters, mode);
                         var media = mode == CalendarPageMode.Series ? PremiereMediaType.Series : PremiereMediaType.Movie;
+                        if (!Fetches(fetched, media)) continue;
                         var key = PremiereDiscoveryCriteria.FromFilters(mediaFilters).CacheKey();
                         saved &= await _cacheOrchestrator.WriteDegradedAsync(start, end,
                             key, items.Where(item => item.MediaType == media).ToArray(),

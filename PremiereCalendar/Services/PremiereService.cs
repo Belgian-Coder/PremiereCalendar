@@ -576,7 +576,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             {
                 if (ShouldUseSharedMediaCache(criteria))
                 {
-                    await SetSharedMediaCachesAsync(start, end, finalItems, filters, resumeState, cancellationToken);
+                    await SetSharedMediaCachesAsync(start, end, finalItems, filters, fetchCriteria, resumeState, cancellationToken);
                 }
                 else
                 {
@@ -605,13 +605,13 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             if (!itemCacheValidationFailed && finalUpdate.IsDegradedResult && finalUpdate.UnavailableSources.Count > 0)
             {
                 var saved = await SaveDegradedCalendarCacheAsync(start, end, filters, criteria, finalItems,
-                    finalUpdate.UnavailableSources, degradedBaselines, refreshStartedUtc, resumeState, cancellationToken);
+                    finalUpdate.UnavailableSources, degradedBaselines, refreshStartedUtc, resumeState, cancellationToken, fetchCriteria);
                 finalUpdate = WithDegradedCoverage(finalUpdate with { IsDegradedResult = true }, finalUpdate.UnavailableSources, saved);
             }
             else
             {
                 await SavePartialCalendarCacheAsync(start, end, filters, criteria, finalItems, resumeState, cancellationToken,
-                    degradedBaselines, refreshStartedUtc);
+                    degradedBaselines, refreshStartedUtc, fetchCriteria);
             }
             _telemetry.RecordDiagnostic("calendar.cache.incomplete", details: new()
             {
@@ -825,6 +825,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         DateOnly end,
         IReadOnlyList<PremiereItem> finalItems,
         CalendarFilters? filters,
+        PremiereDiscoveryCriteria fetched,
         ProviderWorkResumeState? resumeState,
         CancellationToken cancellationToken)
     {
@@ -837,24 +838,32 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             MergePremiereItems(finalItems.Where(item => item.MediaType == PremiereMediaType.Movie)),
             movieFilters);
 
+        // A media week that came fresh from its cache was not fetched: writing it back would renew its age.
         await PublishCalendarCacheAsync(resumeState, async token =>
         {
-            await _cacheOrchestrator.WriteAsync(start, end,
-                PremiereDiscoveryCriteria.FromFilters(seriesFilters).CacheKey(), seriesItems, token);
-            await _cacheOrchestrator.WriteAsync(start, end,
-                PremiereDiscoveryCriteria.FromFilters(movieFilters).CacheKey(), movieItems, token);
+            if (fetched.IncludeSeries)
+                await _cacheOrchestrator.WriteAsync(start, end,
+                    PremiereDiscoveryCriteria.FromFilters(seriesFilters).CacheKey(), seriesItems, token);
+            if (fetched.IncludeMovies)
+                await _cacheOrchestrator.WriteAsync(start, end,
+                    PremiereDiscoveryCriteria.FromFilters(movieFilters).CacheKey(), movieItems, token);
         }, cancellationToken);
-        await RecordWeekCacheStateAsync(
-            start,
-            PremiereDiscoveryCriteria.FromFilters(seriesFilters).CacheKey(),
-            seriesItems.Count,
-            cancellationToken);
-        await RecordWeekCacheStateAsync(
-            start,
-            PremiereDiscoveryCriteria.FromFilters(movieFilters).CacheKey(),
-            movieItems.Count,
-            cancellationToken);
+        if (fetched.IncludeSeries)
+            await RecordWeekCacheStateAsync(
+                start,
+                PremiereDiscoveryCriteria.FromFilters(seriesFilters).CacheKey(),
+                seriesItems.Count,
+                cancellationToken);
+        if (fetched.IncludeMovies)
+            await RecordWeekCacheStateAsync(
+                start,
+                PremiereDiscoveryCriteria.FromFilters(movieFilters).CacheKey(),
+                movieItems.Count,
+                cancellationToken);
     }
+
+    private static bool Fetches(PremiereDiscoveryCriteria? fetched, PremiereMediaType media)
+        => fetched is null || (media == PremiereMediaType.Series ? fetched.IncludeSeries : fetched.IncludeMovies);
 
     private static Task PublishCalendarCacheAsync(ProviderWorkResumeState? resumeState,
         Func<CancellationToken, Task> publishFiles, CancellationToken cancellationToken)
