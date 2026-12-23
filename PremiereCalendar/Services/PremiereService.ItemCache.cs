@@ -100,6 +100,10 @@ public sealed partial class PremiereService
         // Replace the streamed discovery stub with the verified core row before
         // the source applies its filters and the forced backfill stage runs.
         if (forceRefresh && outcome.Metadata?.CoreMetadataOnly == true) return result;
+        // Without its details the runtime is unknown and the runtime filter leaves the movie out,
+        // so the week must be looked at again.
+        if (result.RuntimeMinutes is null && requestedMovieCriteria is { RuntimeMinMinutes: > 0 } && !session.MetadataFresh(identity))
+            session.MarkDiscoveryUnverified(PremiereMediaType.Movie);
         return MovieMatchesKnownCriteria(result, requestedMovieCriteria) ? result : null;
     }
 
