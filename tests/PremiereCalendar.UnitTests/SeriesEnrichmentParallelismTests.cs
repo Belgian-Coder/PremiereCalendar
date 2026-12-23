@@ -157,14 +157,14 @@ public sealed partial class PremiereServiceTests
                 SeriesFilters = { SeriesDateMode = SeriesDateMode.NewSeriesOnly } });
 
     private static PremiereService CreateParallelSeriesService(ITvmazeClient tvmaze, IOmdbClient omdb,
-        IRottenTomatoesClient tomatoes, IArtworkProvider artwork, IWatchmodeClient watchmode)
+        IRottenTomatoesClient tomatoes, IArtworkProvider artwork, IWatchmodeClient watchmode, string? overview = "TMDb series overview")
     {
         var tmdb = new FakeTmdbClient
         {
             TvItems = [new TmdbTvDiscoverItem
             {
                 Id = 9501, Name = "Parallel series", OriginalName = "Parallel original title", FirstAirDate = "2026-08-12",
-                Overview = "TMDb series overview", OriginalLanguage = "en", OriginCountry = ["US"], GenreIds = [18],
+                Overview = overview, OriginalLanguage = "en", OriginCountry = ["US"], GenreIds = [18],
                 VoteAverage = 7.2, VoteCount = 234, BackdropPath = "/series-backdrop.jpg"
             }]
         };
@@ -175,6 +175,22 @@ public sealed partial class PremiereServiceTests
         return new PremiereService(tmdb, omdb, tvmaze, watchmode, new NullCalendarCache(), new TrailerSelector(),
             new RatingMapper(), [artwork], [], Microsoft.Extensions.Options.Options.Create(new TmdbOptions()),
             NullLogger<PremiereService>.Instance, rottenTomatoesClient: tomatoes);
+    }
+
+    [Fact]
+    public async Task SeriesEnrichment_TvmazeDescriptionShowsItsCharactersNotTheirCodes()
+    {
+        var service = CreateParallelSeriesService(
+            new DelegateSeriesTvmazeClient(_ => Task.FromResult<TvmazeShow?>(new TvmazeShow
+                { Name = "Parallel series", Summary = "<p>Tom &amp; Jerry&#39;s <b>new</b>&nbsp;show</p>" })),
+            new DelegateOmdbClient((_, _, _) => Task.FromResult<OmdbItem?>(null)),
+            new DelegateRottenTomatoesClient((_, _, _, _, _, _) => Task.FromResult(RottenTomatoesScores.Empty)),
+            new DelegateArtworkProvider((_, _) => Task.FromResult<ArtworkCandidate?>(null)),
+            new DelegateSeriesWatchmodeClient(_ => Task.FromResult<IReadOnlyList<PremiereSource>>([])), overview: null);
+
+        var item = Assert.Single(await SeriesOperation(service, CancellationToken.None));
+
+        Assert.Equal("Tom & Jerry's new show", item.Overview);
     }
 
     private sealed class DelegateSeriesTvmazeClient(Func<CancellationToken, Task<TvmazeShow?>> lookup) : ITvmazeClient

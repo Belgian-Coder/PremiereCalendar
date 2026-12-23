@@ -1743,8 +1743,9 @@ public sealed partial class PremiereService
             return null;
         }
 
-        var withoutTags = HtmlTagRegex().Replace(value, " ");
-        return WhitespaceRunRegex().Replace(withoutTags, " ").Trim();
+        // Decode after the tags are gone, so that "&lt;3" stays text.
+        var text = System.Net.WebUtility.HtmlDecode(HtmlTagRegex().Replace(value, " "));
+        return WhitespaceRunRegex().Replace(text, " ").Trim();
     }
 
     // An older show with the same title must not lend its network, link or picture to a new one.
