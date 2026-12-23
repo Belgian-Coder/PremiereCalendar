@@ -4405,6 +4405,7 @@ public sealed partial class PremiereServiceTests
         public int MaxConcurrentMovieDiscoveries => _maxConcurrentMovieDiscoveries;
         public Dictionary<(PremiereMediaType MediaType, string Source, string ExternalId), int?> FindResults { get; } = [];
         public Dictionary<(PremiereMediaType MediaType, string Source, string ExternalId), Exception> FindExceptions { get; } = [];
+        public Exception? MovieDiscoveryException { get; init; }
 
         public Task<IReadOnlyList<TmdbTvDiscoverItem>> DiscoverTvAsync(
             DateOnly start,
@@ -4470,6 +4471,7 @@ public sealed partial class PremiereServiceTests
             bool forceRefresh = false)
         {
             MovieCalls.Add(new DiscoverCall(filters, forceRefresh));
+            if (MovieDiscoveryException is not null) throw MovieDiscoveryException;
             var active = Interlocked.Increment(ref _activeMovieDiscoveries);
             var currentMax = Volatile.Read(ref _maxConcurrentMovieDiscoveries);
             while (active > currentMax)

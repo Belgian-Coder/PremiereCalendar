@@ -482,7 +482,8 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
                         end);
                 }
 
-                yield return fallbackUpdate;
+                // Shown in place of a failed load, so neither the page nor a background job may count it as loaded.
+                yield return fallbackUpdate with { HasSourceErrors = true };
                 yield break;
             }
 

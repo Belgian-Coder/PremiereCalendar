@@ -129,6 +129,21 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(1, scheduler.EnqueueCount);
     }
 
+    [Fact]
+    public async Task AnOldWeekShownBecauseEverySourceFailedSaysSo()
+    {
+        var start = new DateOnly(2026, 10, 26);
+        var tmdb = new FakeTmdbClient { MovieDiscoveryException = new ExternalApiException("TMDb is down.") };
+        var service = CreateService(tmdb, calendarCache: new FakeCalendarCache { ExpiredItems = ReliabilityItems(start, 2) });
+
+        PremiereLoadProgress? final = null;
+        await foreach (var update in service.StreamCoreAsync(start, start.AddDays(6), filters: new CalendarFilters { ShowSeries = false },
+            cancellationToken: TestContext.Current.CancellationToken))
+            if (update.IsFinal) final = update;
+
+        Assert.True(final is { IsStaleCache: true, HasSourceErrors: true });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

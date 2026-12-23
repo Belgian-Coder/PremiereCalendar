@@ -58,7 +58,8 @@ public static class ProviderClientServiceExtensions
             AddUserAgent(client);
         }).ConfigureProviderTransport()
             .AddHttpMessageHandler(sp => sp.GetRequiredService<AdaptiveProviderHandlerFactory>()
-            .Create("trakt", 2, TimeSpan.FromSeconds(30)));
+            .Create("trakt", 2, TimeSpan.FromSeconds(30)))
+            .FollowRedirectsWithoutKeys();
         services.AddHttpClient<ITheTvdbClient, TheTvdbClient>((sp, client) =>
             ConfigureAdaptiveJson(client, sp.GetRequiredService<IOptions<TheTvdbOptions>>().Value.BaseUrl))
             .ConfigureProviderTransport()
@@ -98,7 +99,7 @@ public static class ProviderClientServiceExtensions
             var timeout = TimeSpan.FromSeconds(Math.Clamp(
                 sp.GetRequiredService<IOptions<WatchmodeOptions>>().Value.RequestTimeoutSeconds, 5, 120));
             return sp.GetRequiredService<AdaptiveProviderHandlerFactory>().Create("watchmode", 2, timeout);
-        });
+        }).FollowRedirectsWithoutKeys();
         services.AddHttpClient<ISimklClient, SimklClient>((sp, client) =>
         {
             var options = sp.GetRequiredService<IOptions<SimklOptions>>().Value;
@@ -110,7 +111,7 @@ public static class ProviderClientServiceExtensions
             var timeout = TimeSpan.FromSeconds(Math.Clamp(
                 sp.GetRequiredService<IOptions<SimklOptions>>().Value.RequestTimeoutSeconds, 5, 120));
             return sp.GetRequiredService<AdaptiveProviderHandlerFactory>().Create("simkl", 2, timeout, deferFinalThrottle: true);
-        });
+        }).FollowRedirectsWithoutKeys();
         services.AddHttpClient<FileImageCache>(client =>
         {
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*"));
@@ -161,6 +162,17 @@ public static class ProviderClientServiceExtensions
         PooledConnectionLifetime = ProviderHandlerLifetime
         // Cookies keep SocketsHttpHandler's default (enabled), as the clients behaved before this transport was introduced.
     };
+
+    // For the providers that take a key in their own header: .NET would repeat that header to any redirect target.
+    // Add this last, so the handler sits next to the network.
+    private static IHttpClientBuilder FollowRedirectsWithoutKeys(this IHttpClientBuilder builder) => builder
+        .ConfigurePrimaryHttpMessageHandler(() =>
+        {
+            var handler = CreateProviderPrimaryHandler();
+            handler.AllowAutoRedirect = false;
+            return handler;
+        })
+        .AddHttpMessageHandler(() => new KeyedRedirectHandler());
 
     private static void ConfigureAdaptiveJson(HttpClient client, string baseUrl)
     {
