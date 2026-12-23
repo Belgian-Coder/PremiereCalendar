@@ -70,6 +70,8 @@ public sealed class ImdbDatasetImporterTests : IDisposable
     }
 
     [Theory]
+    [InlineData("tconst\taverageRating\tnumVotes\nnm0000001\t7.6\t10\nnm0000002\t7.6\t10\nnm0000003\t7.6\t10\n")]
+    [InlineData("nconst\tbirthYear\tdeathYear\ntt0000001\t7.6\t10\ntt0000002\t7.6\t10\ntt0000003\t7.6\t10\n")]
     [InlineData("tconst\taverageRating\tnumVotes\n")]
     [InlineData("tconst\tnumVotes\taverageRating\ntt0000001\tmany\t7.6\n")]
     [InlineData("tconst\taverageRating\tnumVotes\ntt0000001\t7.6\t10\n")]

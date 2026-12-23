@@ -42,6 +42,19 @@ public sealed class ImdbDatasetRefreshServiceTests
         Assert.Equal(expectedImports, importer.Count);
     }
 
+    [Fact]
+    public async Task AFailedImportFailsTheJob()
+    {
+        var service = Service(48, new FailingImporter(), new RecordingClock());
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.ImportIfDueAsync(CancellationToken.None));
+    }
+
+    private sealed class FailingImporter : IImdbDatasetImporter
+    {
+        public Task<int> ImportRatingsAsync(CancellationToken cancellationToken) => throw new InvalidDataException("broken");
+    }
+
     private static ImdbDatasetRefreshService Service(double? ageHours, IImdbDatasetImporter importer, TimeProvider clock, bool refreshOnStartup = false, string? lastError = null)
         => new(importer, new StateStore(ageHours is { } age ? Now.AddHours(-age) : null, lastError),
             new Monitor(new() { RefreshOnStartup = refreshOnStartup, StartupDelaySeconds = 0 }), clock, NullLogger<ImdbDatasetRefreshService>.Instance);

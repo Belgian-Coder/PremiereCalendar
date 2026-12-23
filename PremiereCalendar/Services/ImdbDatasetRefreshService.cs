@@ -95,7 +95,8 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
         if (_databaseState is not null) await _databaseState.WaitUntilHealthyAsync(cancellationToken);
         if (_workScheduler is null)
         {
-            await ImportIfDueAsync(cancellationToken);
+            try { await ImportIfDueAsync(cancellationToken); }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested) { /* Recorded; the next wake tries again. */ }
             return;
         }
 
@@ -167,6 +168,8 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
                 _timeProvider.GetUtcNow(),
                 _timeProvider.GetElapsedTime(startedTimestamp),
                 CancellationToken.None);
+            // The work queue must see the failure, or it shows the job as completed.
+            throw;
         }
     }
 
