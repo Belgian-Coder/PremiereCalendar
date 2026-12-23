@@ -109,6 +109,29 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task ATmdbThatCannotAnswerIsNotAnUnmatchedTitleAndDoesNotDropTheOthers()
+    {
+        var date = new DateOnly(2026, 11, 3);
+        var tmdb = new FakeTmdbClient();
+        tmdb.FindExceptions[(PremiereMediaType.Series, "imdb_id", "tt0000780")] = new ExternalApiException("TMDb failed with 502.",
+            new HttpRequestException("502", null, System.Net.HttpStatusCode.BadGateway));
+        tmdb.TvDetailsById[952] = new TmdbDetailsWithExtras { Id = 952, Name = "Known show", EpisodeRunTime = [45] };
+        tmdb.SeasonOneEpisodeOneDatesById[952] = date;
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Series, date, "Unanswered show", null, "tt0000780", null, "Fixture feed"),
+                new ExternalPremiereCandidate(PremiereMediaType.Series, date, "Known show", 952, null, null, "Fixture feed")]
+        };
+        var service = CreateService(tmdb, discoveryProviders: [feed]);
+
+        var updates = await CollectStreamAsync(service, date, date, new CalendarFilters { ShowMovies = false });
+
+        var final = Assert.Single(updates, update => update.IsFinal);
+        Assert.True(final.HasSourceErrors);
+        Assert.Contains(final.Items, item => item.TmdbId == 952);
+    }
+
+    [Fact]
     public async Task OrdinaryUnmatchedExternalIdStillBecomesAnUnverifiedCard()
     {
         var date = new DateOnly(2026, 11, 3);

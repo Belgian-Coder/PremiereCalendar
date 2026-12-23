@@ -1033,7 +1033,9 @@ public sealed class TmdbClient : ITmdbClient
                     var retryAt = ProviderFailure.FromResponse(response, DateTimeOffset.UtcNow).RetryAtUtc ?? DateTimeOffset.UtcNow.AddMinutes(1);
                     throw new ExternalApiException(failure, new ProviderRetryAfterException("tmdb", retryAt, response.StatusCode));
                 }
-                throw new ExternalApiException(failure);
+                throw response.StatusCode >= System.Net.HttpStatusCode.InternalServerError
+                    ? new ExternalApiException(failure, new HttpRequestException(failure, null, response.StatusCode))
+                    : new ExternalApiException(failure);
             }
 
             var value = await ReadJsonContentAsync<T>(response.Content, cancellationToken);

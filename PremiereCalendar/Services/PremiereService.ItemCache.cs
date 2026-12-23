@@ -493,10 +493,14 @@ public sealed partial class PremiereService
     private bool ForceDiscoveryRefresh(bool requested) => requested || _itemCacheSession.Value?.ForceDiscoveryRefresh == true
             || ProviderRefreshScope.Current?.ForceDiscoveryRefresh == true;
 
-    private async Task PrepareExternalItemEnrichmentAsync(IReadOnlyList<ExternalPremiereCandidate> candidates,
+    /// <returns>The candidates whose lookup failed, so that each is handled for itself and not asked twice.</returns>
+    private async Task<IReadOnlyDictionary<ExternalPremiereCandidate, ExternalApiException>> PrepareExternalItemEnrichmentAsync(
+        IReadOnlyList<ExternalPremiereCandidate> candidates,
         bool forceRefresh, IReadOnlyDictionary<string, PremiereItem> cachedEnrichment, CancellationToken cancellationToken)
     {
-        if (_itemCacheSession.Value is not { } session) return;
+        var failed = new System.Collections.Concurrent.ConcurrentDictionary<ExternalPremiereCandidate, ExternalApiException>(
+            ReferenceEqualityComparer.Instance);
+        if (_itemCacheSession.Value is not { } session) return failed;
         // Reserve supplied IDs before debut-date validation. Resolve the remaining
         // candidates together, then reserve that cohort before detail enrichment.
         await session.PrepareAsync(candidates.Where(candidate => candidate.TmdbId is > 0)
@@ -511,10 +515,16 @@ public sealed partial class PremiereService
                 var id = await ResolveCandidateTmdbIdAsync(candidate, cancellationToken, forceRefresh);
                 return id is > 0 ? new ItemEnrichmentIdentity(candidate.MediaType, id.Value) : null;
             }
+            catch (ExternalApiException ex)
+            {
+                failed[candidate] = ex;
+                return null;
+            }
             finally { gate.Release(); }
         }));
         await session.PrepareAsync(identities.Where(identity => identity is not null).Select(identity => identity!),
             cachedEnrichment.Values, cancellationToken);
+        return failed;
     }
 
     private IDisposable UseItemCacheSession(ItemEnrichmentCacheCoordinator.ItemEnrichmentSession? session)

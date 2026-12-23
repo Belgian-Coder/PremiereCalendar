@@ -247,13 +247,14 @@ public sealed partial class PremiereService
         [EnumeratorCancellation] CancellationToken cancellationToken,
         System.Collections.Concurrent.ConcurrentQueue<Exception>? resolutionFailures = null)
     {
-        await PrepareExternalItemEnrichmentAsync(candidates, forceRefresh, cachedEnrichment, cancellationToken);
+        var failedLookups = await PrepareExternalItemEnrichmentAsync(candidates, forceRefresh, cachedEnrichment, cancellationToken);
         await foreach (var mappedBatch in MapInProgressBatchesAsync(
                 candidates,
                 async (candidate, token) =>
                 {
                     try
                     {
+                        if (failedLookups.TryGetValue(candidate, out var failedLookup)) throw failedLookup;
                         return await MapExternalCandidateAsync(
                             candidate, token, forceRefresh, criteria, cachedEnrichment, requestStart, requestEnd);
                     }
@@ -1086,6 +1087,10 @@ public sealed partial class PremiereService
             // Throttling or an open circuit is not evidence that the title is unmatched.
             throw;
         }
+        catch (ExternalApiException ex) when (IsPassingLookupFailure(ex))
+        {
+            throw UnansweredLookup(ex);
+        }
         catch (ExternalApiException ex)
         {
             _logger.LogWarning(
@@ -1169,6 +1174,10 @@ public sealed partial class PremiereService
             // Throttling or an open circuit is not evidence that the ID is unknown.
             throw;
         }
+        catch (ExternalApiException ex) when (IsPassingLookupFailure(ex))
+        {
+            throw UnansweredLookup(ex);
+        }
         catch (ExternalApiException ex)
         {
             _logger.LogWarning(
@@ -1181,6 +1190,17 @@ public sealed partial class PremiereService
             return null;
         }
     }
+
+    // TMDb was not reached, failed on its side or sent a broken answer. A rejection (4xx) is an answer.
+    private static bool IsPassingLookupFailure(ExternalApiException ex) => ex.InnerException switch
+    {
+        HttpRequestException request => request.StatusCode is null or >= System.Net.HttpStatusCode.InternalServerError,
+        System.Text.Json.JsonException or InvalidDataException or IOException => true,
+        _ => false
+    };
+
+    private static ExternalApiException UnansweredLookup(ExternalApiException ex) =>
+        new(ex.Message, new ProviderRetryAfterException("tmdb", DateTimeOffset.UtcNow.Add(ExternalLookupTimeoutRetryDelay)));
 
     private static string ExternalCandidateKey(ExternalPremiereCandidate candidate)
     {
