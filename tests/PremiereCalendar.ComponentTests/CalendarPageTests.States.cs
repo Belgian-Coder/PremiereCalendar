@@ -206,6 +206,39 @@ public sealed partial class CalendarPageTests
     }
 
     [Fact]
+    public async Task States_UndoBringsBackWhatWasReallyDeleted()
+    {
+        var component = RenderPresetPalette();
+        component.Find("input[aria-label='Preset name']").Input("Weekend");
+        component.Find("button[title='Save current filters as preset']").Click();
+        component.WaitForAssertion(() => Assert.Single(component.FindAll(".preset-apply")));
+        // Another device replaces it; this page still shows the older one.
+        var presets = Services.GetRequiredService<CalendarPresetService>();
+        await presets.SaveAsync("Weekend", CalendarPageMode.Movies, new CalendarFilters { MinScore = 8 }, CancellationToken.None);
+
+        component.Find("button[aria-label='Delete preset Weekend']").Click();
+        component.WaitForAssertion(() => Assert.Single(component.FindAll("button[title='Bring the deleted preset back']")));
+        component.Find("button[title='Bring the deleted preset back']").Click();
+        component.WaitForAssertion(() => Assert.Single(component.FindAll(".preset-apply")));
+
+        Assert.Equal(8, Assert.Single(await presets.GetPresetsAsync(CalendarPageMode.Movies, CancellationToken.None)).Filters.MinScore);
+    }
+
+    [Fact]
+    public async Task States_MoreShowsPresetsThatAnotherDeviceSaved()
+    {
+        var component = RenderStates(new FakePremiereService(), "/movies?week=2026-05-04");
+        await Services.GetRequiredService<CalendarPresetService>()
+            .SaveAsync("From the phone", CalendarPageMode.Movies, new CalendarFilters { MinScore = 6 }, CancellationToken.None);
+
+        component.Find("button[data-command-palette-toggle]").Click();
+        component.WaitForAssertion(() => Assert.Equal("From the phone", component.Find(".preset-apply").TextContent.Trim()));
+        component.Find("input[aria-label='Preset name']").Input("from the phone");
+
+        Assert.Equal("Replace preset", component.Find("button[title='Save current filters as preset']").TextContent.Trim());
+    }
+
+    [Fact]
     public void States_AClickBesideMoreClosesItAlsoWhenItIsClosedAlready()
     {
         var component = RenderPresetPalette();

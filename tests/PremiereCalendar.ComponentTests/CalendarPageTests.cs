@@ -2924,6 +2924,8 @@ public sealed partial class CalendarPageTests : BunitContext
         var query = QueryHelpers.ParseQuery(new Uri(navigation.Uri).Query);
         Assert.Equal("2026-05-11", query["week"].ToString());
         Assert.Equal("2026-05-11", query["day"].ToString());
+        // The last day was left at the bottom of the page.
+        JSInterop.VerifyInvoke("premiereCalendarWeek.scrollCalendarToTop");
     }
 
     [Fact]

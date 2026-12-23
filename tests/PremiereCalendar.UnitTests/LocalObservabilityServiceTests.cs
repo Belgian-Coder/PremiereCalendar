@@ -140,10 +140,12 @@ public sealed class LocalObservabilityServiceTests : IDisposable
         var service = new CalendarPresetService(CreateAppStateStore(), TimeProvider.System);
         var first = await service.SaveAsync("Weekend", CalendarPageMode.Movies, new CalendarFilters { MinScore = 7 }, token);
 
-        await service.DeleteAsync(first.Id, token);
+        // Another device replaced the preset in the meantime: the newer one is what gets deleted and brought back.
+        await service.SaveAsync("Weekend", CalendarPageMode.Movies, new CalendarFilters { MinScore = 8 }, token);
+        var deleted = await service.DeleteAsync(first.Id, token);
         Assert.Empty(await service.GetPresetsAsync(CalendarPageMode.Movies, token));
-        Assert.True(await service.RestoreAsync(first, token));
-        Assert.Equal(7, Assert.Single(await service.GetPresetsAsync(CalendarPageMode.Movies, token)).Filters.MinScore);
+        Assert.True(await service.RestoreAsync(deleted!, token));
+        Assert.Equal(8, Assert.Single(await service.GetPresetsAsync(CalendarPageMode.Movies, token)).Filters.MinScore);
 
         await service.DeleteAsync(first.Id, token);
         await service.SaveAsync("weekend", CalendarPageMode.Movies, new CalendarFilters { MinScore = 3 }, token);

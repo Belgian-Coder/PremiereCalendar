@@ -133,6 +133,9 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         await page.GetByRole(AriaRole.Textbox, new() { Name = "Preset name" }).FillAsync("Weekend films");
         await page.Keyboard.PressAsync("Enter");
         await Expect(page.Locator(".preset-apply")).ToContainTextAsync("Weekend films");
+        // iOS sends a click for a tap on plain text only with a pointer cursor, and More closes on that click.
+        if (device == "phone" && await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('.page')).cursor") != "pointer")
+            problems.Add($"{device} {theme}: a tap beside More would not close it on iOS");
         await InspectAsync(page, device, theme, "actions", problems);
         await page.Keyboard.PressAsync("Escape");
         await page.Locator(".filter-open-button").ClickAsync();

@@ -312,7 +312,7 @@ public sealed class ProviderResponseCacheIntegrationTests : IDisposable
             Row("tmdb", ProviderCacheScope.Global, "changes", 100),
             Row("responsecache-tmdb", ProviderCacheScope.Item, "fresh", 7),
             Row("responsecache-rottentomatoes", ProviderCacheScope.Item, "boundary", 8) with { LastCheckedUtc = now.AddMonths(-3) },
-            Row("tmdb", ProviderCacheScope.Item, "v1:legacy", 90),
+            Row("tmdb", ProviderCacheScope.Item, "v1:legacy", 80),
             Row("rottentomatoes", ProviderCacheScope.Item, "legacy", 90),
             Row("responsecache-tmdb", ProviderCacheScope.Week, "other-scope", 90),
             Row("responsecache-rottentomatoes", ProviderCacheScope.Global, "other-global", 90),

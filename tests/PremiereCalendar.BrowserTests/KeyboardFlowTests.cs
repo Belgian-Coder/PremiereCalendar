@@ -70,6 +70,13 @@ public sealed class KeyboardFlowTests(BrowserAppFixture application) : PageTest
         Assert.Equal(before, (await card.BoundingBoxAsync())!.Y, 1.0);
         await palette.GetByRole(AriaRole.Textbox, new() { Name = "Preset name" }).ClickAsync();
         await Expect(palette).ToBeVisibleAsync();
+        // Also with the source details open the menu starts right under its button.
+        await palette.GetByRole(AriaRole.Button, new() { Name = "Source details" }).ClickAsync();
+        await Expect(palette).ToHaveCountAsync(0);
+        await Expect(Page.GetByTestId("query-progress-details")).ToBeVisibleAsync();
+        await Page.Locator("[data-command-palette-toggle]").ClickAsync();
+        var button = (await Page.Locator("[data-command-palette-toggle]").BoundingBoxAsync())!;
+        Assert.InRange((await palette.BoundingBoxAsync())!.Y - (button.Y + button.Height), 0, 16);
 
         // The click also does its own work.
         var day = Page.Locator("[data-day-button][aria-selected='false']").First;

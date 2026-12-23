@@ -49,6 +49,7 @@
             <span class="visually-hidden" role="status" aria-live="polite" data-testid="loading-announcement">@LoadingAnnouncementText(hasVisibleItemsForCurrentWeek)</span>
         </div>
 
+        <div class="calendar-command-menu">
         <div class="calendar-command-actions" aria-label="Calendar controls">
             <div class="button-group command-week-nav" role="group" aria-label="Week navigation">
                 <button class="tool-button compact-command" title="Previous week" aria-label="Previous week" @onclick="PreviousWeek">
@@ -147,6 +148,7 @@
                 </div>
             </section>
         }
+        </div>
 
         @if (ShouldShowQueryProgress())
         {

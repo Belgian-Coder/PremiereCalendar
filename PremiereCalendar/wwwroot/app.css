@@ -246,8 +246,11 @@ html[data-density="comfortable"] .premiere-card {
     grid-column: 1;
 }
 
-.calendar-command-actions {
+/* The buttons and the menu of More, which opens right under them also when the source details make the bar taller. */
+.calendar-command-menu {
     grid-column: 3;
+    position: relative;
+    min-width: 0;
 }
 
 .calendar-command-summary,
@@ -298,7 +301,7 @@ html[data-density="comfortable"] .premiere-card {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.35rem;
-    width: min(100%, 27rem);
+    width: min(27rem, calc(100vw - 2rem));
     max-height: min(75vh, 40rem);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -307,6 +310,14 @@ html[data-density="comfortable"] .premiere-card {
     border-radius: 8px;
     background: color-mix(in srgb, var(--surface-strong) 90%, var(--teal-soft));
     box-shadow: 0 16px 36px rgba(23, 33, 43, 0.28);
+}
+
+/* iOS sends no click for a tap on text or background; a pointer cursor makes it do so, and More can close. */
+@media (hover: none) {
+    .page:has([data-command-palette-panel]) {
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
 }
 
 .command-palette-presets {
@@ -3604,7 +3615,7 @@ html[data-theme="dark"] .unverified-day-separator small {
     }
 
     .calendar-command-summary,
-    .calendar-command-actions,
+    .calendar-command-menu,
     .calendar-command-bar .query-progress.compact {
         grid-column: 1;
         grid-row: auto;

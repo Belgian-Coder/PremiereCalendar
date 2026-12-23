@@ -132,9 +132,22 @@ public sealed partial class CalendarPageTests
         component.InvokeAsync(() => { }).GetAwaiter().GetResult();
         Assert.Empty(_viewSyncService.PublishedUrls);
 
+        var shown = navigation.Uri;
         component.Find("button[data-day-target='premiere-day-20260505']").Click();
 
+        // The address stays as it is, so the choice itself has to reach the group.
         component.WaitForAssertion(() => Assert.Equal(older, Assert.Single(_viewSyncService.PublishedUrls)));
+        Assert.Equal(shown, navigation.Uri);
+    }
+
+    [Fact]
+    public void ViewSync_ALinkWithOnlyACountingMarkChangesNothingForTheGroup()
+    {
+        JSInterop.Setup<bool>("premiereViewSync.takeOpenedByUser").SetResult(true);
+        var (component, _) = RenderSynced("/movies?utm_source=shortcut&fbclid=abc", keepPublished: true);
+        component.InvokeAsync(() => { }).GetAwaiter().GetResult();
+
+        Assert.Empty(_viewSyncService.PublishedUrls);
     }
 
     [Fact]

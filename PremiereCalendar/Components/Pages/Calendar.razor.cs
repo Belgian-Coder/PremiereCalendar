@@ -285,7 +285,7 @@ public partial class Calendar
         var openedUrl = canonicalUrl ?? Navigation.Uri;
         if (_openedByUser
             && !_viewSyncReadFailed
-            && HasAnyQuery(openedUrl)
+            && NamesTheCalendar(openedUrl)
             && !string.Equals(ToRelativeCalendarUrl(openedUrl), _lastPublishedViewSyncUrl, StringComparison.Ordinal))
         {
             await PublishCurrentViewSyncUrlAsync(openedUrl);
@@ -339,6 +339,10 @@ public partial class Calendar
             Logger.LogDebug(ex, "Rendering after the filter catalog load failed.");
         }
     }
+
+    // A mark that only counts the use of a link (utm_source, fbclid) chooses nothing for the other devices.
+    private bool NamesTheCalendar(string calendarUrl) => QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query).Keys
+        .Any(QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(calendarUrl).Query).ContainsKey);
 
     private string? CanonicalFilterUrlIfNeeded()
     {
@@ -2397,10 +2401,12 @@ public partial class Calendar
         _isQueryProgressExpanded = !_isQueryProgressExpanded;
     }
 
-    private void ToggleCommandPalette()
+    private async Task ToggleCommandPalette()
     {
         _isCommandPaletteOpen = !_isCommandPaletteOpen;
         _deletedPreset = null;
+        // Another device can have saved or deleted presets since this page read them.
+        if (_isCommandPaletteOpen) await LoadPresetsAsync();
     }
 
     private void CloseCommandPalette()
@@ -2662,8 +2668,7 @@ public partial class Calendar
     {
         try
         {
-            await CalendarPresetService.DeleteAsync(preset.Id, _disposeCancellation.Token);
-            _deletedPreset = preset;
+            _deletedPreset = await CalendarPresetService.DeleteAsync(preset.Id, _disposeCancellation.Token);
             await LoadPresetsAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

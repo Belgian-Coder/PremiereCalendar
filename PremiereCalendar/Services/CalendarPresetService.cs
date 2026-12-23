@@ -78,14 +78,17 @@ public sealed class CalendarPresetService
         }
     }
 
-    public async Task DeleteAsync(string id, CancellationToken cancellationToken)
+    /// <summary>Returns the preset as it was stored, which can be newer than the one the caller shows.</summary>
+    public async Task<CalendarFilterPreset?> DeleteAsync(string id, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var presets = await LoadAsync(cancellationToken);
+            var stored = presets.FirstOrDefault(preset => string.Equals(preset.Id, id, StringComparison.Ordinal));
             presets.RemoveAll(preset => string.Equals(preset.Id, id, StringComparison.Ordinal));
             await SaveAllAsync(presets, cancellationToken);
+            return stored;
         }
         finally
         {
