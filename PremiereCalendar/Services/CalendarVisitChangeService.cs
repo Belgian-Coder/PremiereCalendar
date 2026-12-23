@@ -73,11 +73,14 @@ public sealed class CalendarVisitChangeService
         }
     }
 
+    /// <summary>What was seen at each last visit. It grows with every week and filter looked at, so backups leave it out.</summary>
+    public const string KeyPrefix = "Calendar.Visits.";
+
     private static string StoreKey(CalendarVisitScope scope)
     {
         var raw = $"{scope.PageMode}|{scope.WeekStart:yyyyMMdd}|{scope.CacheKey}";
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-        return $"Calendar.Visits.{hash}";
+        return $"{KeyPrefix}{hash}";
     }
 
     private sealed record VisitSnapshot(DateTimeOffset SeenUtc, string[] CanonicalIds);

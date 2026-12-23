@@ -110,6 +110,25 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task WhatWasSeenStaysOutOfTheBackupAndSurvivesAnImport()
+    {
+        var states = new FakeStateStore();
+        states.Values["Calendar.Visits.a"] = "seen";
+        states.Values[CalendarPresetService.StorageKey] = "[]";
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), states, TimeProvider.System);
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        Assert.DoesNotContain("Calendar.Visits", json, StringComparison.Ordinal);
+        var older = json.Replace("\"appState\": {", "\"appState\": { \"Calendar.Visits.b\": \"from the file\",", StringComparison.Ordinal);
+        Assert.NotEqual(json, older);
+        states.Values["Calendar.Visits.a"] = "seen since";
+
+        await service.ImportAsync(older, CancellationToken.None);
+
+        Assert.Equal("seen since", states.Values["Calendar.Visits.a"]);
+        Assert.False(states.Values.ContainsKey("Calendar.Visits.b"));
+    }
+
+    [Fact]
     public async Task RedactedEnvelopeNeverReplacesSecretsEvenIfItContainsValues()
     {
         var store = new FakeSettingsStore(SettingsWithSecrets("-stored"));

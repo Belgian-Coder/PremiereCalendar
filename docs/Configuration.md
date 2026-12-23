@@ -141,7 +141,7 @@ SQLite was removed; v1.2.19 is the last release that can still import an old SQL
 
 Stored parameters currently include Sonarr and Radarr enable flags, URLs, API keys, root folder paths, quality profile IDs, tag-on-add values, add behavior, and source API settings for TMDb, TVmaze, Trakt, Watchmode, SIMKL, OMDb, Fanart.tv, TheTVDB, and Wikimedia. The same parameter table stores local app state such as saved filter presets, visit-change snapshots, and the background job timeline.
 
-The Settings page can export and import a JSON backup of integration settings and local calendar state. Export includes saved presets and visit state. API secrets are redacted by default; enable `Include API secrets` only for a private backup you intend to restore as-is. Import replaces the saved settings and matching local calendar-state keys from the provided JSON without overwriting volatile diagnostics such as the background job timeline.
+The Settings page can export and import a JSON backup of integration settings and local calendar state. Export includes saved presets; the record of what was seen at the last visit stays on the server. API secrets are redacted by default; enable `Include API secrets` only for a private backup you intend to restore as-is. Import replaces the saved settings and matching local calendar-state keys from the provided JSON without overwriting volatile diagnostics such as the background job timeline.
 
 The same database also stores IMDb ratings, OMDb response cache, and provider-sync markers such as TMDb/TVmaze change checks.
 

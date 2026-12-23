@@ -26,6 +26,8 @@ public sealed class SettingsBackupService
         _timeProvider = timeProvider;
     }
 
+    private static bool IsVisitState(string key) => key.StartsWith(CalendarVisitChangeService.KeyPrefix, StringComparison.Ordinal);
+
     public async Task<string> ExportAsync(bool includeSecrets, CancellationToken cancellationToken)
     {
         var settings = await _settingsStore.GetAsync(cancellationToken);
@@ -39,7 +41,8 @@ public sealed class SettingsBackupService
         {
             foreach (var entry in await _stateStore.GetValuesByPrefixAsync(prefix, cancellationToken))
             {
-                state[entry.Key] = entry.Value;
+                // The record of what was seen would make the text too large to paste back.
+                if (!IsVisitState(entry.Key)) state[entry.Key] = entry.Value;
             }
         }
 
@@ -100,6 +103,13 @@ public sealed class SettingsBackupService
                 {
                     importedState[CalendarPresetService.StorageKey] = presets;
                     notices.Add("The file has no filter presets; the ones saved here were kept.");
+                }
+
+                // Older files carry the record of what was seen. The one kept here stays as it is.
+                foreach (var key in importedState.Keys.Where(IsVisitState).ToArray()) importedState.Remove(key);
+                foreach (var entry in await _stateStore.GetValuesByPrefixAsync(CalendarVisitChangeService.KeyPrefix, cancellationToken))
+                {
+                    importedState[entry.Key] = entry.Value;
                 }
 
                 await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
