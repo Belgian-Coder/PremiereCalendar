@@ -42,6 +42,20 @@ public sealed class SimklClientIntegrationTests
         Assert.Single(handler.Requests);
     }
 
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("https://simkl.com.example.org/pin/")]
+    [InlineData("http://simkl.com/pin/")]
+    public async Task RequestPinCodeAsync_OpensOnlySimklItself(string address)
+    {
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json(
+            $$"""{"result":"OK","device_code":"d","user_code":"ABCD","verification_url":"{{address}}","expires_in":600,"interval":5}"""));
+
+        var result = await CreateClient(handler, new FakeSimklSyncStateStore()).RequestPinCodeAsync("test-client-id", CancellationToken.None);
+
+        Assert.Equal("https://simkl.com/pin/", result.VerificationUrl);
+    }
+
     [Fact]
     public async Task CheckPinCodeAsync_ReturnsAccessTokenWhenAuthorized()
     {

@@ -311,19 +311,19 @@
                             <a href="@Item.ImdbUrl" target="_blank" rel="noopener noreferrer">IMDb</a>
                         }
 
-                        @if (!string.IsNullOrWhiteSpace(Item.TvmazeUrl))
+                        @if (WebLink(Item.TvmazeUrl) is { } tvmazeLink)
                         {
-                            <a href="@Item.TvmazeUrl" target="_blank" rel="noopener noreferrer">TVmaze</a>
+                            <a href="@tvmazeLink" target="_blank" rel="noopener noreferrer">TVmaze</a>
                         }
 
-                        @if (IsUnverified && !string.IsNullOrWhiteSpace(Item.ExternalUrl))
+                        @if (IsUnverified && WebLink(Item.ExternalUrl) is { } externalLink)
                         {
-                            <a href="@Item.ExternalUrl" target="_blank" rel="noopener noreferrer">External source</a>
+                            <a href="@externalLink" target="_blank" rel="noopener noreferrer">External source</a>
                         }
 
-                        @if (!string.IsNullOrWhiteSpace(Item.OfficialSiteUrl))
+                        @if (WebLink(Item.OfficialSiteUrl) is { } officialLink)
                         {
-                            <a href="@Item.OfficialSiteUrl" target="_blank" rel="noopener noreferrer">Official site</a>
+                            <a href="@officialLink" target="_blank" rel="noopener noreferrer">Official site</a>
                         }
                     </div>
                 </div>
@@ -609,6 +609,10 @@
     {
         return $"https://www.youtube.com/results?search_query={Uri.EscapeDataString($"{title} trailer")}";
     }
+
+    // Addresses from sources that anyone can edit: only a web page becomes a link.
+    private static string? WebLink(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var link)
+        && (link.Scheme == Uri.UriSchemeHttps || link.Scheme == Uri.UriSchemeHttp) ? url : null;
 
     private Task AddToArrAsync()
     {

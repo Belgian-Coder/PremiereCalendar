@@ -445,7 +445,10 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
         var status = "failed";
         try
         {
-            if (!Uri.TryCreate(_httpClient.BaseAddress, urlOrPath, out var uri))
+            // The address can come from Wikidata, which anyone can edit, or from a search page. Only its path is used,
+            // so the request never leaves Rotten Tomatoes.
+            var baseAddress = _httpClient.BaseAddress!;
+            if (!Uri.TryCreate(baseAddress, "/" + PathFromUrlOrId(urlOrPath), out var uri) || uri.Authority != baseAddress.Authority)
             {
                 fetchOutcome.Successful = false;
                 return new RottenTomatoesScores(fallbackCriticScore, AudienceScore: null);

@@ -80,6 +80,21 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task AFileWithoutSavedFiltersKeepsTheOnesThatAreSavedHere()
+    {
+        var states = new FakeStateStore();
+        states.Values["Calendar.FilterPresets"] = "[]";
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), states, TimeProvider.System);
+        var backup = System.Text.Json.Nodes.JsonNode.Parse(await service.ExportAsync(includeSecrets: false, CancellationToken.None))!.AsObject();
+        Assert.True(backup.Remove("appState"));
+
+        var notices = await service.ImportAsync(backup.ToJsonString(), CancellationToken.None);
+
+        Assert.Equal("[]", states.Values["Calendar.FilterPresets"]);
+        Assert.Contains("kept", Assert.Single(notices));
+    }
+
+    [Fact]
     public async Task RedactedEnvelopeNeverReplacesSecretsEvenIfItContainsValues()
     {
         var store = new FakeSettingsStore(SettingsWithSecrets("-stored"));

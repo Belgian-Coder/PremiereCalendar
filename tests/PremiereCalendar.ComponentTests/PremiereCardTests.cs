@@ -312,6 +312,25 @@ public sealed class PremiereCardTests : BunitContext
     }
 
     [Fact]
+    public void PremiereCard_LinksOnlyWebPagesThatASourceNames()
+    {
+        var item = new PremiereItem
+        {
+            CanonicalId = "tv:100", Type = PremiereItemType.SeriesPremiere, MediaType = PremiereMediaType.Series,
+            TmdbId = 100, Title = "Odd Links", PremiereDate = new DateOnly(2026, 5, 4),
+            TvmazeUrl = "javascript:alert(1)", OfficialSiteUrl = "data:text/html,x"
+        };
+        var component = Render<PremiereCard>(parameters => parameters.Add(x => x.Item, item));
+        component.Find(".card-details summary").Click();
+
+        Assert.DoesNotContain("javascript:", component.Markup);
+        Assert.DoesNotContain("data:text", component.Markup);
+
+        component.Render(parameters => parameters.Add(x => x.Item, item with { OfficialSiteUrl = "https://example.org/show" }));
+        Assert.Contains("href=\"https://example.org/show\"", component.Markup);
+    }
+
+    [Fact]
     public void PremiereCard_OffersSonarrOnlyForASeriesThatTheTvdbKnows()
     {
         var clicks = 0;

@@ -10,6 +10,23 @@ namespace PremiereCalendar.IntegrationTests;
 
 public sealed class RottenTomatoesClientIntegrationTests
 {
+    [Theory]
+    [InlineData("http://database:5432/m/saccharine")]
+    [InlineData("//192.168.1.1/m/saccharine")]
+    public async Task AnAddressFromASourceNeverLeadsAwayFromRottenTomatoes(string address)
+    {
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath == "/search" ? Html(
+            $"""
+            <search-page-media-row release-year="2026" tomatometer-score="72">
+              <a href="{address}" data-qa="info-name" slot="title">Saccharine</a>
+            </search-page-media-row>
+            """) : Html("<script id=\"media-scorecard-json\">{}</script>"));
+
+        await CreateClient(handler).GetScoresAsync(PremiereMediaType.Movie, "Saccharine", 2026, wikidataId: null, CancellationToken.None);
+
+        Assert.All(handler.Requests, request => Assert.Equal("www.rottentomatoes.com", request.Uri.Host));
+    }
+
     [Fact]
     public async Task TryGetCachedScores_ReturnsOnlyPreviouslyFetchedScoresWithoutAnotherRequest()
     {

@@ -90,7 +90,9 @@ public sealed class SettingsBackupService
         await _settingsStore.SaveAsync(settings, cancellationToken);
         try
         {
-            await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
+            // A file without this part says nothing about the saved filters, so they stay.
+            if (backup.AppState is null) notices.Add("The file has no saved calendar filters; the ones saved here were kept.");
+            else await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

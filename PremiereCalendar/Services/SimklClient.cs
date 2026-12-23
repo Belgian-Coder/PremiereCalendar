@@ -94,7 +94,7 @@ public sealed class SimklClient : ISimklClient
             return new SimklPinCodeResult(
                 true,
                 UserCode: userCode,
-                VerificationUrl: GetString(root, "verification_url") ?? "https://simkl.com/pin/",
+                VerificationUrl: SimklPinPage(GetString(root, "verification_url")),
                 ExpiresInSeconds: GetInt32(root, "expires_in", 0),
                 IntervalSeconds: Math.Max(1, GetInt32(root, "interval", 5)));
         }
@@ -735,6 +735,13 @@ public sealed class SimklClient : ISimklClient
         var date = CalendarItemDate(item);
         return $"{item.Type}:{date:yyyyMMdd}:{item.Ids.SimklId}:{item.Ids.Tmdb}:{item.Ids.Imdb}:{item.Episode?.Season}:{item.Episode?.Episode}:{item.Title}";
     }
+
+    // The address becomes a link on the Settings page, so only SIMKL itself can be opened from it.
+    private static string SimklPinPage(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var url)
+        && url.Scheme == Uri.UriSchemeHttps
+        && (url.Host.Equals("simkl.com", StringComparison.OrdinalIgnoreCase) || url.Host.EndsWith(".simkl.com", StringComparison.OrdinalIgnoreCase))
+            ? url.AbsoluteUri
+            : "https://simkl.com/pin/";
 
     private static string? NormalizeSimklUrl(string? value)
     {
