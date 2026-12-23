@@ -433,7 +433,7 @@ public sealed class WikimediaClient : IWikimediaClient
         string fileName,
         CancellationToken cancellationToken)
     {
-        var url = $"{_options.CommonsApiUrl}?action=query&format=json&prop=imageinfo&iiprop=url%7Cextmetadata&titles=File:{Uri.EscapeDataString(fileName)}";
+        var url = $"{_options.CommonsApiUrl}?action=query&format=json&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1280&titles=File:{Uri.EscapeDataString(fileName)}";
         using var response = await GetWithRetryAsync(url, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
@@ -472,7 +472,9 @@ public sealed class WikimediaClient : IWikimediaClient
                     continue;
                 }
 
-                if (imageInfo.TryGetProperty("url", out var imageUrl)
+                // Originals can exceed the image size limit, so the thumbnail comes first.
+                if ((imageInfo.TryGetProperty("thumburl", out var imageUrl) && imageUrl.ValueKind == JsonValueKind.String
+                        || imageInfo.TryGetProperty("url", out imageUrl))
                     && imageUrl.ValueKind == JsonValueKind.String)
                 {
                     return new WikimediaFetchResult<string>(imageUrl.GetString(), IsSuccess: true);
