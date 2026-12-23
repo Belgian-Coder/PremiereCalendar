@@ -123,6 +123,21 @@ public sealed partial class CalendarPageTests
     }
 
     [Fact]
+    public void ViewSync_ChoosingTheDayThatBackAlreadyShowsIsPublished()
+    {
+        const string older = "/series?week=2026-05-04&day=2026-05-05&seriesLang=en,nl&seriesRuntimeMin=0&seriesRuntimeMax=360";
+        var (component, navigation) = RenderSynced("/series?week=2026-05-11&day=2026-05-12");
+        component.InvokeAsync(() => navigation.NavigateTo(older));
+        component.WaitForAssertion(() => Assert.Contains("active", component.Find("button[data-day-target='premiere-day-20260505']").ClassName, StringComparison.Ordinal));
+        component.InvokeAsync(() => { }).GetAwaiter().GetResult();
+        Assert.Empty(_viewSyncService.PublishedUrls);
+
+        component.Find("button[data-day-target='premiere-day-20260505']").Click();
+
+        component.WaitForAssertion(() => Assert.Equal(older, Assert.Single(_viewSyncService.PublishedUrls)));
+    }
+
+    [Fact]
     public void ViewSync_TwoQuickBackPressesReplaceNothing()
     {
         const string movies = "/movies?week=2026-05-11&day=2026-05-12&movieLang=nl";

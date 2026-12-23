@@ -182,9 +182,10 @@ public sealed class OmdbClientIntegrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Invalid API key!")]
-    [InlineData("Request limit reached!")]
-    public async Task ANewKeyIsUsedAtOnceAfterTheOldOneWasRefused(string error)
+    [InlineData("Invalid API key!", System.Net.HttpStatusCode.OK)]
+    [InlineData("Request limit reached!", System.Net.HttpStatusCode.OK)]
+    [InlineData("Invalid API key!", System.Net.HttpStatusCode.Unauthorized)]
+    public async Task ANewKeyIsUsedAtOnceAfterTheOldOneWasRefused(string error, System.Net.HttpStatusCode status)
     {
         var token = TestContext.Current.CancellationToken;
         var store = CreateCacheStore();
@@ -192,7 +193,7 @@ public sealed class OmdbClientIntegrationTests : IDisposable
             new HttpClient(handler) { BaseAddress = new Uri("https://www.omdbapi.com/") }, new MemoryCache(new MemoryCacheOptions()),
             Microsoft.Extensions.Options.Options.Create(new OmdbOptions { Enabled = true, ApiKey = key }), cacheStore: store);
         var refused = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json(
-            System.Text.Json.JsonSerializer.Serialize(new { Response = "False", Error = error })));
+            System.Text.Json.JsonSerializer.Serialize(new { Response = "False", Error = error }), status));
         Assert.False((await ClientWith("old-key", refused).GetByImdbIdWithStatusAsync("tt0000100", token)).Successful);
         await ClientWith("old-key", refused).GetByImdbIdWithStatusAsync("tt0000200", token);
         Assert.Single(refused.Requests);

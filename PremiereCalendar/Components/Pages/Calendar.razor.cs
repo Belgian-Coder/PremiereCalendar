@@ -3083,6 +3083,8 @@ public partial class Calendar
             return true;
         }
 
+        // Choosing what Back already shows here is a choice too, but no change of the address reports it.
+        if (chosen) _ = PublishCurrentViewSyncUrlAsync(url);
         return false;
     }
 
