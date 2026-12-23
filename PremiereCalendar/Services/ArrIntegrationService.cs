@@ -205,7 +205,9 @@ public sealed class ArrIntegrationService : IArrIntegrationService
                 $"api/v3/series/lookup?term=tvdb:{item.TvdbId.Value}",
                 cancellationToken) ?? [];
 
-            var seriesObject = lookup.FirstOrDefault();
+            // Only the series that was asked for: another search result would be added and downloaded in its place.
+            var seriesObject = lookup.FirstOrDefault(series => series["tvdbId"] is JsonValue found
+                && found.TryGetValue(out int tvdbId) && tvdbId == item.TvdbId.Value);
             if (seriesObject is null)
             {
                 return new ArrAddResult(false, false, ArrIntegrationTarget.Sonarr, item.Title, "Sonarr could not find this TVDB series.");

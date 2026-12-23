@@ -130,18 +130,18 @@
                         </button>
                     </div>
                 </div>
-                <button type="button" class="command-palette-item" @onclick="QuickRefreshFromCommandPaletteAsync">Update week</button>
+                <button type="button" class="command-palette-item palette-in-toolbar" @onclick="QuickRefreshFromCommandPaletteAsync">Update week</button>
                 <button type="button" class="command-palette-item" @onclick="FullRefreshFromCommandPaletteAsync">Refresh sources</button>
                 @if (HasQueryProgressEntries())
                 {
                     <button type="button" class="command-palette-item" @onclick="ShowSourceDetailsFromCommandPalette">Source details</button>
                 }
-                <button type="button" class="command-palette-item" @onclick="OpenFilters">Filters</button>
-                <button type="button" class="command-palette-item" @onclick="CurrentWeekFromCommandPaletteAsync">This week</button>
-                <button type="button" class="command-palette-item" @onclick="OpenSettings">Settings</button>
+                <button type="button" class="command-palette-item palette-in-toolbar" @onclick="OpenFilters">Filters</button>
+                <button type="button" class="command-palette-item palette-in-toolbar" @onclick="CurrentWeekFromCommandPaletteAsync">This week</button>
+                <button type="button" class="command-palette-item palette-in-toolbar" @onclick="OpenSettings">Settings</button>
                 <button type="button" class="command-palette-item" aria-pressed="@_compactDensity" @onclick="ToggleDensityAsync">@(_compactDensity ? "Use comfortable cards" : "Use compact cards")</button>
-                <div class="command-palette-export-actions" role="group" aria-label="Share or export the current filtered view">
-                    <button type="button" class="command-palette-item" @onclick="ShareCurrentViewAsync">Copy view link</button>
+                <button type="button" class="command-palette-item" @onclick="ShareCurrentViewAsync">Copy view link</button>
+                <div class="command-palette-export-actions" role="group" aria-label="Export the current filtered view">
                     <button type="button" class="command-palette-item" disabled="@(_visibleItems.Count == 0)" @onclick='() => ExportVisibleItemsAsync("ics")'>Export ICS</button>
                     <button type="button" class="command-palette-item" disabled="@(_visibleItems.Count == 0)" @onclick='() => ExportVisibleItemsAsync("csv")'>Export CSV</button>
                     <button type="button" class="command-palette-item" disabled="@(_visibleItems.Count == 0)" @onclick='() => ExportVisibleItemsAsync("json")'>Export JSON</button>

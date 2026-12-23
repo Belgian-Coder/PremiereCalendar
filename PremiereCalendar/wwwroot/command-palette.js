@@ -68,7 +68,8 @@
     };
     const attempt = () => {
       const panel = document.querySelector(panelSelector);
-      const item = panel?.querySelector(paletteItemSelector);
+      // Not every item shows at every width.
+      const item = panel && Array.from(panel.querySelectorAll(paletteItemSelector)).find((found) => found.getClientRects().length > 0);
       if (item instanceof HTMLElement) {
         item.focus({ preventScroll: true });
         revealPalette(panel);

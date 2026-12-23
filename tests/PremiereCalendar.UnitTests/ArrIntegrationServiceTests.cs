@@ -148,6 +148,69 @@ public sealed class ArrIntegrationServiceTests
     }
 
     [Fact]
+    public async Task AddAsync_AddsNoOtherSeriesThanTheOneAskedFor()
+    {
+        JsonNode? postedPayload = null;
+        var handler = new FakeHttpMessageHandler(async request =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v3/series"
+                && request.Method == HttpMethod.Post)
+            {
+                postedPayload = JsonNode.Parse(await request.Content!.ReadAsStringAsync());
+                return Json("""{"title":"Breaking Bad"}""");
+            }
+
+            if (request.RequestUri?.AbsolutePath == "/api/v3/tag"
+                && request.Method == HttpMethod.Post)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest);
+            }
+
+            return request.RequestUri?.PathAndQuery switch
+            {
+                "/api/v3/series?tvdbId=81189" => Json("[]"),
+                "/api/v3/series/lookup?term=tvdb:81189" => Json("""[{"title":"Another Show","tvdbId":99999,"year":2008,"images":[],"seasons":[]}]"""),
+                "/api/v3/tag" => Json("""[{"id":12,"label":"premiere-import"}]"""),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+            };
+        });
+
+        var service = new ArrIntegrationService(
+            new HttpClient(handler),
+            new FakeIntegrationSettingsStore(new IntegrationSettings
+            {
+                Sonarr = new SonarrIntegrationSettings
+                {
+                    Enabled = true,
+                    BaseUrl = "http://sonarr.test/",
+                    ApiKey = "sonarr-key",
+                    RootFolderPath = "/series",
+                    QualityProfileId = 4,
+                    SeriesType = "standard",
+                    Monitor = "all",
+                    SeasonFolder = true,
+                    SearchOnAdd = true,
+                    TagOnAdd = "premiere-import"
+                }
+            }),
+            NullLogger<ArrIntegrationService>.Instance);
+
+        var result = await service.AddAsync(new PremiereItem
+        {
+            CanonicalId = "tv:1396",
+            MediaType = PremiereMediaType.Series,
+            Type = PremiereItemType.SeriesPremiere,
+            TmdbId = 1396,
+            TvdbId = 81189,
+            Title = "Breaking Bad",
+            PremiereDate = new DateOnly(2008, 1, 20)
+        }, TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(postedPayload);
+    }
+
+    [Fact]
     public async Task AddAsync_SkipsTagCallsWhenConfiguredTagIsBlank()
     {
         JsonNode? postedPayload = null;

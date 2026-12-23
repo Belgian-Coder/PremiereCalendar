@@ -86,6 +86,24 @@ public sealed class KeyboardFlowTests(BrowserAppFixture application) : PageTest
     }
 
     [Fact]
+    public async Task On_a_phone_More_leaves_out_what_the_screen_already_offers()
+    {
+        await Page.SetViewportSizeAsync(390, 844);
+        await Page.GotoAsync(application.BaseUrl);
+        await Page.Locator("[data-testid='premiere-card']").First.WaitForAsync(new() { Timeout = 30_000 });
+        var palette = Page.Locator("[data-command-palette-panel]");
+
+        await Page.Keyboard.PressAsync("Control+k");
+
+        await Expect(palette.GetByRole(AriaRole.Button, new() { Name = "Refresh sources" })).ToBeVisibleAsync();
+        await Expect(palette.Locator(".command-palette-item:visible").First).ToBeFocusedAsync();
+        foreach (var name in new[] { "Update week", "This week", "Filters", "Settings" })
+        {
+            await Expect(palette.GetByRole(AriaRole.Button, new() { Name = name, Exact = true })).ToHaveCountAsync(0);
+        }
+    }
+
+    [Fact]
     public async Task A_poster_that_cannot_be_loaded_shows_the_initials()
     {
         await Page.GotoAsync($"{application.BaseUrl}/about");

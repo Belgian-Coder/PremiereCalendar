@@ -1059,7 +1059,10 @@ html[data-density="comfortable"] .premiere-card {
 }
 
 .command-palette-export-actions {
-    display: contents;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
 }
 
 .mobile-filter-review {
@@ -3722,6 +3725,11 @@ html[data-theme="dark"] .unverified-day-separator small {
     .command-palette .preset-name-input,
     .command-palette .tool-button {
         min-height: 44px;
+    }
+
+    /* On a phone these are already on the screen around the menu. */
+    .command-palette .command-palette-item.palette-in-toolbar {
+        display: none;
     }
 
     .calendar-status-row {
