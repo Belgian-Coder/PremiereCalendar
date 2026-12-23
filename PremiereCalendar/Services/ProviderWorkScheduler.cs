@@ -1337,17 +1337,27 @@ public sealed class ProviderWorkSchedulerHostedService(
             {
                 logger.LogWarning(exception, "Provider work recovery will retry after database contention.");
             }
+            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Provider work recovery failed and will try again.");
+            }
         }
     }
 
+    // An unexpected error must not end a loop: Task.WhenAll would wait for the other loops, so nothing restarts the app
+    // and that kind of work stops without a trace.
+    private static TimeSpan FaultDelay(int faults) => TimeSpan.FromSeconds(Math.Min(60, 1 << Math.Min(faults - 1, 6)));
+
     private async Task RunWorkerAsync(string owner, bool foregroundOnly, CancellationToken stoppingToken)
     {
+        var faults = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 var signal = scheduler.WorkAvailable;
                 var job = await scheduler.ClaimNextAsync(foregroundOnly, owner, stoppingToken);
+                faults = 0;
                 if (job is null)
                 {
                     await scheduler.WaitForSignalAsync(signal, foregroundOnly, stoppingToken);
@@ -1411,6 +1421,11 @@ public sealed class ProviderWorkSchedulerHostedService(
                 // host through BackgroundServiceExceptionBehavior.StopHost.
                 logger.LogWarning(ex, "Provider worker {ProviderWorkOwner} encountered temporary database unavailability or contention.", owner);
                 await Task.Delay(TimeSpan.FromMilliseconds(250), stoppingToken);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Provider worker {ProviderWorkOwner} failed and will try again.", owner);
+                await Task.Delay(FaultDelay(++faults), stoppingToken);
             }
         }
     }

@@ -12,6 +12,35 @@ namespace PremiereCalendar.UnitTests;
 public sealed partial class ProviderWorkSchedulerTests
 {
     [Fact]
+    public async Task AnUnexpectedDatabaseErrorDoesNotEndTheWorkerLoops()
+    {
+        _scheduler = NewScheduler(TimeProvider.System);
+        await _scheduler.EnqueueAsync(new(ProviderWorkKind.CalendarForeground, "after-a-fault", ProviderWorkPriority.Foreground, "{}"),
+            TestContext.Current.CancellationToken);
+        await ExecuteSqlAsync("""
+            CREATE FUNCTION refuse_claim() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$;
+            CREATE TRIGGER RefuseClaim BEFORE UPDATE ON ProviderWorkJobs FOR EACH ROW WHEN (NEW.State = 'Running')
+                EXECUTE FUNCTION refuse_claim();
+            """, "");
+        var pipeline = new BlockingResumePipeline();
+        await using var services = new ServiceCollection().AddSingleton<IPremiereLoadPipeline>(pipeline).BuildServiceProvider();
+        var recovery = new DatabaseRecoveryState();
+        recovery.Set(new(DatabaseSchema.CurrentVersion, DatabaseSchema.CurrentVersion, true, "ready", null));
+        using var worker = new ProviderWorkSchedulerHostedService(_scheduler, services.GetRequiredService<IServiceScopeFactory>(),
+            recovery, Microsoft.Extensions.Options.Options.Create(new ProviderSchedulerOptions { LeaseSeconds = 30 }),
+            NullLogger<ProviderWorkSchedulerHostedService>.Instance);
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+            Assert.False(pipeline.Entered.Task.IsCompleted);
+            await ExecuteSqlAsync("DROP TRIGGER RefuseClaim ON ProviderWorkJobs", "");
+            await pipeline.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        }
+        finally { await worker.StopAsync(CancellationToken.None); }
+    }
+
+    [Fact]
     public async Task WorkerReplayAndPreemptionDoNotRenewSuccessfulSourceAge()
     {
         var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
