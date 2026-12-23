@@ -1,12 +1,53 @@
 # Release gates shared by Load-Image, Deploy-Release and Close-Release. Dot-source after ReleaseCommon.ps1.
 # Every function throws on the first failed gate and prints nothing secret (hashes, counts and names only).
 
+# Tests that are allowed to be skipped, by full name. They are reported; any other skipped test fails the release.
+$script:ReleaseKnownSkips = @(
+    'PremiereCalendar.IntegrationTests.FileImageCacheTests.GetOrAddAsync_ReadOnlyMetadataKeepsThePlatformCommitAndBodyPairConsistent'
+)
+
+function Assert-ReleaseSkippedTests {
+    param([Parameter(Mandatory)][string] $Bundle, [Parameter(Mandatory)] $Tests)
+    foreach ($entry in @($Tests | Where-Object { $_.skipped -ne 0 })) {
+        $suite = (Get-Culture).TextInfo.ToTitleCase($entry.suite)
+        $report = Read-Json (Join-Path $Bundle "tests/$suite.ctrf.json")
+        $names = @($report.results.tests | Where-Object { $_.status -eq 'skipped' } | ForEach-Object { [string]$_.name })
+        $unknown = @($names | Where-Object { ($_ -split '\(', 2)[0] -cnotin $script:ReleaseKnownSkips })
+        if ($names.Count -ne $entry.skipped -or $unknown.Count -gt 0) { throw "Test suite '$($entry.suite)' skipped tests that are not on the known list: $($unknown -join ', ') ($($entry.skipped) counted, $($names.Count) named)." }
+        Write-Host "Known skipped test(s) in '$($entry.suite)': $($names -join ', ')"
+    }
+}
+
+function Assert-ReleaseBrowserResults {
+    # Browser.source.json is written by eng\Test-WithPostgres.ps1 next to the Browser reports; copy both into browser-tests\.
+    param([Parameter(Mandatory)][string] $Bundle, [Parameter(Mandatory)][string] $ExpectedRevision)
+    $source = Read-Json (Join-Path $Bundle 'browser-tests/Browser.source.json')
+    if ($source.sourceRevision -cne $ExpectedRevision -or $source.trackedClean -ne $true) { throw 'The Browser suite results were not produced from the clean release commit.' }
+    if ($source.filtered -ne $false -or $source.noBuild -ne $false) { throw 'The Browser suite results come from a filtered or -NoBuild run.' }
+    $summary = (Read-Json (Join-Path $Bundle 'browser-tests/Browser.ctrf.json')).results.summary
+    if ($summary.passed -lt 1 -or $summary.failed -ne 0 -or $summary.other -ne 0 -or $summary.pending -ne 0 -or $summary.skipped -ne 0) { throw 'The Browser suite has failed, skipped, pending or no passed tests.' }
+}
+
+function Assert-ReleaseDatabaseVerify {
+    param([Parameter(Mandatory)][string] $Bundle, [Parameter(Mandatory)][int] $SchemaVersion)
+    $verify = Read-Json (Join-Path $Bundle 'smoke-database-verify.json')
+    if ($verify.IsHealthy -ne $true -or $verify.CurrentVersion -ne $SchemaVersion) { throw 'The exact-image database verify did not report a healthy database at the release schema.' }
+}
+
+function Assert-ReleaseTrivyCoverage {
+    # A scan that analysed nothing has no findings either: require both the OS packages and the application libraries.
+    param([Parameter(Mandatory)] $Report)
+    $classes = @($Report.Results | Where-Object { $null -ne $_ } | ForEach-Object { $_.Class })
+    if ('os-pkgs' -cnotin $classes -or 'lang-pkgs' -cnotin $classes) { throw 'The vulnerability report is empty or lacks the OS or application packages.' }
+}
+
 function Assert-ReleaseSourceEvidence {
     # Source-bound gate: executed test suites, the reviewers' record and the tested bytes all identify the same commit.
     param([Parameter(Mandatory)] $Context, [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string] $ExpectedRevision)
     $bundle = $Context.Bundle
     Assert-CleanSourceAtRevision -Revision $ExpectedRevision
 
+    Assert-ReleaseBrowserResults -Bundle $bundle -ExpectedRevision $ExpectedRevision
     $fingerprints = Join-Path $bundle 'tested-source-fingerprints.json'
     $fingerprintHash = Get-FileSha256 $fingerprints
     $tests = @(Read-Json (Join-Path $bundle 'test-summary.json'))
@@ -17,6 +58,7 @@ function Assert-ReleaseSourceEvidence {
         if ($entry.passed -lt 1 -or $entry.failed -ne 0 -or @($entry.missingEvidence).Count -gt 0) { throw "Test suite '$($entry.suite)' failed, ran no cases or has missing evidence." }
         if ($entry.sourceRevision -cne $ExpectedRevision -or $entry.testedSourceFingerprintsSha256 -cne $fingerprintHash) { throw "Test suite '$($entry.suite)' is not bound to this commit and the recorded source fingerprints." }
     }
+    Assert-ReleaseSkippedTests -Bundle $bundle -Tests $tests
     Invoke-ReleasePython (Join-Path $PSScriptRoot 'freeze_test_source.py') --repo $Context.Repo --revision $ExpectedRevision --verify $fingerprints
 
     $receipt = Read-Json (Join-Path $bundle 'test-run.json')
@@ -72,11 +114,13 @@ function Assert-ReleaseImageGates {
         -not (Select-String -LiteralPath (Join-Path $bundle 'smoke-downgrade-command.json') -Pattern '"Success"\s*:\s*true' -Quiet)) { throw 'The hardened-runtime or checkpoint-command smoke proof failed.' }
     if (-not (Select-String -LiteralPath (Join-Path $bundle 'release-nuget-audit.log') -Pattern 'has no vulnerable packages' -Quiet)) { throw 'The NuGet audit gate failed.' }
     if (Select-String -LiteralPath (Join-Path $bundle 'release-nuget-audit.log') -Pattern '\bNU190[0-5]\b' -Quiet) { throw 'The NuGet audit log reports NU1900-NU1905 (vulnerability data unavailable or a vulnerable package).' }
+    Assert-ReleaseDatabaseVerify -Bundle $bundle -SchemaVersion $cfg.databaseSchemaVersion
     if ((Get-FileSha256 $Context.ImageArchive) -ine $build.archiveSha256) { throw 'The image archive SHA-256 differs from the build metadata.' }
 
     # Re-read the raw scan reports instead of trusting the summary alone.
     $trivy = Read-Json (Join-Path $bundle "release-$v-trivy.json")
     if ($trivy.Metadata.ImageID -ne $configDigest -or $trivy.Metadata.ImageConfig.config.Labels.'org.opencontainers.image.revision' -ne $build.sourceRevision) { throw 'The vulnerability report identifies a different image.' }
+    Assert-ReleaseTrivyCoverage -Report $trivy
     $ignoreUnfixed = [string]$scan.policy -like '*ignore-unfixed*'
     $findings = @($trivy.Results | ForEach-Object { $_.Vulnerabilities } | Where-Object { $null -ne $_ -and (-not $ignoreUnfixed -or $_.FixedVersion) })
     if ($findings.Count -ne 0) { throw 'The vulnerability gate failed.' }

@@ -212,5 +212,30 @@ function Invoke-SchemaCompare([string] $Name, [int] $RowsAfter) {
 Assert-Speed ((Invoke-SchemaCompare 'schema-up' 5) -eq 0) 'A schema raise failed on the new schemamigrations row.'
 Assert-Speed ((Invoke-SchemaCompare 'schema-up-extra' 6) -eq 1) 'An unexpected schemamigrations row was accepted.'
 
+# --- release gates: Browser results of the same commit, known skips, database verify, non-empty scan
+. (Join-Path $root 'eng/release/ReleaseGates.ps1')
+. (Join-Path $root 'eng/Harness.Common.ps1')
+$gate = Join-Path $work 'gates'; $null = New-Item -ItemType Directory -Path (Join-Path $gate 'browser-tests'), (Join-Path $gate 'tests')
+$commit = 'a' * 40
+Set-Content -LiteralPath (Join-Path $gate 'browser-tests/Browser.ctrf.json') -Value '{"results":{"summary":{"passed":2,"failed":0,"other":0,"pending":0,"skipped":0}}}'
+Assert-Speed (Test-Refused { Assert-ReleaseBrowserResults $gate $commit } 'missing') 'A release without a Browser source record passed.'
+Write-HarnessBrowserSource (Join-Path $gate 'browser-tests') @{ head = $commit; clean = $true } @{ head = $commit; clean = $true } $false $false
+Assert-ReleaseBrowserResults $gate $commit
+Assert-Speed (Test-Refused { Assert-ReleaseBrowserResults $gate ('b' * 40) } 'release commit') 'Browser results of another commit passed.'
+Write-HarnessBrowserSource (Join-Path $gate 'browser-tests') @{ head = $commit; clean = $true } @{ head = $commit; clean = $true } $true $false
+Assert-Speed (Test-Refused { Assert-ReleaseBrowserResults $gate $commit } 'filtered') 'A filtered Browser run passed.'
+$known = 'PremiereCalendar.IntegrationTests.FileImageCacheTests.GetOrAddAsync_ReadOnlyMetadataKeepsThePlatformCommitAndBodyPairConsistent'
+$skipRows = @([pscustomobject]@{ suite = 'integration'; skipped = 1 })
+Set-Content -LiteralPath (Join-Path $gate 'tests/Integration.ctrf.json') -Value "{`"results`":{`"tests`":[{`"name`":`"$known`",`"status`":`"skipped`"}]}}"
+Assert-ReleaseSkippedTests $gate $skipRows 6> $null
+Set-Content -LiteralPath (Join-Path $gate 'tests/Integration.ctrf.json') -Value '{"results":{"tests":[{"name":"A.Other","status":"skipped"}]}}'
+Assert-Speed (Test-Refused { Assert-ReleaseSkippedTests $gate $skipRows } 'A.Other') 'An unknown skipped test passed.'
+Assert-Speed (Test-Refused { Assert-ReleaseDatabaseVerify $gate 4 } 'missing') 'A missing database verify passed.'
+Set-Content -LiteralPath (Join-Path $gate 'smoke-database-verify.json') -Value '{"CurrentVersion":4,"IsHealthy":true}'
+Assert-ReleaseDatabaseVerify $gate 4
+Assert-Speed (Test-Refused { Assert-ReleaseDatabaseVerify $gate 5 } 'database verify') 'A database verify at another schema passed.'
+Assert-ReleaseTrivyCoverage ([pscustomobject]@{ Results = @([pscustomobject]@{ Class = 'os-pkgs' }, [pscustomobject]@{ Class = 'lang-pkgs' }) })
+Assert-Speed (Test-Refused { Assert-ReleaseTrivyCoverage ([pscustomobject]@{ Results = $null }) } 'empty') 'An empty vulnerability report passed.'
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."
