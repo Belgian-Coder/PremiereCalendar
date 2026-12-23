@@ -64,7 +64,9 @@ public static class ProviderClientServiceExtensions
             ConfigureAdaptiveJson(client, sp.GetRequiredService<IOptions<TheTvdbOptions>>().Value.BaseUrl))
             .ConfigureProviderTransport()
             .AddHttpMessageHandler(sp => sp.GetRequiredService<AdaptiveProviderHandlerFactory>()
-                .Create("thetvdb", 2, TimeSpan.FromSeconds(30)));
+                .Create("thetvdb", 2, TimeSpan.FromSeconds(30)))
+            // The login sends the key in the body, which .NET would repeat to the target of a 307 or 308.
+            .FollowRedirectsWithoutKeys();
         services.AddHttpClient<WikimediaClient>((sp, client) =>
         {
             ConfigureAdaptiveJson(client, sp.GetRequiredService<IOptions<WikimediaOptions>>().Value.WikidataBaseUrl);

@@ -893,6 +893,38 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARedirectedTheTvdbLoginDoesNotTakeTheApiKeyToAnotherServer()
+    {
+        using var other = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var provider = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        other.Start();
+        provider.Start();
+        static string Address(System.Net.Sockets.TcpListener listener)
+            => $"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}/login";
+        static async Task AnswerAsync(System.Net.Sockets.TcpListener listener, string answer)
+        {
+            using var connection = await listener.AcceptTcpClientAsync();
+            await using var stream = connection.GetStream();
+            _ = await stream.ReadAsync(new byte[8192]);
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(answer));
+        }
+        var first = AnswerAsync(provider, $"HTTP/1.1 307 Temporary Redirect\r\nLocation: {Address(other)}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        var second = AnswerAsync(other, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        var services = new ServiceCollection();
+        services.AddSingleton(new AdaptiveProviderHandlerFactory(CreatePolicy()));
+        services.AddPremiereProviderClients();
+        await using var built = services.BuildServiceProvider();
+        var client = built.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(ITheTvdbClient));
+
+        using var response = await client.PostAsync(Address(provider), new StringContent("{\"apikey\":\"test-key\"}"),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(System.Net.HttpStatusCode.TemporaryRedirect, response.StatusCode);
+        Assert.False(second.IsCompleted);
+        await first;
+    }
+
+    [Fact]
     public async Task ARefusedPictureFailsOnlyThatPicture()
     {
         var services = new ServiceCollection();
