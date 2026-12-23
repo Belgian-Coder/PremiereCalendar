@@ -522,6 +522,28 @@ public sealed class RottenTomatoesClientIntegrationTests
         Assert.DoesNotContain(handler.Requests, request => request.Uri.AbsolutePath == "/search");
     }
 
+    [Theory]
+    [InlineData("\u65e5\u672c\u8a9e", "QExample", "")]
+    [InlineData("Example", null, "/m/example")]
+    [InlineData("Example", "QExample", "")]
+    public async Task ALookupThatReadsNoPageWithdrawsNothing(string title, string? wikidataId, string searchRow)
+    {
+        // A title that is never searched with no page in Wikidata, and a search match without score whose page is not read.
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath != "/search"
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : Html(searchRow.Length > 0
+                ? $"<search-page-media-row><a href=\"{searchRow}\" data-qa=\"info-name\">Example</a></search-page-media-row>"
+                : "<search-page-media-row release-year=\"2026\"><a href=\"/m/example\" data-qa=\"info-name\">Example</a></search-page-media-row>"));
+        var client = new RottenTomatoesClient(new HttpClient(handler) { BaseAddress = new Uri("https://www.rottentomatoes.com/") },
+            new MemoryCache(new MemoryCacheOptions()), Microsoft.Extensions.Options.Options.Create(new RottenTomatoesOptions()),
+            NullLogger<RottenTomatoesClient>.Instance, new CountingWikimediaClient());
+
+        var result = await client.GetScoresWithStatusAsync(PremiereMediaType.Movie, title, 2026, wikidataId, CancellationToken.None);
+
+        Assert.True(result.Successful);
+        Assert.Equal(RottenTomatoesScores.NoPage, result.Value);
+    }
+
     private static RottenTomatoesClient CreateClient(StubHttpMessageHandler handler)
     {
         return new RottenTomatoesClient(

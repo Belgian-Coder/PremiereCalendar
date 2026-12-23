@@ -370,7 +370,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
             if (!identifier.IsSuccess) RecordFailure(fetchOutcome, identifier.Failure ?? new("invalid_response"));
             if (string.IsNullOrWhiteSpace(rottenTomatoesId) || !IsExpectedMediaPath(mediaType, rottenTomatoesId))
             {
-                return RottenTomatoesScores.Empty;
+                return RottenTomatoesScores.NoPage;
             }
 
             fetchOutcome.PageRequested = true;
@@ -427,7 +427,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
 
         return ShouldFetchDirectSearchMatch(match, year, hasIdentifierContext)
             ? await FetchDirectScoresAsync(match.Url, match.Score, cancellationToken, fetchOutcome, pageScope, forceRefresh)
-            : new RottenTomatoesScores(match.Score, AudienceScore: null);
+            : match.Score is null ? RottenTomatoesScores.NoPage : new RottenTomatoesScores(match.Score, AudienceScore: null);
     }
 
     private static bool ShouldFetchDirectSearchMatch(
@@ -473,7 +473,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
                 var html = await TrackStageAsync("page_http", () => GetStringAsync(uri.AbsoluteUri, token, outcome, notFoundIsAbsence: true),
                     token, value => outcome.Successful && (!string.IsNullOrWhiteSpace(value) || outcome.VerifiedAbsent),
                     value => outcome.VerifiedAbsent ? "absent" : "completed");
-                var scores = RottenTomatoesScores.Empty;
+                var scores = outcome.VerifiedAbsent ? RottenTomatoesScores.NoPage : RottenTomatoesScores.Empty;
                 if (string.IsNullOrWhiteSpace(html)) outcome.Successful &= outcome.VerifiedAbsent;
                 else
                 {
@@ -498,7 +498,8 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
             status = !result.Successful ? "failed" : result.Scores.HasAnyScore ? "completed" : "absent";
             return result.Scores with
             {
-                CriticScore = result.Scores.CriticScore ?? fallbackCriticScore
+                CriticScore = result.Scores.CriticScore ?? fallbackCriticScore,
+                NotFound = result.Scores.NotFound && fallbackCriticScore is null
             };
         }
         catch (OperationCanceledException)

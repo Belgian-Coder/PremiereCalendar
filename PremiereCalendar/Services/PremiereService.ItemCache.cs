@@ -678,6 +678,15 @@ public sealed partial class PremiereService
                 : previous.ProviderFreshnessTracked ? previous.TomatoesFetchedUtc : previousRatingsFetchedUtc;
             var externalAnswered = ExternalSucceeded ? ExternalProviderResult?.AnsweredUtc
                 : previous?.MatchesImdb(item.ImdbId) == true ? previous.ExternalAnsweredUtc : null;
+            // A search without a page renews the old result's time, so a newer OMDb score has to be carried into that result.
+            if (TomatoesSucceeded && TomatoesResult is { NotFound: true } && tomatoes is not null && external is not null
+                && ItemEnrichmentRatingsMerger.ExternalClock(externalAnswered, externalFetched, tomatoes)
+                    > (previous!.ProviderFreshnessTracked ? previous.TomatoesFetchedUtc : previousRatingsFetchedUtc))
+                tomatoes = tomatoes with
+                {
+                    RottenTomatoesScore = external.RottenTomatoesScore ?? tomatoes.RottenTomatoesScore,
+                    RottenTomatoesAudienceScore = external.RottenTomatoesAudienceScore ?? tomatoes.RottenTomatoesAudienceScore
+                };
             var tomatoScores = ItemEnrichmentRatingsMerger.Combine(external,
                 ItemEnrichmentRatingsMerger.ExternalClock(externalAnswered, externalFetched, tomatoes), tomatoes, tomatoesFetched);
             return new(dataset?.ImdbScore ?? external?.ImdbScore, dataset?.ImdbScore is not null ? dataset.ImdbVoteCount : external?.ImdbVoteCount,

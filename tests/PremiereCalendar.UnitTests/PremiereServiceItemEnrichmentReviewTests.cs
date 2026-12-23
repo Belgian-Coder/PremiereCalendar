@@ -559,6 +559,39 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task ASearchThatFindsNoPageDoesNotBringBackAnOlderScore()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var cache = new FakeCalendarCache();
+        var filters = new CalendarFilters { ShowSeries = false };
+        var noOmdbScore = ItemCacheOmdb("7.1");
+        var newer = ItemCacheOmdb("7.1");
+        newer.ItemsByImdbId["tt0000901"] = newer.ItemsByImdbId["tt0000901"] with
+            { Ratings = [new OmdbRating { Source = "Rotten Tomatoes", Value = "85%" }] };
+        var tomatoes = new ComponentTomatoesClient { Result = new(65, 70) };
+        await CreateService(ItemCacheMovie(date), omdb: noOmdbScore, rottenTomatoes: tomatoes, calendarCache: cache, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, CancellationToken.None, filters: filters);
+        clock.Advance(TimeSpan.FromHours(25));
+        tomatoes.Successful = false;
+        tomatoes.Result = RottenTomatoesScores.Empty;
+        var second = Assert.Single(await CreateService(new FakeTmdbClient(), omdb: newer, rottenTomatoes: tomatoes, calendarCache: cache,
+            itemEnrichmentCache: coordinator).GetPremieresAsync(date, date, CancellationToken.None, filters: filters));
+        Assert.Equal(85, second.RottenTomatoesScore);
+        clock.Advance(TimeSpan.FromHours(25));
+        tomatoes.Successful = true;
+        tomatoes.Result = RottenTomatoesScores.NoPage;
+
+        var result = Assert.Single(await CreateService(new FakeTmdbClient(), omdb: new FakeOmdbClient { ThrowOnGet = true },
+            rottenTomatoes: tomatoes, calendarCache: cache, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, CancellationToken.None, filters: filters));
+
+        Assert.Equal((85, 70), (result.RottenTomatoesScore, result.RottenTomatoesAudienceScore));
+    }
+
+    [Fact]
     public async Task VerifiedEmptyTomatoesClearsLegacyAggregateWhileExternalProviderFails()
     {
         var date = new DateOnly(2026, 11, 2);
