@@ -538,6 +538,26 @@ public sealed class SettingsBackupServiceSecretsTests
         Assert.Contains("Late", states.Values[CalendarPresetService.StorageKey], StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task ImportKeepsACopyOfSavedPresetsThatCannotBeRead()
+    {
+        var states = new FakeStateStore();
+        states.Values[CalendarPresetService.StorageKey] = "[]";
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), states, TimeProvider.System);
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        states.Values[CalendarPresetService.StorageKey] = "[{ cut off";
+
+        var notices = await service.ImportAsync(json, CancellationToken.None);
+
+        Assert.Contains("[{ cut off", states.Values.Values);
+        Assert.Contains(notices, notice => notice.Contains("could not be read", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("[{}]")]
+    [InlineData("""[{"id":"x","name":"x","pageMode":0,"filters":null}]""")]
+    public void APresetWithoutItsFieldsIsNotReadable(string json) => Assert.Null(CalendarPresetService.TryRead(json));
+
     private sealed class FakeSettingsStore(IntegrationSettings initial) : IIntegrationSettingsStore
     {
         public IntegrationSettings Current { get; private set; } = initial;

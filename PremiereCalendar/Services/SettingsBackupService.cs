@@ -129,6 +129,14 @@ public sealed class SettingsBackupService
                         }
                     }
 
+                    // A saved list that cannot be read is about to be replaced; keep its text, as saving a preset does.
+                    if (await _stateStore.GetValueAsync(CalendarPresetService.StorageKey, cancellationToken) is { } stored
+                        && !string.IsNullOrWhiteSpace(stored) && CalendarPresetService.TryRead(stored) is null)
+                    {
+                        await _stateStore.SetValueAsync("Unreadable." + CalendarPresetService.StorageKey, stored, cancellationToken);
+                        notices.Add("The filter presets saved here could not be read. A copy of them was kept in the database.");
+                    }
+
                     // Older files carry the record of what was seen. The one kept here stays as it is.
                     foreach (var key in importedState.Keys.Where(IsVisitState).ToArray()) importedState.Remove(key);
                     foreach (var entry in await _stateStore.GetValuesByPrefixAsync(CalendarVisitChangeService.KeyPrefix, cancellationToken))

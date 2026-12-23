@@ -165,7 +165,7 @@ public sealed class CalendarPresetService
     /// <summary>Reads a stored or imported preset list; null when the text is not one.</summary>
     internal static List<CalendarFilterPreset>? TryRead(string json)
     {
-        try { return JsonSerializer.Deserialize<List<CalendarFilterPreset>>(json, JsonOptions) is { } list && !list.Contains(null!) ? list : null; }
+        try { return JsonSerializer.Deserialize<List<CalendarFilterPreset>>(json, JsonOptions) is { } list && list.All(preset => preset is { Id: not null, Name: not null, Filters: not null }) ? list : null; }
         catch (JsonException) { return null; }
     }
 
