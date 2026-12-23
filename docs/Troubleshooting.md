@@ -130,7 +130,7 @@ Only `/`, `/series`, and `/movies` URLs are synced. Settings, About, and externa
 | Watchmode | Streaming availability fallback. Optional. |
 | OMDb | Rotten Tomatoes, Metacritic, plot, poster fallback. Optional. |
 | Fanart.tv, TheTVDB, Wikimedia | Poster fallback. Optional. |
-| SIMKL | Account/library sync state. Optional. |
+| SIMKL | Extra release calendar entries; needs only the client ID. Optional. |
 | Sonarr, Radarr | Add buttons. Optional. |
 
 ## When You Still Need Help

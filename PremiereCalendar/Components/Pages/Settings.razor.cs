@@ -308,7 +308,7 @@ public partial class Settings
 
             return HasSimklAccessToken
                 ? "Access token saved locally. Reconnect only if SIMKL access stops working."
-                : "Connect once to save a SIMKL access token.";
+                : "Connecting is optional. The calendar only needs the client ID.";
         }
     }
 
@@ -439,13 +439,10 @@ public partial class Settings
             return ProviderAvailability.Disabled;
         }
 
-        if (string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.SimklClientId))
-            || string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.SimklClientSecret)))
-        {
-            return ProviderAvailability.NeedsSetup;
-        }
-
-        return HasSimklAccessToken ? ProviderAvailability.Online : new ProviderAvailability("Needs auth", "needs-setup");
+        // The release calendar is all SIMKL does here, and it needs only the client ID.
+        return string.IsNullOrWhiteSpace(_form.ShownSecret(SecretField.SimklClientId))
+            ? ProviderAvailability.NeedsSetup
+            : ProviderAvailability.Online;
     }
 
     private ProviderAvailability OmdbProviderStatus()

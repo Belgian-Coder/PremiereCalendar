@@ -1330,6 +1330,23 @@ public sealed partial class SettingsPageTests : BunitContext
     }
 
     [Theory]
+    [InlineData("simkl-id", "SIMKL: Online")]     // the release calendar needs no access token
+    [InlineData("", "SIMKL: Needs setup")]
+    public void SettingsPage_SimklStatusFollowsWhatTheCalendarNeeds(string clientId, string expected)
+    {
+        var store = new FakeIntegrationSettingsStore();
+        store.Settings.Sources.Simkl.Enabled = true;
+        store.Settings.Sources.Simkl.ClientId = clientId;
+        Services.AddSingleton<IIntegrationSettingsStore>(store);
+        Services.AddSingleton<IArrIntegrationService>(new FakeArrIntegrationService());
+        Services.AddSingleton<ISimklClient>(new FakeSimklClient());
+
+        var component = RenderSettings();
+
+        component.WaitForAssertion(() => Assert.Contains(expected, component.Markup));
+    }
+
+    [Theory]
     [InlineData(false, null)]
     [InlineData(true, "group-a")]    // off and on again before saving keeps the group
     public void SettingsPage_SwitchingViewSyncOffInAGroupStopsIt(bool onAgain, string? group)

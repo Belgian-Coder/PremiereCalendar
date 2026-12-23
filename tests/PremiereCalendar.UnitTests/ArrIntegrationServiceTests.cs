@@ -80,8 +80,10 @@ public sealed class ArrIntegrationServiceTests
         Assert.All(handler.Requests, request => Assert.True(request.Headers.Contains("X-Api-Key")));
     }
 
-    [Fact]
-    public async Task AddAsync_ReusesConfiguredSonarrTagWhenAddingSeries()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]     // Sonarr adds the series, but its answer never arrives
+    public async Task AddAsync_ReusesConfiguredSonarrTagWhenAddingSeries(bool answerLost)
     {
         JsonNode? postedPayload = null;
         var handler = new FakeHttpMessageHandler(async request =>
@@ -90,6 +92,7 @@ public sealed class ArrIntegrationServiceTests
                 && request.Method == HttpMethod.Post)
             {
                 postedPayload = JsonNode.Parse(await request.Content!.ReadAsStringAsync());
+                if (answerLost) throw new TaskCanceledException("The answer did not arrive.");
                 return Json("""{"title":"Breaking Bad"}""");
             }
 
@@ -101,7 +104,7 @@ public sealed class ArrIntegrationServiceTests
 
             return request.RequestUri?.PathAndQuery switch
             {
-                "/api/v3/series?tvdbId=81189" => Json("[]"),
+                "/api/v3/series?tvdbId=81189" => Json(postedPayload is null ? "[]" : """[{"id":7,"tvdbId":81189}]"""),
                 "/api/v3/series/lookup?term=tvdb:81189" => Json("""[{"title":"Breaking Bad","tvdbId":81189,"year":2008,"images":[],"seasons":[]}]"""),
                 "/api/v3/tag" => Json("""[{"id":12,"label":"premiere-import"}]"""),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)

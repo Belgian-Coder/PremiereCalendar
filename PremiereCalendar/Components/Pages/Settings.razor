@@ -575,7 +575,7 @@
 
                             <label class="switch-row">
                                 <InputCheckbox @bind-Value="form.Values.Sources.Simkl.Enabled" />
-                                <span>Use SIMKL</span>
+                                <span>Show SIMKL releases in the calendar</span>
                             </label>
 
                             <label>
@@ -628,7 +628,7 @@
                             <label>
                                 <span>SIMKL access token</span>
                                 @SecretInput(form, SecretField.SimklAccessToken, "SIMKL access token")
-                                <small class="settings-help">Saved for later: the app does not sync your SIMKL library yet.</small>
+                                <small class="settings-help">The calendar does not need it, and the app does not sync your SIMKL library yet.</small>
                             </label>
 
                             <label>

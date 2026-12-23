@@ -53,7 +53,7 @@ public sealed partial class CalendarPageTests
 
         arr.Calls[0].SetResult(new ArrAddResult(false, false, ArrIntegrationTarget.Radarr, "First", "No."));
 
-        component.WaitForAssertion(() => Assert.Contains("Radarr failed", component.Markup));
+        component.WaitForAssertion(() => Assert.Contains("Radarr problem", component.Markup));
         Assert.Equal("Add to Radarr", ArrText(component, 0));
         Assert.False(component.FindAll(".arr-add-button")[0].HasAttribute("aria-disabled"));
         component.FindAll(".arr-add-button")[0].Click();

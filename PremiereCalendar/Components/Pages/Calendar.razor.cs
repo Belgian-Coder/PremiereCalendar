@@ -2745,7 +2745,8 @@ public partial class Calendar
             }
             else
             {
-                var title = result.Target == ArrIntegrationTarget.Radarr ? "Radarr failed" : "Sonarr failed";
+                // Not "failed": the message can also say that the answer is unknown.
+                var title = result.Target == ArrIntegrationTarget.Radarr ? "Radarr problem" : "Sonarr problem";
                 ShowToast(ToastKind.Error, title, result.Message);
             }
         }

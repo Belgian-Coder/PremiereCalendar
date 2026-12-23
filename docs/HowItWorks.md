@@ -67,7 +67,7 @@ Trakt is disabled by default. Enable it on Settings after configuring a free app
 
 Watchmode is optional and uses an API key configured in Settings. It is used only as a fallback for missing streaming availability when TMDb has no provider data. Release discovery is not part of the default calendar pipeline because the free API is too request-limited for reliable broad-week refreshes.
 
-SIMKL is optional account/library sync state. It uses client credentials plus an OAuth access token obtained through the PIN flow. It does not create calendar discovery rows.
+SIMKL is an optional release calendar source. It needs only the client ID. The account connection (PIN flow) saves an access token for a library sync that the app does not run yet.
 
 TheTVDB is optional and API-key gated through Settings. It is only an artwork fallback for series that already have a TMDb/TheTVDB identity.
 

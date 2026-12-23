@@ -154,7 +154,7 @@ All, Series, and Movies keep separate synced views. A browser on Series follows 
 | Watchmode | Optional | Streaming availability fallback |
 | OMDb | Optional | Rotten Tomatoes, Metacritic, plot and poster fallback |
 | Fanart.tv, TheTVDB, Wikimedia | Optional | Poster fallback when TMDb has no poster |
-| SIMKL | Optional | Account/library sync state |
+| SIMKL | Optional | Extra release calendar entries (client ID) |
 | Sonarr, Radarr | Optional | Add buttons on verified cards |
 
 ## Cache
