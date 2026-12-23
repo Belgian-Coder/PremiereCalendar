@@ -997,7 +997,8 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
                 token => StreamExternalPremiereItemBatchesAsync(provider, start, end, forceRefresh, criteria, cachedEnrichment, token),
                 start,
                 end,
-                provider.GetType().FullName);
+                // A load that needs only one kind must not reuse or leave a checkpoint for both.
+                $"{provider.GetType().FullName}:{criteria.IncludeSeries}:{criteria.IncludeMovies}");
         }
 
         if (criteria.IncludeSeries && criteria.Series.SeriesDateMode == SeriesDateMode.NewSeriesOnly)

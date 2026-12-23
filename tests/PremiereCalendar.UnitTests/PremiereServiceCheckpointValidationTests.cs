@@ -5,6 +5,33 @@ namespace PremiereCalendar.UnitTests;
 
 public sealed partial class PremiereServiceTests
 {
+    [Fact]
+    public async Task AMovieOnlyCheckpointOfAMixedSourceIsNotReusedWhenSeriesAreAskedToo()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Series, date, "Brand new show", null, null, null, "Mixed feed",
+                    IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1),
+                new ExternalPremiereCandidate(PremiereMediaType.Movie, date, "Brand new movie", null, null, null, "Mixed feed")]
+        };
+        var service = CreateService(new FakeTmdbClient(), discoveryProviders: [feed]);
+        var checkpoints = new Dictionary<string, IReadOnlyList<PremiereItem>>(StringComparer.Ordinal);
+        await foreach (var update in service.StreamCoreAsync(date, date, filters: new CalendarFilters { ShowSeries = false },
+            cancellationToken: TestContext.Current.CancellationToken))
+            if (update.CheckpointKey is { } key && update.SourceName == feed.DisplayName && update.Phase == "complete" && !update.IsFinal)
+                checkpoints[key] = update.SourceItems;
+        Assert.Single(checkpoints);
+
+        var titles = new List<string>();
+        await foreach (var update in CreateService(new FakeTmdbClient(), discoveryProviders: [feed]).StreamCoreAsync(date, date,
+            filters: new CalendarFilters(), resumeState: new ProviderWorkResumeState(checkpoints, null),
+            cancellationToken: TestContext.Current.CancellationToken))
+            if (update.IsFinal) titles.AddRange(update.Items.Select(item => item.Title));
+
+        Assert.Contains("Brand new show", titles);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
