@@ -610,8 +610,11 @@ public sealed class ItemEnrichmentCacheCoordinator
             };
         }
 
+        // A value saved after the week file was written, or during the maintenance, is newer than what maintenance found.
         private static T MaintenanceDelta<T>(T current, T firstRead, T original, T published) =>
-            EqualityComparer<T>.Default.Equals(original, published) || !EqualityComparer<T>.Default.Equals(current, firstRead) ? current : published;
+            EqualityComparer<T>.Default.Equals(original, published) || !EqualityComparer<T>.Default.Equals(current, firstRead)
+                || !EqualityComparer<T>.Default.Equals(current, original) && !EqualityComparer<T>.Default.Equals(current, default)
+                ? current : published;
 
         public async Task PrepareAsync(IEnumerable<ItemEnrichmentIdentity> identities,
             IEnumerable<PremiereItem>? legacyItems, CancellationToken cancellationToken)

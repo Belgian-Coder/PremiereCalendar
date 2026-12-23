@@ -164,6 +164,27 @@ public sealed partial class PremiereServiceTests
         Assert.Equal(tracked, ratings.TomatoesFetchedUtc is not null);
     }
 
+    [Fact]
+    public async Task MaintenanceKeepsRatingsAndIdsSavedSinceTheWeekWasWritten()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        // The row already has what another week stored; this week's copy still lacks it.
+        await coordinator.ImportAsync([ItemCacheLegacyItem(date, clock) with { ImdbScore = 8.5, TvdbId = 200 }], CancellationToken.None);
+        var week = ItemCacheLegacyItem(date, clock) with { ImdbScore = null };
+
+        await coordinator.SynchronizeMaintainedProjectionAsync([week], [week with { ImdbScore = 7.1 }],
+            CalendarCacheMaintenanceKind.Scores, CancellationToken.None);
+        await coordinator.SynchronizeMaintainedProjectionAsync([week], [week with { TvdbId = 100 }],
+            CalendarCacheMaintenanceKind.ExternalIds, CancellationToken.None);
+
+        var record = Assert.Single(store.Records.Values);
+        Assert.Equal(8.5, JsonSerializer.Deserialize<ItemEnrichmentRatings>(record.RatingsJson!)!.ImdbScore);
+        Assert.Equal(200, JsonSerializer.Deserialize<ItemEnrichmentMetadata>(record.MetadataJson!)!.TvdbId);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
