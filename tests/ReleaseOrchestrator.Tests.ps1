@@ -21,7 +21,7 @@ function New-StubRunner {
         param($step)
         $plan = $global:Scenario[$step.Id]
         if (-not $plan) { $plan = @{ Ms = 4; Exit = 0 } }
-        $record = [pscustomobject]@{ Id = $step.Id; Arguments = $step.Arguments; Start = [DateTime]::UtcNow; Done = $null; LogPath = $step.LogPath }
+        $record = [pscustomobject]@{ Id = $step.Id; Arguments = $step.Arguments; Start = [DateTime]::UtcNow; Done = $null; LogPath = $step.LogPath; Distro = $env:PREMIERE_RELEASE_WSL_DISTRIBUTION }
         $global:Calls.Add($record)
         [IO.File]::WriteAllText($step.LogPath, "stub $($step.Id)`n")       # CreateNew semantics are the launcher's contract
         $handle = [pscustomobject]@{ Record = $record; Plan = $plan; Polls = 0; FingerprintFile = $global:FingerprintFile; Killed = $false; KillNote = '' }
@@ -264,6 +264,24 @@ try {
     $bundle = New-Bundle
     $r = Invoke-Gates $bundle
     Assert-That ((& $joined 'tests') -notmatch 'Cpus|MaxThreads|TimeoutSeconds' -and (& $joined 'scans') -notmatch 'IgnoreUnfixed') 'unsupplied parameters are not forwarded (child defaults apply)'
+
+    $bundle = New-Bundle
+    $r = Invoke-Gates $bundle @{ WslDistribution = 'Other-Distro' }
+    Assert-That (@($global:Calls | Where-Object { $_.Distro -cne 'Other-Distro' }).Count -eq 0 -and $global:Calls.Count -eq 8 -and $env:PREMIERE_RELEASE_WSL_DISTRIBUTION -cne 'Other-Distro') '-WslDistribution reaches every step and is restored afterwards'
+
+    # 10b. resume refuses unreadable compatibility evidence and unchecked smoke files
+    $bundle = New-Bundle
+    foreach ($name in 'backup-schema-before.txt', 'backup-schema-after.txt', 'backup-compat-health.json', 'backup-compat-image.json', 'schema-backup-compatibility.json', 'backup-compat-security.txt',
+        'smoke-health.json', 'smoke-assets.json', 'smoke-zoneinfo.log', 'smoke-timezone-probe.log', 'smoke-runtime.log', 'smoke-nightly-planner.log', 'smoke-security.log', 'smoke-logfiles.log',
+        'smoke-downgrade-command.json', 'smoke-database-verify.json', 'smoke-timezone-probe') { [IO.File]::WriteAllText((Join-Path $bundle $name), 'not json') }
+    $r = Invoke-Gates $bundle
+    Assert-That ($r.Exit -eq 2 -and $r.Text -match 'REFUSED: smoke: invalid' -and $r.Text -match 'REFUSED: backup-compat: invalid' -and $global:Calls.Count -eq 0) "unreadable evidence is refused on resume`n$($r.Text)"
+    [IO.File]::WriteAllText((Join-Path $bundle 'schema-backup-compatibility.json'), '{"allChecksPass":true}')
+    [IO.File]::WriteAllText((Join-Path $bundle 'smoke-health.json'), "{`"sourceRevision`":`"$revision`",`"database`":{`"healthy`":true}}")
+    [IO.File]::WriteAllText((Join-Path $bundle 'smoke-database-verify.json'), '{"IsHealthy":true}')
+    [IO.File]::WriteAllText((Join-Path $bundle 'smoke-downgrade-command.json'), '{"Success":true}')
+    $r = Invoke-Gates $bundle
+    Assert-That ($r.Exit -eq 0 -and $null -eq (Get-Call 'smoke') -and $null -eq (Get-Call 'backup-compat')) "readable passing evidence is reused`n$($r.Text)"
 
     # 11. -WhatIf runs nothing and creates nothing
     $bundle = New-Bundle

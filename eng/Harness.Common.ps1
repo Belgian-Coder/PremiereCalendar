@@ -456,6 +456,23 @@ function Test-HarnessResultsPassed([string] $Folder, [string[]] $Suites) {
     $true
 }
 
+function Get-HarnessCheckoutState([string] $Root) {
+    # Commit and tracked-clean flag of the checkout, or $null values when git cannot tell.
+    try {
+        $head = @(& git -C $Root rev-parse HEAD 2>$null)
+        if ($LASTEXITCODE -ne 0) { return @{ head = $null; clean = $false } }
+        $changes = @(& git -C $Root status --porcelain --untracked-files=no 2>$null)
+        @{ head = [string] $head[0]; clean = ($LASTEXITCODE -eq 0 -and $changes.Count -eq 0) }
+    } catch { @{ head = $null; clean = $false } }
+}
+
+function Write-HarnessBrowserSource([string] $Folder, [hashtable] $Before, [hashtable] $After, [bool] $Filtered, [bool] $NoBuild) {
+    # Binds the Browser reports to the commit they ran on; the release gate reads it (eng/release/ReleaseGates.ps1).
+    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return }
+    $record = [ordered]@{ sourceRevision = $Before.head; trackedClean = ($Before.clean -and $After.clean -and $Before.head -ceq $After.head); filtered = $Filtered; noBuild = $NoBuild }
+    [IO.File]::WriteAllText((Join-Path $Folder 'Browser.source.json'), ($record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+}
+
 function Write-HarnessResultKey([string] $Folder, [hashtable] $Inputs, [string] $InputsHash, [string] $ImageId, [string[]] $Suites) {
     $record = [ordered]@{
         schema = 1; key = (Get-HarnessResultKey $InputsHash $ImageId); inputsHash = $InputsHash; imageId = $ImageId

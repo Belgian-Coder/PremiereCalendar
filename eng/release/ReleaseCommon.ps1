@@ -523,6 +523,96 @@ function Get-NasContainerBaseline {
     }
 }
 
+function Assert-ReleasePostgresMajor {
+    # The tests, smoke and restore check must run on the same PostgreSQL major version as the live database.
+    param([Parameter(Mandatory)] $Container, [Parameter(Mandatory)][string] $TestedImage)
+    if ($TestedImage -notmatch '^postgres:(\d+)') { throw "Could not read the PostgreSQL major version of the tested image: $TestedImage" }
+    $tested = $Matches[1]
+    $live = @($Container.Config.Env | Where-Object { $_ -match '^PG_MAJOR=\d+$' } | ForEach-Object { $_.Substring(9) })
+    if ($live.Count -ne 1) { throw 'The live database container does not report PG_MAJOR; its PostgreSQL major version is unknown.' }
+    if ($live[0] -cne $tested) { throw "The live database runs PostgreSQL $($live[0]) but this bundle tests PostgreSQL $tested. Create a new bundle with the matching image (-Postgres19Candidate selects 19)." }
+}
+
+function Wait-ReleaseContainerHealthy {
+    # Read-only wait: the backup container can be busy for a long time, so it gets a bounded time to report healthy.
+    param([Parameter(Mandatory)][string] $Container, [Parameter(Mandatory)][int] $TimeoutSeconds, [int] $DelaySeconds = 15)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $state = (Invoke-ReleaseApi -Path "/api/endpoints/$($script:ReleaseEndpointId)/docker/containers/$Container/json").State
+        if ($state.Status -eq 'running' -and $state.Health.Status -eq 'healthy') { return }
+        if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) { throw "Container $Container is not running and healthy after $TimeoutSeconds s (status $($state.Status), health $($state.Health.Status))." }
+        Start-Sleep -Seconds $DelaySeconds
+    }
+}
+
+function Complete-ReleaseActivation {
+    # Writes installed\activation.json from the recorded request and the live stack. Returns $null, writing nothing,
+    # unless the live stack is one revision further and pins the requested image instead of the previous one.
+    param([Parameter(Mandatory)] $Context, [Parameter(Mandatory)] $Request)
+    $id = $Context.Config.stackId
+    $stack = Invoke-ReleaseApi -Path "/api/stacks/$id"
+    $source = [string](Invoke-ReleaseApi -Path "/api/stacks/$id/file").StackFileContent
+    if ($stack.StackFileVersion -ne [int]$Context.Config.expectedStackRevision + 1 -or $source.Contains($Request.PreviousImageConfigurationDigest) -or
+        [regex]::Matches($source, [regex]::Escape($Request.ImageConfigurationDigest)).Count -ne 1) { return }
+    $public = [ordered]@{
+        attemptTag = $Request.attemptTag; StackId = $stack.Id; StackFileVersion = $stack.StackFileVersion; Status = $stack.Status; UpdateDate = $stack.UpdateDate
+        SourceRevision = $Request.SourceRevision; ImageConfigurationDigest = $Request.ImageConfigurationDigest; PreviousImageConfigurationDigest = $Request.PreviousImageConfigurationDigest
+        ActivationRequestedUtc = $Request.ActivationRequestedUtc; ActivationDurationMilliseconds = $null; completedFromLiveState = $true }
+    Write-NewJson -Path (Join-Path $Context.Installed 'activation.json') -Object $public
+    $public
+}
+
+function Copy-ReleaseArtifacts {
+    # Resumable copy: a file is copied beside its final name and renamed once it reads back equal, so an interrupted
+    # run leaves only a .partial file (replaced next time). An existing different final file is never overwritten.
+    param([Parameter(Mandatory)][string] $Source, [Parameter(Mandatory)][string] $Target, [Parameter(Mandatory)][string[]] $RelativePath)
+    foreach ($relative in $RelativePath) {
+        $file = Join-Path $Source $relative
+        $destination = Join-Path $Target $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+        $hash = Get-FileSha256 $file
+        if (Test-Path -LiteralPath $destination) { if ((Get-FileSha256 $destination) -ne $hash) { throw "An existing NAS release artifact differs; refusing to overwrite: $relative" } }
+        else {
+            Copy-Item -LiteralPath $file -Destination "$destination.partial" -Force
+            if ((Get-FileSha256 "$destination.partial") -ne $hash) { throw "The NAS readback SHA-256 differs: $relative" }
+            Move-Item -LiteralPath "$destination.partial" -Destination $destination
+        }
+        if ((Get-FileSha256 $destination) -ne $hash) { throw "The NAS readback SHA-256 differs: $relative" }
+    }
+}
+
+function Get-ReleaseChecksummedFiles {
+    # The files listed in <Bundle>\SHA256SUMS plus that file, after proving that none changed since closure.
+    param([Parameter(Mandatory)][string] $Bundle)
+    foreach ($line in @(Get-Content -LiteralPath (Join-Path $Bundle 'SHA256SUMS') | Where-Object { $_ })) {
+        if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'SHA256SUMS is malformed; the closure was not completed.' }
+        $expected = $Matches[1]; $relative = $Matches[2]
+        if ((Get-FileSha256 (Join-Path $Bundle $relative)) -ne $expected) { throw "A closed bundle file changed or is missing: $relative" }
+        $relative
+    }
+    'SHA256SUMS'
+}
+
+function Remove-ReleaseRestoreResources {
+    # Removes exactly the restore-check container and network that carry this bundle's label. Never fails the caller:
+    # it returns a line that says what was removed or what is left to remove.
+    param([Parameter(Mandatory)] $Context)
+    $label = "restore-$($Context.BundleName)"
+    foreach ($item in @(@{ Kind = 'container'; Name = "$($Context.Prefix)_restore_db"; Labels = '.Config.Labels'; Remove = @('rm', '-f') },
+            @{ Kind = 'network'; Name = "$($Context.Prefix)_restore_net"; Labels = '.Labels'; Remove = @('network', 'rm') })) {
+        try {
+            $probe = Invoke-ReleaseDockerClient -DockerArguments @($item.Kind, 'inspect', '--format', "{{.Id}} {{index $($item.Labels) `"premierecalendar.validation`"}}", $item.Name) -CallLimit 60 -CaptureOutput -StandardErrorWriter ([IO.TextWriter]::Null)
+            if ($probe.ExitCode -ne 0) { "Not removed (not found or Docker unavailable): $($item.Kind) $($item.Name)"; continue }
+            $id, $found = ([string]$probe.Output).Trim() -split ' ', 2
+            if ($found -cne $label) { "Not removed (label is not $label): $($item.Kind) $($item.Name)"; continue }
+            $remove = $item.Remove + $id
+            $null = Invoke-LocalDocker @remove
+            "Removed restore $($item.Kind) $($item.Name)"
+        }
+        catch { "Not removed: $($item.Kind) $($item.Name) ($($_.Exception.Message))" }
+    }
+}
+
 function Get-AppDatabaseStartupBlockers {
     # Settings lines ("KEY=value" environment entries or "KEY: value" Compose lines) that make 1.2.20+ refuse to start:
     # a non-empty AppDatabase Path (SQLite) or a Provider other than PostgreSql. Returns one message per blocker.

@@ -187,5 +187,109 @@ Write-ReleaseFailedTests (Join-Path $work 'missing') $failedNames 3> $null
 Write-ReleaseFailedTests $failedRun ''
 Assert-Speed ((Get-Content -LiteralPath (Join-Path $root 'eng/release/Invoke-ReleaseTests.ps1') -Raw) -match 'if \(\$exit -ne 0\) \{ Write-ReleaseFailedTests \$run\.ResultsFolder; throw') 'The release test step no longer passes on the names of failed tests.'
 
+# --- live PostgreSQL major version must be the tested one
+function Test-Refused([scriptblock] $Action, [string] $Pattern) { try { & $Action | Out-Null; $false } catch { $_.Exception.Message -match $Pattern } }
+$live19 = [pscustomobject]@{ Config = [pscustomobject]@{ Env = @('PG_MAJOR=19', 'PG_VERSION=19.0') } }
+Assert-ReleasePostgresMajor $live19 'postgres:19.0-alpine3.24@sha256:aa'
+Assert-Speed (Test-Refused { Assert-ReleasePostgresMajor $live19 'postgres:18.7-alpine3.24@sha256:aa' } 'runs PostgreSQL 19') 'A bundle testing PostgreSQL 18 was accepted for a live 19.'
+Assert-Speed (Test-Refused { Assert-ReleasePostgresMajor ([pscustomobject]@{ Config = [pscustomobject]@{ Env = @() } }) 'postgres:19.0@sha256:aa' } 'unknown') 'An unknown live PostgreSQL version was accepted.'
+
+# --- schema comparison: a schema raise adds exactly one schemamigrations row per version
+function Invoke-SchemaCompare([string] $Name, [int] $RowsAfter) {
+    $dir = Join-Path $work $Name; $null = New-Item -ItemType Directory -Path $dir
+    $tables = 'appparameters', 'calendarfilterusage', 'viewsyncgroups', 'viewsyncdevices', 'viewsyncgroupstate', 'simklsyncstate'
+    foreach ($side in @(@{ File = 'before'; Schema = 4; Rows = 4 }, @{ File = 'after'; Schema = 5; Rows = $RowsAfter })) {
+        $lines = @("SCHEMA_VERSION|$($side.Schema)", "schemamigrations|$($side.Rows)") + @(1..4 | ForEach-Object { "MIGRATION_HISTORY|$_|m$_|c$_" }) +
+            @($tables | ForEach-Object { "PREF_FINGERPRINT|$_|0|x" }) + 'RETAINED_ITEM_ENRICHMENTS|0|x'
+        Set-Content -LiteralPath (Join-Path $dir "$($side.File).txt") -Value $lines
+    }
+    Set-Content -LiteralPath (Join-Path $dir 'restore.json') -Value '{"restoreExitCode":0,"inputPipeFailed":false,"timedOut":false,"backupSha256":"aa","backupBytes":1}'
+    Set-Content -LiteralPath (Join-Path $dir 'summary.json') -Value '{"DatabaseDumpSha256":"aa","DatabaseDumpBytes":1}'
+    $null = & $PythonExecutable -I (Join-Path $root 'eng/release/compare_schema_state.py') --before (Join-Path $dir 'before.txt') --after (Join-Path $dir 'after.txt') `
+        --output (Join-Path $dir 'report.json') --restore-proof (Join-Path $dir 'restore.json') --backup-summary (Join-Path $dir 'summary.json') --old-schema 4 --new-schema 5 2>&1
+    $LASTEXITCODE
+}
+Assert-Speed ((Invoke-SchemaCompare 'schema-up' 5) -eq 0) 'A schema raise failed on the new schemamigrations row.'
+Assert-Speed ((Invoke-SchemaCompare 'schema-up-extra' 6) -eq 1) 'An unexpected schemamigrations row was accepted.'
+
+# --- release gates: Browser results of the same commit, known skips, database verify, non-empty scan
+. (Join-Path $root 'eng/release/ReleaseGates.ps1')
+. (Join-Path $root 'eng/Harness.Common.ps1')
+$gate = Join-Path $work 'gates'; $null = New-Item -ItemType Directory -Path (Join-Path $gate 'browser-tests'), (Join-Path $gate 'tests')
+$commit = 'a' * 40
+Set-Content -LiteralPath (Join-Path $gate 'browser-tests/Browser.ctrf.json') -Value '{"results":{"summary":{"passed":2,"failed":0,"other":0,"pending":0,"skipped":0}}}'
+Assert-Speed (Test-Refused { Assert-ReleaseBrowserResults $gate $commit } 'missing') 'A release without a Browser source record passed.'
+Write-HarnessBrowserSource (Join-Path $gate 'browser-tests') @{ head = $commit; clean = $true } @{ head = $commit; clean = $true } $false $false
+Assert-ReleaseBrowserResults $gate $commit
+Assert-Speed (Test-Refused { Assert-ReleaseBrowserResults $gate ('b' * 40) } 'release commit') 'Browser results of another commit passed.'
+Write-HarnessBrowserSource (Join-Path $gate 'browser-tests') @{ head = $commit; clean = $true } @{ head = $commit; clean = $true } $true $false
+Assert-Speed (Test-Refused { Assert-ReleaseBrowserResults $gate $commit } 'filtered') 'A filtered Browser run passed.'
+$known = 'PremiereCalendar.IntegrationTests.FileImageCacheTests.GetOrAddAsync_ReadOnlyMetadataKeepsThePlatformCommitAndBodyPairConsistent'
+$skipRows = @([pscustomobject]@{ suite = 'integration'; skipped = 1 })
+Set-Content -LiteralPath (Join-Path $gate 'tests/Integration.ctrf.json') -Value "{`"results`":{`"tests`":[{`"name`":`"$known`",`"status`":`"skipped`"}]}}"
+Assert-ReleaseSkippedTests $gate $skipRows 6> $null
+Set-Content -LiteralPath (Join-Path $gate 'tests/Integration.ctrf.json') -Value '{"results":{"tests":[{"name":"A.Other","status":"skipped"}]}}'
+Assert-Speed (Test-Refused { Assert-ReleaseSkippedTests $gate $skipRows } 'A.Other') 'An unknown skipped test passed.'
+Assert-Speed (Test-Refused { Assert-ReleaseDatabaseVerify $gate 4 } 'missing') 'A missing database verify passed.'
+Set-Content -LiteralPath (Join-Path $gate 'smoke-database-verify.json') -Value '{"CurrentVersion":4,"IsHealthy":true}'
+Assert-ReleaseDatabaseVerify $gate 4
+Assert-Speed (Test-Refused { Assert-ReleaseDatabaseVerify $gate 5 } 'database verify') 'A database verify at another schema passed.'
+Assert-ReleaseTrivyCoverage ([pscustomobject]@{ Results = @([pscustomobject]@{ Class = 'os-pkgs' }, [pscustomobject]@{ Class = 'lang-pkgs' }) })
+Assert-Speed (Test-Refused { Assert-ReleaseTrivyCoverage ([pscustomobject]@{ Results = $null }) } 'empty') 'An empty vulnerability report passed.'
+
+# --- an unhealthy stack container fails the verification after a bounded wait
+$script:Health = 'unhealthy'
+function Invoke-ReleaseApi { param([string] $Path) [pscustomobject]@{ State = [pscustomobject]@{ Status = 'running'; Health = [pscustomobject]@{ Status = $script:Health } } } }
+Assert-Speed (Test-Refused { Wait-ReleaseContainerHealthy -Container 'backup' -TimeoutSeconds 1 -DelaySeconds 1 } 'not running and healthy') 'An unhealthy backup container passed.'
+$script:Health = 'healthy'
+Wait-ReleaseContainerHealthy -Container 'backup' -TimeoutSeconds 1
+Remove-Item Function:\Invoke-ReleaseApi
+
+# --- a lost stack-update reply: the activation record is completed from the live state only when it matches
+$lostContext = [pscustomobject]@{ Config = [pscustomobject]@{ stackId = 20; expectedStackRevision = 32 }; Installed = (Join-Path $work 'installed') }
+$lostRequest = [pscustomobject]@{ attemptTag = 't'; SourceRevision = 's'; ImageConfigurationDigest = 'sha256:new'; PreviousImageConfigurationDigest = 'sha256:old'; ActivationRequestedUtc = 'u' }
+$script:Revision = 32; $script:Pin = 'sha256:old'
+function Invoke-ReleaseApi { param([string] $Path)
+    if ($Path -like '*/file') { [pscustomobject]@{ StackFileContent = "image: $($script:Pin)" } } else { [pscustomobject]@{ Id = 20; StackFileVersion = $script:Revision; Status = 1; UpdateDate = 2 } } }
+Assert-Speed ($null -eq (Complete-ReleaseActivation $lostContext $lostRequest) -and -not (Test-Path (Join-Path $lostContext.Installed 'activation.json'))) 'An unapplied update was recorded as activated.'
+$script:Revision = 33; $script:Pin = 'sha256:new'
+$null = Complete-ReleaseActivation $lostContext $lostRequest
+Assert-Speed ((Read-Json (Join-Path $lostContext.Installed 'activation.json')).StackFileVersion -eq 33) 'The applied update was not completed from the live state.'
+Remove-Item Function:\Invoke-ReleaseApi
+
+# --- Initialize-Release: no secret as required setting, scanner images pinned by digest
+function Invoke-InitializePlan([string] $Key) {
+    $text = (& $pwshExe -NoProfile -File (Join-Path $root 'eng/release/Initialize-Release.ps1') -Version 9.9.9 -ExpectedOldVersion 9.9.8 `
+        -ExpectedOldDigest ('sha256:' + ('a' * 64)) -ExpectedStackRevision 1 -BundleRoot (Join-Path $work 'init') -RequiredSettingKey $Key -RequiredSettingValue x -WhatIf 2>&1) -join "`n"
+    [pscustomobject]@{ Exit = $LASTEXITCODE; Text = $text }
+}
+Assert-Speed ((Invoke-InitializePlan 'Sources.Trakt.Enabled').Exit -eq 0) 'An ordinary required setting was refused.'
+foreach ($secret in 'Sources.Tmdb.BearerToken', 'Sources.Simkl.ClientSecret', 'Sources.Omdb.ApiKey', 'Sources.Trakt.ClientId') {
+    $plan = Invoke-InitializePlan $secret
+    Assert-Speed ($plan.Exit -ne 0 -and $plan.Text -match 'looks like a secret') "The secret setting $secret was accepted."
+}
+$initialize = Get-Content -LiteralPath (Join-Path $root 'eng/release/Initialize-Release.ps1') -Raw
+Assert-Speed ([regex]::Matches($initialize, "'(aquasec/trivy|anchore/syft):[^'@]+@sha256:[0-9a-f]{64}'").Count -eq 2) 'The scanner images are not pinned by digest.'
+
+# --- closure: an interrupted copy resumes, a different file is refused, only labelled restore resources are removed
+$closed = Join-Path $work 'closed'; $nas = Join-Path $work 'nas'; $null = New-Item -ItemType Directory -Path $closed, $nas
+Set-Content -LiteralPath (Join-Path $closed 'a.txt') -Value 'evidence'
+Set-Content -LiteralPath (Join-Path $closed 'SHA256SUMS') -Value "$(Get-FileSha256 (Join-Path $closed 'a.txt'))  a.txt"
+Set-Content -LiteralPath (Join-Path $nas 'a.txt.partial') -Value 'evid'
+Copy-ReleaseArtifacts $closed $nas @(Get-ReleaseChecksummedFiles $closed)
+Assert-Speed ((Get-FileSha256 (Join-Path $nas 'a.txt')) -eq (Get-FileSha256 (Join-Path $closed 'a.txt')) -and -not (Test-Path (Join-Path $nas 'a.txt.partial'))) 'An interrupted copy did not resume.'
+Set-Content -LiteralPath (Join-Path $nas 'a.txt') -Value 'other'
+Assert-Speed (Test-Refused { Copy-ReleaseArtifacts $closed $nas @('a.txt') } 'refusing to overwrite') 'A different NAS file was overwritten.'
+Set-Content -LiteralPath (Join-Path $closed 'a.txt') -Value 'changed'
+Assert-Speed (Test-Refused { Get-ReleaseChecksummedFiles $closed } 'changed or is missing') 'A changed closed bundle was accepted.'
+$script:Removed = [Collections.Generic.List[string]]::new()
+function Invoke-ReleaseDockerClient { param([string[]] $DockerArguments, [double] $CallLimit, [switch] $CaptureOutput, $StandardErrorWriter)
+    $label = if ($DockerArguments[0] -eq 'container') { 'restore-mine' } else { 'restore-other' }
+    [pscustomobject]@{ ExitCode = 0; Output = "id-$($DockerArguments[0]) $label`n" } }
+function Invoke-LocalDocker { $script:Removed.Add($args -join ' ') }
+$report = @(Remove-ReleaseRestoreResources ([pscustomobject]@{ BundleName = 'mine'; Prefix = 'p' }))
+Assert-Speed (($script:Removed -join ';') -ceq 'rm -f id-container' -and ($report -join ';') -like '*Not removed (label is not restore-mine): network p_restore_net*') 'Restore cleanup touched a resource without this bundle''s label or did not name it.'
+Remove-Item Function:\Invoke-ReleaseDockerClient, Function:\Invoke-LocalDocker
+
 Remove-Item -LiteralPath $work -Recurse -Force
 Write-Host "$count release speed checks passed."

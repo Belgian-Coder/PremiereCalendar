@@ -211,12 +211,20 @@ function Get-GateSteps {
         }
         New-Step 'smoke' 'Invoke-Smoke (exact image, hardened runtime)' 'Invoke-Smoke.ps1' $b @('build') 'timing' (
             @('smoke-health.json', 'smoke-assets.json', 'smoke-zoneinfo.log', 'smoke-timezone-probe.log', 'smoke-runtime.log', 'smoke-nightly-planner.log',
-                'smoke-security.log', 'smoke-logfiles.log', 'smoke-downgrade-command.json', 'smoke-database-verify.json', 'smoke-timezone-probe') | ForEach-Object { Join-Path $bundlePath $_ })
+                'smoke-security.log', 'smoke-logfiles.log', 'smoke-downgrade-command.json', 'smoke-database-verify.json', 'smoke-timezone-probe') | ForEach-Object { Join-Path $bundlePath $_ }) -Validate {
+            $h = Get-JsonOrNull (Join-Path $bundlePath 'smoke-health.json')
+            $d = Get-JsonOrNull (Join-Path $bundlePath 'smoke-database-verify.json')
+            $c = Get-JsonOrNull (Join-Path $bundlePath 'smoke-downgrade-command.json')
+            try {
+                if ($h.sourceRevision -cne $ExpectedRevision -or $h.database.healthy -ne $true -or $d.IsHealthy -ne $true -or $c.Success -ne $true) { 'the smoke evidence records another revision, an unhealthy database or a failed command' }
+            }
+            catch { 'the smoke evidence is unreadable or incomplete' }
+        }
         New-Step 'backup-compat' 'Test-BackupCompatibility (candidate on the restored backup)' 'Test-BackupCompatibility.ps1' $b @('build', 'restore') 'timing' (
             @('backup-schema-before.txt', 'backup-schema-after.txt', 'backup-compat-health.json', 'backup-compat-image.json', 'schema-backup-compatibility.json',
                 'backup-compat-security.txt') | ForEach-Object { Join-Path $bundlePath $_ }) -Validate {
             $r = Get-JsonOrNull (Join-Path $bundlePath 'schema-backup-compatibility.json')
-            if ($r -and $r.PSObject.Properties['allChecksPass'] -and $r.allChecksPass -ne $true) { 'schema-backup-compatibility.json records failed checks' }
+            if (-not $r -or -not $r.PSObject.Properties['allChecksPass'] -or $r.allChecksPass -ne $true) { 'schema-backup-compatibility.json is unreadable or records failed checks' }
         }
     )
 }
@@ -490,6 +498,10 @@ function Test-CanStart($Step, [object[]] $Running) {
     $true
 }
 
+# Every child script (restore, build, scans, smoke, compatibility) reads the distribution from this variable.
+$previousDistro = $env:PREMIERE_RELEASE_WSL_DISTRIBUTION
+if ($bound.ContainsKey('WslDistribution')) { $env:PREMIERE_RELEASE_WSL_DISTRIBUTION = $WslDistribution }
+
 try {
     while ($true) {
         $running = @($steps | Where-Object { $_.Status -eq 'running' })
@@ -535,6 +547,7 @@ try {
     }
 }
 finally {
+    $env:PREMIERE_RELEASE_WSL_DISTRIBUTION = $previousDistro
     $wall.Stop()
     $finishedUtc = [DateTimeOffset]::UtcNow
     # Running children are never killed here; an abort leaves them to finish. Only a step past its own deadline is killed (above).

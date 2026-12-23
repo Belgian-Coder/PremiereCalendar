@@ -712,6 +712,7 @@ $started = Get-Date
 $cleanupGraceSeconds = [Math]::Min(300, [Math]::Max(30, [int] [Math]::Floor($TimeoutSeconds / 3)))
 $remaining = [int][Math]::Floor($TimeoutSeconds - $budgetClock.Elapsed.TotalSeconds)
 if ($remaining -lt ($cleanupGraceSeconds + 11)) { throw 'Insufficient total test deadline remains for execution, cleanup and drain.' }
+$browserBefore = if ($suites.Contains('Browser')) { Get-HarnessCheckoutState $context.Root }
 try {
     $run = Invoke-HarnessMirroredWsl -BuildScript $buildScript -Context $context -Storage $storage -WslRoot $wslRoot -RunId $runId `
         -SourceMount $SourceMount -WslDistribution $WslDistribution -CleanupGraceSeconds $cleanupGraceSeconds `
@@ -729,6 +730,9 @@ if ($exitCode -eq 60) {
     Write-Host ("Total wall time: {0} s. Results: {1}" -f [int] ((Get-Date) - $started).TotalSeconds, $reused.Folder)
     Write-Host "All requested test projects passed ($($suites -join ', ')), reused."
     return
+}
+if ($browserBefore) {
+    Write-HarnessBrowserSource $resultsHost $browserBefore (Get-HarnessCheckoutState $context.Root) ([bool]($Filter -or $QueryFilter -or $RunnerArguments)) ([bool]$NoBuild)
 }
 if ($exitCode -eq 0 -and $cacheEnabled -and $script:cacheInputs.utcDate -cne (Get-HarnessCacheUtcDate)) { Write-Host 'Result cache: not recorded, the UTC date changed during the run.' }
 elseif ($exitCode -eq 0 -and $cacheEnabled -and $run.ImageId -match '^sha256:[0-9a-f]{64}$' -and (Test-HarnessResultsPassed $resultsHost @($suites))) {

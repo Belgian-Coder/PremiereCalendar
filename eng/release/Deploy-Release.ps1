@@ -57,12 +57,17 @@ $plan = @(
     "Backup freshness (younger than $MaximumBackupAgeHours h) through exec in $($cfg.backupContainer); live migration history equals the proven one; no running foreground jobs (execs are Portainer POSTs)",
     $(if ($cfg.requiredSettingKey) { "Require the read-only receipt for '$($cfg.requiredSettingKey)' = '$($cfg.requiredSettingValue)'" } else { 'No required persisted setting is configured' }),
     "Save the candidate stack (only the app pin replaced) in the restricted backup folder, then PUT /api/stacks/$($cfg.stackId)?endpointId=$($cfg.endpointId) with PullImage=false, Prune=false (needs -AllowMutation)",
-    "Write $activationReceipt")
+    "Record the request before the PUT, then write $activationReceipt (from the live state when the reply is lost)")
 if (Show-ReleasePlan -Title "Deploy-Release $($ctx.BundleName)" -Step $plan) { return }
 if (-not $AllowMutation) { throw 'Deployment changes the Portainer stack; run this step with -AllowMutation.' }
 
 foreach ($suffix in $suffixes) { Assert-ReleaseExecEvidenceAvailable -Directory $ctx.Private -Tag "$AttemptTagPrefix-$suffix" }
 if (Test-Path -LiteralPath $activationReceipt) { throw 'Preserve the existing activation evidence; refusing a second activation.' }
+# An earlier attempt may have updated the stack and lost the reply: complete its record from the live state.
+foreach ($file in @(Get-ChildItem -LiteralPath $ctx.Installed -Filter 'activation-request-*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending)) {
+    $completed = Complete-ReleaseActivation -Context $ctx -Request (Read-Json $file.FullName)
+    if ($completed) { $completed | ConvertTo-Json; return }
+}
 $build = Read-Json (Join-Path $ctx.Bundle 'build-metadata.json')
 $revision = $build.sourceRevision
 $endpoint = "/api/endpoints/$($cfg.endpointId)/docker"
@@ -133,7 +138,18 @@ if ([int](($active -join '').Trim()) -gt 0) { throw 'Foreground work is active; 
 $candidatePath = Join-Path $backup.PrivateBackup ("candidate-$($ctx.BundleName)-" + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ') + '.json')
 Write-NewText -Path $candidatePath -Text ((ConvertTo-Json -InputObject $candidate -Depth 60) + "`n")
 $requested = [DateTimeOffset]::UtcNow; $timer = [Diagnostics.Stopwatch]::StartNew()
-$result = Invoke-ReleaseApi -Path "/api/stacks/$($cfg.stackId)?endpointId=$($cfg.endpointId)" -Method PUT -Body $candidate
+$request = [pscustomobject][ordered]@{
+    attemptTag = $AttemptTagPrefix; SourceRevision = $revision; ImageConfigurationDigest = $new; PreviousImageConfigurationDigest = $old; ActivationRequestedUtc = $requested.ToString('O') }
+Write-NewJson -Path (Join-Path $ctx.Installed "activation-request-$AttemptTagPrefix.json") -Object $request
+try { $result = Invoke-ReleaseApi -Path "/api/stacks/$($cfg.stackId)?endpointId=$($cfg.endpointId)" -Method PUT -Body $candidate }
+catch {
+    $lost = $_
+    Write-Warning "The stack update returned no usable reply ($($lost.Exception.Message)); reading the live state."
+    $completed = try { Complete-ReleaseActivation -Context $ctx -Request $request } catch { Write-Warning "Could not read the live state: $($_.Exception.Message)" }
+    if ($completed) { $completed | ConvertTo-Json; return }
+    Write-Warning 'The live stack does not show the update yet. Run Deploy-Release again with a new -AttemptTagPrefix; it completes the record if the update arrives.'
+    throw $lost
+}
 $public = [ordered]@{
     attemptTag = $AttemptTagPrefix; StackId = $result.Id; StackFileVersion = $result.StackFileVersion; Status = $result.Status; UpdateDate = $result.UpdateDate
     SourceRevision = $revision; ImageConfigurationDigest = $new; PreviousImageConfigurationDigest = $old
