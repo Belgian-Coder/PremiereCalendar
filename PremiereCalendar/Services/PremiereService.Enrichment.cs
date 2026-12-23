@@ -869,6 +869,8 @@ public sealed partial class PremiereService
                 ImdbVoteCount: values?.ImdbVoteCount, MetacriticScore: values?.MetacriticScore,
                 RottenTomatoesAudienceScore: values?.RottenTomatoesAudienceScore);
             attempt.ExternalReused = matches;
+            // "Not needed" was said about another identity (no IMDb ID yet): this one still needs its scores.
+            if (!matches) attempt.ExternalNotRequired = false;
             var merged = MergeExternalRatings(dataset, reused);
             attempt.ExternalResult = merged;
             return merged;
@@ -947,7 +949,11 @@ public sealed partial class PremiereService
         {
             RecordItemComponent("rottentomatoes", "tomatoes", attempt.RatingsRetryAllowed ? "reused" : "deferred", started,
                 attempt.RatingsRetryAllowed ? null : "failure_retry_pending");
-            if (attempt.PreviousRatings?.MatchesTomatoes(wikidataId, title, year) != true) return RottenTomatoesScores.Empty;
+            if (attempt.PreviousRatings?.MatchesTomatoes(wikidataId, title, year) != true)
+            {
+                attempt.TomatoesNotRequired = false;
+                return RottenTomatoesScores.Empty;
+            }
             attempt.TomatoesReused = true;
             return new(attempt.PreviousRatings?.RottenTomatoesScore, attempt.PreviousRatings?.RottenTomatoesAudienceScore);
         }
@@ -1451,7 +1457,7 @@ public sealed partial class PremiereService
         {
             deferred.AvailabilityFailed = true;
             RecordItemComponent("watchmode", "availability", "deferred", started, "failure_retry_pending");
-            return deferred.PreviousMetadata?.Sources ?? sources;
+            return SourcesWithPreviousAvailability(sources);
         }
         IReadOnlyList<PremiereSource> watchmodeSources;
         try

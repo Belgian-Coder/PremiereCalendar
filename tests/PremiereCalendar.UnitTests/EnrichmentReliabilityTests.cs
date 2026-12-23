@@ -372,7 +372,7 @@ public sealed class EnrichmentReliabilityTests
         }
     }
 
-    private sealed class FakeImdbRatingsStore : IImdbRatingsStore
+    internal sealed class FakeImdbRatingsStore : IImdbRatingsStore
     {
         public IReadOnlyDictionary<string, ImdbRatingRecord> Ratings { get; init; } = new Dictionary<string, ImdbRatingRecord>();
         public int BatchLookupCount { get; private set; }

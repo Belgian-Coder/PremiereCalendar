@@ -133,10 +133,10 @@ public sealed class ItemEnrichmentCacheCoordinator
         var sources = (await _integrationSettingsStore.GetAsync(cancellationToken)).Sources;
         var effective = JsonSerializer.Serialize(new
         {
-            // Without a key OMDb gives nothing, so adding one later has to refresh the ratings just like switching it on.
-            Tvmaze = sources.Tvmaze.Enabled, Omdb = sources.Omdb.Enabled && !string.IsNullOrWhiteSpace(sources.Omdb.ApiKey), Fanart = sources.Fanart.Enabled,
-            TheTvdb = sources.TheTvdb.Enabled, Wikimedia = sources.Wikimedia.Enabled,
-            Watchmode = sources.Watchmode.Enabled,
+            // Without a key a source gives nothing, so adding one later has to refresh the titles just like switching it on.
+            Tvmaze = sources.Tvmaze.Enabled, Omdb = sources.Omdb.Enabled && !string.IsNullOrWhiteSpace(sources.Omdb.ApiKey), Fanart = sources.Fanart.Enabled && !string.IsNullOrWhiteSpace(sources.Fanart.ApiKey),
+            TheTvdb = sources.TheTvdb.Enabled && !string.IsNullOrWhiteSpace(sources.TheTvdb.ApiKey), Wikimedia = sources.Wikimedia.Enabled,
+            Watchmode = sources.Watchmode.Enabled && !string.IsNullOrWhiteSpace(sources.Watchmode.ApiKey),
             Regions = sources.Watchmode.Regions.Select(region => region.Trim().ToUpperInvariant()).Order().ToArray(),
             sources.Watchmode.EnableAvailabilityEnrichment
         });
@@ -355,13 +355,15 @@ public sealed class ItemEnrichmentCacheCoordinator
                 || AvailabilityRefreshNeeded(identity) || OptionalMetadataRefreshNeeded(identity);
         }
         public bool AvailabilityRefreshNeeded(ItemEnrichmentIdentity identity) => Find(identity)?.Metadata is { AvailabilityComplete: false }
-            && RetryAllowed(owner._availabilityRetryAfter, RetryKey(identity));
+            && RetryAllowed(owner._availabilityRetryAfter, RetryKey(identity)) && ComponentRetryAllowed(identity, "watchmode");
         public bool OptionalMetadataRefreshNeeded(ItemEnrichmentIdentity identity) => TvmazeRefreshNeeded(identity) || ArtworkRefreshNeeded(identity);
         private string RetryKey(ItemEnrichmentIdentity identity) => $"{partition}:{identity.MediaType}:{identity.TmdbId}";
         private bool RetryAllowed(ItemEnrichmentIdentity identity)
             => RetryAllowed(owner._metadataRetryAfter, $"{RetryKey(identity)}:{Find(identity)?.Record.Generation}");
         private bool RetryAllowed(ConcurrentDictionary<string, DateTimeOffset> retries, string key)
         {
+            // "Refresh sources" is the user asking: titles that wait after a failure are asked now.
+            if (ProviderRefreshScope.Current?.ForceDiscoveryRefresh == true) return true;
             if (!retries.TryGetValue(key, out var retry)) return true;
             if (retry > owner._clock.GetUtcNow()) return false;
             retries.TryRemove(key, out _);
@@ -770,7 +772,8 @@ public sealed class ItemEnrichmentCacheCoordinator
             var availabilityDue = !ratingsOnly && !metadataOnly && current.Metadata is { AvailabilityComplete: false }
                 && (forceRefresh || AvailabilityRefreshNeeded(identity));
             var optionalMetadataDue = !ratingsOnly && !metadataOnly && (current.Metadata?.CoreMetadataOnly == true
-                || current.Metadata is { OptionalMetadataComplete: false } && (forceRefresh || OptionalMetadataRefreshNeeded(identity)));
+                || current.Metadata is { } stored && (!stored.OptionalMetadataComplete || !stored.ArtworkComplete || !stored.TvmazeComplete)
+                    && (forceRefresh || OptionalMetadataRefreshNeeded(identity)));
             var ratingsDue = !metadataOnly && (forceRefresh || RatingsRefreshNeeded(identity, ratingsInputs, requireDataset));
             var coreContinuation = !forceRefresh && !metadataDue && !metadataOnly && !ratingsOnly
                 && current.Metadata is { CoreMetadataOnly: true } && current.Record.Generation >= 0
@@ -1566,6 +1569,10 @@ internal sealed record ItemEnrichmentSnapshot(ItemEnrichmentRecord Record, ItemE
                 TmdbVoteCount = Metadata.TmdbVotes?.TmdbVoteCount ?? applied.TmdbVoteCount
             };
         }
+        // A cover recovered after this snapshot was taken keeps the metadata clock; it still replaces the fallback.
+        if (!metadataChanged && item.EnrichmentVersion is { } seen && seen.MetadataRevision < Record.MetadataRevision
+            && Metadata is { PosterUrl: { } recovered } && Metadata.ArtworkFetchedUtc > seen.MetadataFetchedUtc)
+            applied = applied with { PosterUrl = recovered, ImageSource = Metadata.ImageSource };
         if (Ratings is not null) applied = Ratings.Apply(applied);
         var sources = applied.Sources.Where(source => !string.Equals(source.Kind, "schedule", StringComparison.OrdinalIgnoreCase))
             .Concat(item.Sources.Where(source => string.Equals(source.Kind, "schedule", StringComparison.OrdinalIgnoreCase)))
