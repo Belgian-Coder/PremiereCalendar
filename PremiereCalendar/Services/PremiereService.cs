@@ -524,7 +524,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             if (_itemCacheSession.Value is { } itemSession)
             {
                 itemSession.SynchronizeMaintainedProjection(finalItems);
-                await itemSession.FlushAsync(cancellationToken);
+                await itemSession.FlushAsync(cancellationToken, rejectGenerationConflicts: false);
                 finalItems = await HydrateSharedItemRatingsAsync(finalItems, cancellationToken, allowRemote: true);
             }
             finalUpdate = finalUpdate with
@@ -1921,6 +1921,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             TvdbId = FirstPositiveInt(allItems.Select(item => item.TvdbId)),
             WikidataId = CoalesceText(target.WikidataId, FirstText(allItems.Select(item => item.WikidataId))),
             ExternalProviderId = CoalesceText(target.ExternalProviderId, FirstText(allItems.Select(item => item.ExternalProviderId))),
+            ExternalCandidateKey = target.ExternalCandidateKey ?? FirstText(allItems.Select(item => item.ExternalCandidateKey)),
             ExternalUrl = CoalesceText(target.ExternalUrl, FirstText(allItems.Select(item => item.ExternalUrl))),
             ImdbScore = target.ImdbScore ?? FirstDouble(allItems.Select(item => item.ImdbScore)),
             ImdbVoteCount = target.ImdbVoteCount ?? FirstInt(allItems.Select(item => item.ImdbVoteCount)),
@@ -2088,7 +2089,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         score += item.SourceNames.Length > 0 ? 8 : 0;
         score += item.TmdbId > 0 ? 4 : 0;
         // TMDb's own movie row decides the date over a list row that names the same movie on another day.
-        score -= item.MediaType == PremiereMediaType.Movie && item.ExternalCandidateKey is not null ? 1 : 0;
+        score -= item.MediaType == PremiereMediaType.Movie && item.DateSemantics?.SourceKind == PremiereDateSourceKind.ExternalProviderDate ? 1 : 0;
 
         return score;
     }

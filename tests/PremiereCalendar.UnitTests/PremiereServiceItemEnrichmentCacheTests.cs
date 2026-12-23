@@ -1334,6 +1334,9 @@ public sealed partial class PremiereServiceTests
             .GetPremieresAsync(date, date, CancellationToken.None, filters: filters));
         Assert.Equal(7.5, (await Load()).TmdbScore);
         settings.Settings.Sources.Wikimedia.Enabled = false;
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await Load();
+        clock.Advance(TimeSpan.FromMinutes(5));
 
         var after = await Load();
 
@@ -1363,6 +1366,32 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task AFenceThatChangesNoInvalidationTimeKeepsTheWeekFromBeingSavedAsComplete()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var cache = new FakeCalendarCache();
+        var filters = new CalendarFilters { ShowSeries = false };
+        var service = CreateService(ItemCacheMovie(date), omdb: ItemCacheOmdb("7.1"), calendarCache: cache,
+            itemEnrichmentCache: ItemCacheCoordinator(store, clock));
+        await service.GetPremieresAsync(date, date, CancellationToken.None, filters: filters);
+        var saved = cache.SetCalls.Count;
+        clock.Advance(TimeSpan.FromHours(25));
+        store.BeforeWrite = () =>
+        {
+            foreach (var entry in store.Records.ToArray()) store.Records[entry.Key] = entry.Value with { Generation = entry.Value.Generation + 1 };
+        };
+        var updates = new List<PremiereLoadProgress>();
+
+        await foreach (var update in service.StreamCoreAsync(date, date, filters: filters, cancellationToken: TestContext.Current.CancellationToken))
+            updates.Add(update);
+
+        Assert.True(Assert.Single(updates, update => update.IsFinal).HasSourceErrors);
+        Assert.Equal(saved, cache.SetCalls.Count);
+    }
+
+    [Fact]
     public async Task TheTmdbMovieDateWinsOverATraktDate()
     {
         var date = new DateOnly(2026, 11, 2);
@@ -1375,6 +1404,8 @@ public sealed partial class PremiereServiceTests
             .GetPremieresAsync(date, date.AddDays(1), CancellationToken.None, filters: new CalendarFilters { ShowSeries = false }));
 
         Assert.Equal(date, item.PremiereDate);
+        // The page follows a listed card by this key while the week streams in.
+        Assert.NotNull(item.ExternalCandidateKey);
     }
 
     private static FakeTmdbClient ItemCacheMovie(DateOnly date, bool duplicate = false)

@@ -1185,7 +1185,12 @@ public sealed class ItemEnrichmentCacheCoordinator
                     RememberCorePredecessor(write, record);
                     if (previous is not null && previous.Record.MetadataInvalidatedUtc != record.MetadataInvalidatedUtc)
                         _discoveryChanged[write.Identity.MediaType] = 0;
-                    conflicted |= record.Generation != write.ExpectedGeneration;
+                    if (record.Generation != write.ExpectedGeneration)
+                    {
+                        // Also a fence that changes no invalidation time means this result is not current.
+                        conflicted = true;
+                        _discoveryChanged[write.Identity.MediaType] = 0;
+                    }
                     if (record.Generation == write.ExpectedGeneration && record.MetadataJson == write.MetadataJson && record.MetadataFetchedUtc == write.MetadataFetchedUtc)
                         _selfAcceptedRevisions[write.Identity] = record.MetadataRevision;
                     var generationMatches = record.Generation == write.ExpectedGeneration;
@@ -1592,6 +1597,9 @@ internal sealed record ItemEnrichmentSnapshot(ItemEnrichmentRecord Record, ItemE
                 TmdbVoteCount = Metadata.TmdbVotes?.TmdbVoteCount ?? applied.TmdbVoteCount
             };
         }
+        // A new settings partition has no votes yet: the ones on the row stay until discovery sees newer ones.
+        if (Metadata is not null && Metadata.TmdbVotes is null)
+            applied = applied with { TmdbScore = item.TmdbScore, TmdbVoteCount = item.TmdbVoteCount };
         // A cover recovered after this snapshot was taken keeps the metadata clock; it still replaces the fallback.
         // A snapshot that has a real poster keeps it: it may be newer than the stored one.
         if (!metadataChanged && (item.PosterUrl is null || item.ImageSource == "TMDb backdrop")
