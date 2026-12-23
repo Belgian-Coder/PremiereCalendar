@@ -342,6 +342,24 @@ public sealed class SimklClientIntegrationTests
     }
 
     [Fact]
+    public async Task GetCalendarAsync_AMonthWithoutAFileIsEmpty()
+    {
+        var currentExists = true;
+        var handler = new StubHttpMessageHandler(request => currentExists && !request.RequestUri!.AbsolutePath.Contains("/2023/", StringComparison.Ordinal)
+            ? StubHttpMessageHandler.Json("[]")
+            : new HttpResponseMessage(HttpStatusCode.NotFound));
+        var client = CreateClient(handler, new FakeSimklSyncStateStore());
+
+        Assert.Empty(await client.GetCalendarAsync(new(2023, 1, 2), new(2023, 1, 8), TestContext.Current.CancellationToken));
+
+        Assert.Contains(handler.Requests, request => request.Uri.AbsolutePath == "/calendar/2023/1/tv.json");
+        // Without the file of the coming weeks something is really wrong.
+        currentExists = false;
+        await Assert.ThrowsAnyAsync<Exception>(() => CreateClient(handler, new FakeSimklSyncStateStore())
+            .GetCalendarAsync(new(2023, 1, 2), new(2023, 1, 8), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task GetCalendarAsync_BoundsFeedScopedCalendarCache()
     {
         var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json("[]"));

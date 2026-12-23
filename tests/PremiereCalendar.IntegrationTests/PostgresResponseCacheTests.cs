@@ -64,13 +64,14 @@ public sealed class PostgresResponseCacheTests : IDisposable
             new ProviderCacheState("responsecache-tmdb", ProviderCacheScope.Item, "expired-response", old, null, null, null, "{}"),
             new ProviderCacheState("responsecache-rottentomatoes", ProviderCacheScope.Item, "expired-response", old, null, null, null, "{}"),
             new ProviderCacheState("responsecache-tmdb", ProviderCacheScope.Week, "preserved-week", old, null, null, null, "{}"),
-            new ProviderCacheState("tmdb", ProviderCacheScope.Item, "preserved-legacy", old, null, null, null, "{}")
+            new ProviderCacheState("tmdb", ProviderCacheScope.Item, "expired-change", old, null, null, null, "{}"),
+            new ProviderCacheState("tmdb", ProviderCacheScope.Global, "preserved-changes", old, null, null, null, "{}")
         }) await store.SaveAsync(state, CancellationToken.None);
-        Assert.Equal(2, await restarted.CleanupAsync(CancellationToken.None));
+        Assert.Equal(3, await restarted.CleanupAsync(CancellationToken.None));
         Assert.Null(await store.GetAsync("responsecache-tmdb", ProviderCacheScope.Item, "expired-response", CancellationToken.None));
         Assert.Null(await store.GetAsync("responsecache-rottentomatoes", ProviderCacheScope.Item, "expired-response", CancellationToken.None));
         Assert.NotNull(await store.GetAsync("responsecache-tmdb", ProviderCacheScope.Week, "preserved-week", CancellationToken.None));
-        Assert.NotNull(await store.GetAsync("tmdb", ProviderCacheScope.Item, "preserved-legacy", CancellationToken.None));
+        Assert.NotNull(await store.GetAsync("tmdb", ProviderCacheScope.Global, "preserved-changes", CancellationToken.None));
         Assert.Single(await store.GetRecentAsync(20, CancellationToken.None));
         Assert.NotNull(await restarted.GetAsync<TmdbDetailsWithExtras>("tmdb", "movie-detail-fixture", TimeSpan.FromHours(12), CancellationToken.None));
     }

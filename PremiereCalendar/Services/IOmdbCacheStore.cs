@@ -11,7 +11,8 @@ public sealed record OmdbCacheEntry(
 public sealed record OmdbProviderCacheState(
     DateTimeOffset? RateLimitedUntilUtc,
     string? LastError,
-    DateTimeOffset? LastFailureUtc);
+    DateTimeOffset? LastFailureUtc,
+    string? RateLimitedKeyMark = null);
 
 public interface IOmdbCacheStore
 {
@@ -26,6 +27,13 @@ public interface IOmdbCacheStore
     Task<OmdbProviderCacheState> GetProviderStateAsync(CancellationToken cancellationToken);
 
     Task MarkRateLimitedAsync(DateTimeOffset untilUtc, string error, CancellationToken cancellationToken);
+
+    /// <summary>Remembers the pause for one API key only; <paramref name="keyMark"/> recognizes that key.</summary>
+    Task MarkRateLimitedAsync(DateTimeOffset untilUtc, string error, string keyMark, CancellationToken cancellationToken)
+        => MarkRateLimitedAsync(untilUtc, error, cancellationToken);
+
+    /// <summary>Forgets a pause and its error, because they belong to an API key that is no longer used.</summary>
+    Task ClearProviderStateAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     Task MarkFailureAsync(string error, CancellationToken cancellationToken);
 }

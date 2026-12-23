@@ -137,6 +137,12 @@ public sealed class OmdbClient : IOmdbClient
         var state = _cacheStore is null
             ? new OmdbProviderCacheState(null, null, null)
             : await _cacheStore.GetProviderStateAsync(cancellationToken);
+        if (!string.IsNullOrEmpty(state.RateLimitedKeyMark) && state.RateLimitedKeyMark != KeyMark(settings))
+        {
+            // The pause was for a key that has been replaced since: a denied key, or one that had used up its requests.
+            await _cacheStore!.ClearProviderStateAsync(cancellationToken);
+            state = new OmdbProviderCacheState(null, null, null);
+        }
         if (state.RateLimitedUntilUtc is { } rateLimitedUntil
             && rateLimitedUntil > _timeProvider.GetUtcNow())
         {
@@ -211,7 +217,7 @@ public sealed class OmdbClient : IOmdbClient
                             RetryAtUtc = RetryAfterUtc(response) ?? _timeProvider.GetUtcNow().AddHours(Math.Max(1, _options.RateLimitBackoffHours))
                         };
                         failures.Remember(failure, _timeProvider.GetUtcNow());
-                        await RecordFailureAsync(response, failure.Reason, token);
+                        await RecordFailureAsync(response, failure.Reason, settings, token);
                         return Failed(flightPersisted?.Item ?? previousMemory, failure);
                     }
 
@@ -274,7 +280,7 @@ public sealed class OmdbClient : IOmdbClient
                         {
                             failures.Remember(failure, _timeProvider.GetUtcNow());
                             if (_cacheStore is not null && failure.RetryAtUtc is { } until)
-                                await _cacheStore.MarkRateLimitedAsync(until, failure.Reason, token);
+                                await _cacheStore.MarkRateLimitedAsync(until, failure.Reason, KeyMark(settings), token);
                         }
                         return Failed(flightPersisted?.Item ?? previousMemory, failure, payloadCategory);
                     }
@@ -414,7 +420,11 @@ public sealed class OmdbClient : IOmdbClient
             && !string.Equals(value, "N/A", StringComparison.OrdinalIgnoreCase);
     }
 
-    private async Task RecordFailureAsync(HttpResponseMessage response, string error, CancellationToken cancellationToken)
+    // Enough to see that the key changed, far too little to find the key.
+    private static string KeyMark(OmdbSourceSettings settings)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(settings.ApiKey.Trim())))[..4];
+
+    private async Task RecordFailureAsync(HttpResponseMessage response, string error, OmdbSourceSettings settings, CancellationToken cancellationToken)
     {
         if (_cacheStore is null)
         {
@@ -429,6 +439,7 @@ public sealed class OmdbClient : IOmdbClient
                 RetryAfterUtc(response) ?? (error == "authentication_denied" ? _timeProvider.GetUtcNow().AddMinutes(15)
                     : _timeProvider.GetUtcNow().AddHours(Math.Max(1, _options.RateLimitBackoffHours))),
                 error,
+                KeyMark(settings),
                 cancellationToken);
             return;
         }

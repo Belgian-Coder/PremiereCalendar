@@ -191,7 +191,7 @@ public sealed class ProviderCacheStateStore : IProviderCacheStateStore
         command.Transaction = transaction;
         command.CommandText = """
             DELETE FROM ProviderCacheState
-            WHERE Provider IN (@tmdb, @rottenTomatoes, @fanart, @watchmode, @tvmaze, @omdb)
+            WHERE Provider IN (@tmdb, @rottenTomatoes, @fanart, @watchmode, @tvmaze, @omdb, @tmdbChanges, @tvmazeChanges)
               AND Scope = @scope
               AND LastCheckedUtc < @cutoffUtc
             """;
@@ -201,6 +201,9 @@ public sealed class ProviderCacheStateStore : IProviderCacheStateStore
         DatabaseParameters.Add(command, "@watchmode", "responsecache-watchmode");
         DatabaseParameters.Add(command, "@tvmaze", "responsecache-tvmaze");
         DatabaseParameters.Add(command, "@omdb", "responsecache-omdb");
+        // One row per title that the hourly change check looked at.
+        DatabaseParameters.Add(command, "@tmdbChanges", "tmdb");
+        DatabaseParameters.Add(command, "@tvmazeChanges", "tvmaze");
         DatabaseParameters.Add(command, "@scope", ProviderCacheScope.Item.ToString());
         DatabaseParameters.Add(command, "@cutoffUtc", cutoffUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
         var removed = await command.ExecuteNonQueryAsync(cancellationToken);

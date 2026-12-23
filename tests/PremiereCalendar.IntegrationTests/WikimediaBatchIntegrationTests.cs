@@ -546,7 +546,7 @@ public sealed class WikimediaBatchIntegrationTests(ITestOutputHelper output)
 
     private static JsonElement[] ReadEvents(string directory)
         => Directory.EnumerateFiles(directory, "*.ndjson", SearchOption.AllDirectories)
-            .SelectMany(File.ReadLines).Select(line => JsonDocument.Parse(line).RootElement.Clone()).ToArray();
+            .SelectMany(Support.OpenLog.Lines).Select(line => JsonDocument.Parse(line).RootElement.Clone()).ToArray();
 
     private static WikimediaClient CreateClient(HttpMessageHandler handler, PremiereTelemetry? telemetry = null)
         => new(new HttpClient(handler) { BaseAddress = new("https://www.wikidata.org/") },

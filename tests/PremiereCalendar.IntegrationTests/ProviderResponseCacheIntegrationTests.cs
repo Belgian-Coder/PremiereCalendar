@@ -296,7 +296,7 @@ public sealed class ProviderResponseCacheIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task ResponseRetention_RemovesOnlyOldItemRowsInTheTwoExactNamespaces()
+    public async Task ResponseRetention_RemovesOnlyOldItemRowsInTheExactNamespaces()
     {
         var store = CreateStore();
         var now = DateTimeOffset.UtcNow;
@@ -306,6 +306,10 @@ public sealed class ProviderResponseCacheIntegrationTests : IDisposable
         {
             Row("responsecache-tmdb", ProviderCacheScope.Item, "expired-tmdb", 9) with { LastCheckedUtc = now.AddMonths(-3).AddTicks(-1) },
             Row("responsecache-rottentomatoes", ProviderCacheScope.Item, "expired-rt", 9) with { LastCheckedUtc = now.AddMonths(-3).AddTicks(-1) },
+            Row("tmdb", ProviderCacheScope.Item, "movie:1", 100),
+            Row("tvmaze", ProviderCacheScope.Item, "show:1", 100),
+            Row("tvmaze", ProviderCacheScope.Item, "show:2", 7),
+            Row("tmdb", ProviderCacheScope.Global, "changes", 100),
             Row("responsecache-tmdb", ProviderCacheScope.Item, "fresh", 7),
             Row("responsecache-rottentomatoes", ProviderCacheScope.Item, "boundary", 8) with { LastCheckedUtc = now.AddMonths(-3) },
             Row("tmdb", ProviderCacheScope.Item, "v1:legacy", 90),
@@ -315,10 +319,10 @@ public sealed class ProviderResponseCacheIntegrationTests : IDisposable
             Row("responsecache-tmdb-other", ProviderCacheScope.Item, "other-namespace", 90)
         };
         await store.SaveManyAsync(rows, CancellationToken.None);
-        Assert.Equal(2, await Cache(CreateStore(), new TestTimeProvider(now)).CleanupAsync(CancellationToken.None));
-        foreach (var row in rows.Skip(2))
+        Assert.Equal(4, await Cache(CreateStore(), new TestTimeProvider(now)).CleanupAsync(CancellationToken.None));
+        foreach (var row in rows.Skip(4))
             Assert.Equal(row, await store.GetAsync(row.Provider, row.Scope, row.Key, CancellationToken.None));
-        foreach (var row in rows.Take(2))
+        foreach (var row in rows.Take(4))
             Assert.Null(await store.GetAsync(row.Provider, row.Scope, row.Key, CancellationToken.None));
         Assert.Equal(0, await Cache(CreateStore(), new TestTimeProvider(now)).CleanupAsync(CancellationToken.None));
     }

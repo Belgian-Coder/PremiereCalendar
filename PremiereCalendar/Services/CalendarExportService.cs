@@ -26,13 +26,14 @@ public static class CalendarExportService
                 .Append(item.PremiereDate.AddDays(1).ToString("yyyyMMdd", CultureInfo.InvariantCulture)).Append("\r\nSUMMARY:")
                 .Append(IcsEscape(item.Title)).Append("\r\nDESCRIPTION:").Append(IcsEscape(Description(item))).Append("\r\nEND:VEVENT\r\n");
         }
-        return sb.Append("END:VCALENDAR\r\n").ToString();
+        return FoldLines(sb.Append("END:VCALENDAR\r\n").ToString());
     }
 
     public static string ToCsv(IEnumerable<PremiereItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        var sb = new StringBuilder("id,title,date,type,mediaType,tmdbId,url\r\n");
+        // Excel reads a CSV file as UTF-8 only when it starts with this mark; without it "Amélie" becomes "AmÃ©lie".
+        var sb = new StringBuilder("\uFEFFid,title,date,type,mediaType,tmdbId,url\r\n");
         foreach (var item in items)
             sb.AppendJoin(',', Csv(item.CanonicalId), Csv(item.Title), item.PremiereDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Csv(item.Type.ToString()), Csv(item.MediaType.ToString()), item.TmdbId.ToString(CultureInfo.InvariantCulture), Csv(item.TmdbUrl ?? item.ExternalUrl ?? "")).Append("\r\n");
@@ -43,6 +44,30 @@ public static class CalendarExportService
     {
         ArgumentNullException.ThrowIfNull(items);
         return JsonSerializer.Serialize(items, options ?? JsonSerializerOptions.Web);
+    }
+
+    // RFC 5545 allows 75 bytes per line; a longer line goes on after a line break and a space. A letter is never cut in two.
+    private static string FoldLines(string text)
+    {
+        const int maxBytes = 75;
+        var result = new StringBuilder(text.Length + text.Length / 30);
+        var bytes = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (rune.Value is '\r' or '\n')
+            {
+                bytes = 0;
+            }
+            else if ((bytes += rune.Utf8SequenceLength) > maxBytes)
+            {
+                result.Append("\r\n ");
+                bytes = 1 + rune.Utf8SequenceLength;
+            }
+
+            result.Append(rune.ToString());
+        }
+
+        return result.ToString();
     }
 
     private static string Description(PremiereItem item) => string.Join("\n", new[] { item.Overview, item.TmdbUrl ?? item.ExternalUrl }.Where(static x => !string.IsNullOrWhiteSpace(x)));

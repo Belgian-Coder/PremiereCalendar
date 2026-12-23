@@ -206,7 +206,7 @@ public sealed class TvmazeSchedulePrimingIntegrationTests
             await client.GetScheduleAsync(ScheduleDate, "US", false, CancellationToken.None);
             telemetry.FlushDiagnostics();
             var events = Directory.GetFiles(Path.Combine(directory, "App_Data", "logs", "performance"), "performance-*.ndjson")
-                .SelectMany(path => File.ReadAllLines(path)).Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+                .SelectMany(Support.OpenLog.Lines).Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
             var prime = Assert.Single(events, item => item.GetProperty("event").GetString() == "provider.tvmaze.schedule_prime.completed");
             Assert.Equal(context.JobId, prime.GetProperty("jobId").GetString());
             Assert.Equal(1, prime.GetProperty("details").GetProperty("count").GetInt32());

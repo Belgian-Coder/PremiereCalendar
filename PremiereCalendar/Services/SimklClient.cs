@@ -467,6 +467,12 @@ public sealed class SimklClient : ISimklClient
                 failures.Remember(failure, DateTimeOffset.UtcNow);
                 throw new ProviderRequestException("simkl", failure);
             }
+            if (response.StatusCode == HttpStatusCode.NotFound && IsMonthFeed(uri))
+            {
+                // SIMKL keeps no file for a month that is long ago or that has no titles yet.
+                RecordFeed("absent", 0);
+                return [];
+            }
             if (!response.IsSuccessStatusCode)
             {
                 throw new HttpRequestException("SIMKL calendar feed returned an unsuccessful response.", null, response.StatusCode);
@@ -629,6 +635,10 @@ public sealed class SimklClient : ISimklClient
             cursor = cursor.AddMonths(1);
         }
     }
+
+    // calendar/2026/12/tv.json, not calendar/tv.json
+    private static bool IsMonthFeed(Uri uri)
+        => uri.Segments.Length > 3 && int.TryParse(uri.Segments[^3].TrimEnd('/'), NumberStyles.None, CultureInfo.InvariantCulture, out _);
 
     private Uri BuildCalendarUri(string path, SimklSourceSettings settings)
     {

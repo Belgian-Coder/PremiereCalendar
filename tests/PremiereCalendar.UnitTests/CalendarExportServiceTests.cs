@@ -19,6 +19,21 @@ public sealed class CalendarExportServiceTests
     }
 
     [Fact]
+    public void IcsBreaksLongLinesWithoutCuttingALetter()
+    {
+        var item = Item() with { Title = "Amélie", Overview = string.Concat(Enumerable.Repeat("Één café 日本 😀, ", 20)) };
+        var ics = CalendarExportService.ToIcs([item]);
+
+        Assert.All(ics.Split("\r\n"), line => Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(line), 0, 75));
+        Assert.DoesNotContain('\uFFFD', ics);
+        Assert.Contains("DESCRIPTION:" + item.Overview.Replace(",", "\\,", StringComparison.Ordinal), ics.Replace("\r\n ", "", StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CsvStartsWithTheMarkThatExcelNeedsForAccents()
+        => Assert.StartsWith("\uFEFFid,title,", CalendarExportService.ToCsv([Item("Amélie")]), StringComparison.Ordinal);
+
+    [Fact]
     public void CsvQuotesCommasAndNewlines()
     {
         var csv = CalendarExportService.ToCsv([Item()]);

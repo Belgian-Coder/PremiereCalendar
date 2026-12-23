@@ -12,6 +12,7 @@ namespace PremiereCalendar.Services;
 public sealed class OmdbCacheStore : IOmdbCacheStore
 {
     private const string RateLimitedUntilUtcKey = "RateLimitedUntilUtc";
+    private const string RateLimitedKeyMarkKey = "RateLimitedKeyMark";
     private const string LastErrorKey = "LastError";
     private const string LastFailureUtcKey = "LastFailureUtc";
     private const string SuccessObservationIdProperty = "_cacheSuccessObservationId";
@@ -143,7 +144,8 @@ public sealed class OmdbCacheStore : IOmdbCacheStore
             return new OmdbProviderCacheState(
                 GetDateTimeOffset(values, RateLimitedUntilUtcKey),
                 GetString(values, LastErrorKey),
-                GetDateTimeOffset(values, LastFailureUtcKey));
+                GetDateTimeOffset(values, LastFailureUtcKey),
+                GetString(values, RateLimitedKeyMarkKey));
         }
         finally
         {
@@ -152,10 +154,31 @@ public sealed class OmdbCacheStore : IOmdbCacheStore
     }
 
     public Task MarkRateLimitedAsync(DateTimeOffset untilUtc, string error, CancellationToken cancellationToken)
+        => MarkRateLimitedAsync(untilUtc, error, "", cancellationToken);
+
+    public Task MarkRateLimitedAsync(DateTimeOffset untilUtc, string error, string keyMark, CancellationToken cancellationToken)
     {
         return SaveProviderStateAsync(
-            new OmdbProviderCacheState(untilUtc, error, _timeProvider.GetUtcNow()),
+            new OmdbProviderCacheState(untilUtc, error, _timeProvider.GetUtcNow(), keyMark),
             cancellationToken);
+    }
+
+    public async Task ClearProviderStateAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await EnsureInitializedAsync(cancellationToken);
+            await using var connection = CreateConnection();
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM OmdbProviderState";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public Task MarkFailureAsync(string error, CancellationToken cancellationToken)
@@ -185,6 +208,7 @@ public sealed class OmdbCacheStore : IOmdbCacheStore
                     && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var existing)
                     && existing > until)
                     until = existing;
+                await UpsertStateAsync(connection, transaction, RateLimitedKeyMarkKey, state.RateLimitedKeyMark ?? "", cancellationToken);
                 await UpsertStateAsync(connection, transaction, RateLimitedUntilUtcKey, until.ToString("O", CultureInfo.InvariantCulture), cancellationToken);
             }
             await UpsertStateAsync(connection, transaction, LastErrorKey, state.LastError ?? "", cancellationToken);

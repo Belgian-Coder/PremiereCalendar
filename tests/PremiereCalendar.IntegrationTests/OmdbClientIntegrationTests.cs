@@ -181,6 +181,32 @@ public sealed class OmdbClientIntegrationTests : IDisposable
         Assert.Empty(handler.Requests);
     }
 
+    [Theory]
+    [InlineData("Invalid API key!")]
+    [InlineData("Request limit reached!")]
+    public async Task ANewKeyIsUsedAtOnceAfterTheOldOneWasRefused(string error)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = CreateCacheStore();
+        OmdbClient ClientWith(string key, StubHttpMessageHandler handler) => new(
+            new HttpClient(handler) { BaseAddress = new Uri("https://www.omdbapi.com/") }, new MemoryCache(new MemoryCacheOptions()),
+            Microsoft.Extensions.Options.Options.Create(new OmdbOptions { Enabled = true, ApiKey = key }), cacheStore: store);
+        var refused = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json(
+            System.Text.Json.JsonSerializer.Serialize(new { Response = "False", Error = error })));
+        Assert.False((await ClientWith("old-key", refused).GetByImdbIdWithStatusAsync("tt0000100", token)).Successful);
+        await ClientWith("old-key", refused).GetByImdbIdWithStatusAsync("tt0000200", token);
+        Assert.Single(refused.Requests);
+
+        var accepted = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json(
+            "{\"Response\":\"True\",\"imdbID\":\"tt0000100\",\"Title\":\"A title\",\"imdbRating\":\"7.5\"}"));
+        var result = await ClientWith("new-key", accepted).GetByImdbIdWithStatusAsync("tt0000100", token);
+
+        Assert.Equal("7.5", result.Value?.ImdbRating);
+        var state = await store.GetProviderStateAsync(token);
+        Assert.Null(state.RateLimitedUntilUtc);
+        Assert.True(string.IsNullOrEmpty(state.LastError));
+    }
+
     [Fact]
     public async Task GetByImdbIdAsync_TracksRateLimitReturnedWithHttpOk()
     {

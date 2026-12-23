@@ -252,6 +252,22 @@ public sealed class WikimediaClientIntegrationTests
     }
 
     [Fact]
+    public async Task AnEntryThatWasMergedIntoAnotherOneIsFound()
+    {
+        const string claims = "\"claims\":{\"P1258\":[{\"mainsnak\":{\"datavalue\":{\"value\":\"m/found\"}}}]}";
+        var handler = new StubHttpMessageHandler(request => StubHttpMessageHandler.Json(request.RequestUri!.AbsolutePath.Contains("EntityData", StringComparison.Ordinal)
+            ? "{\"entities\":{\"Q9\":{\"id\":\"Q9\"," + claims + "}}}"
+            : "{\"entities\":{\"Q9\":{\"id\":\"Q9\",\"redirects\":{\"from\":\"Q1\",\"to\":\"Q9\"}," + claims + "},\"Q2\":{\"id\":\"Q2\",\"claims\":{}}}}"));
+
+        Assert.Equal("m/found", await CreateClient(handler).GetRottenTomatoesIdAsync("Q1", TestContext.Current.CancellationToken));
+
+        var together = CreateClient(handler);
+        var both = await Task.WhenAll(together.GetRottenTomatoesIdAsync("Q1", TestContext.Current.CancellationToken),
+            together.GetRottenTomatoesIdAsync("Q2", TestContext.Current.CancellationToken));
+        Assert.Equal(["m/found", null], both);
+    }
+
+    [Fact]
     public async Task VerifiedMissingImageClaimIsSuccessfulEmptyWhileMalformedEntityIsFailure()
     {
         var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json("{\"entities\":{\"Q123\":{\"claims\":{}}}}"));

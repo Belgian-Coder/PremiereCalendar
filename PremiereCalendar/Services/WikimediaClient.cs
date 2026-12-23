@@ -212,6 +212,26 @@ public sealed class WikimediaClient : IWikimediaClient
         });
     }
 
+    // An entry that was merged into another one answers under the new number.
+    private static bool TryGetEntity(JsonElement entities, string id, bool onlyOneAsked, out JsonElement entity)
+    {
+        if (entities.TryGetProperty(id, out entity)) return true;
+        var all = entities.EnumerateObject().ToArray();
+        foreach (var candidate in all)
+        {
+            if (candidate.Value.ValueKind == JsonValueKind.Object
+                && (onlyOneAsked && all.Length == 1
+                    || candidate.Value.TryGetProperty("redirects", out var redirect) && redirect.ValueKind == JsonValueKind.Object
+                        && redirect.TryGetProperty("from", out var from) && from.ValueKind == JsonValueKind.String && from.GetString() == id))
+            {
+                entity = candidate.Value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private async Task<IReadOnlyDictionary<string, WikimediaEntityClaims>> FetchEntityClaimsAsync(
         IReadOnlyList<string> ids,
         CancellationToken cancellationToken)
@@ -245,7 +265,7 @@ public sealed class WikimediaClient : IWikimediaClient
             foreach (var id in ids)
             {
                 // An omitted/missing/malformed entity is not evidence that either claim is absent.
-                if (!entities.TryGetProperty(id, out var entity) || entity.ValueKind != JsonValueKind.Object
+                if (!TryGetEntity(entities, id, ids.Count == 1, out var entity) || entity.ValueKind != JsonValueKind.Object
                     || entity.TryGetProperty("missing", out _) || !entity.TryGetProperty("claims", out var claims)
                     || claims.ValueKind != JsonValueKind.Object) continue;
                 results[id] = new(ReadStringClaim(claims, "P18"), ReadStringClaim(claims, "P1258"));
