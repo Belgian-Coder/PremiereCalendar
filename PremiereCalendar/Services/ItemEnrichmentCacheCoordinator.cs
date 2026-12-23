@@ -1161,13 +1161,15 @@ public sealed class ItemEnrichmentCacheCoordinator
             var count = 0;
             var outcome = "empty";
             var writes = new List<ItemEnrichmentWrite>();
+            var queued = new List<ItemEnrichmentWrite>();
             var ratingChanges = new Dictionary<ItemEnrichmentIdentity, RatingProjectionChange>();
             try
             {
                 foreach (var identity in _writes.Keys)
                     if (_writes.TryRemove(identity, out var write))
                     {
-                        writes.Add(TagLookupWrite(ContinueAcceptedCore(write)));
+                        queued.Add(TagLookupWrite(write));
+                        writes.Add(ContinueAcceptedCore(queued[^1]));
                         if (_ratingChanges.TryRemove(identity, out var change))
                         {
                             if ((change.ProposedJson ?? JsonSerializer.Serialize(change.Proposed)) == write.RatingsJson) ratingChanges[identity] = change;
@@ -1366,7 +1368,9 @@ public sealed class ItemEnrichmentCacheCoordinator
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 outcome = "failed";
-                foreach (var write in writes)
+                // Queue what was asked for, not the continued form: that has the next revision, so a newer write of the same
+                // revision would drop it. The next flush continues it again.
+                foreach (var write in queued)
                 {
                     _writes.AddOrUpdate(write.Identity, write, (_, newer) =>
                         newer.ExpectedGeneration != write.ExpectedGeneration || newer.ExpectedMetadataRevision != write.ExpectedMetadataRevision ? newer

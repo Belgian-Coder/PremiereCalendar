@@ -660,7 +660,11 @@ public sealed partial class PremiereService
                     result.RottenTomatoesAudienceScore, result.MetacriticScore)
                 : previous?.MatchesImdb(item.ImdbId) == true ? previous.ExternalValues
                     ?? (previous.ProviderFreshnessTracked ? null
-                        : new(previous.ImdbScore, previous.ImdbVoteCount, MetacriticScore: previous.MetacriticScore)) : null;
+                        // With Rotten Tomatoes off, a stored score of it is OMDb's to keep or withdraw.
+                        : TomatoesNotRequired && previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
+                            ? new(previous.ImdbScore, previous.ImdbVoteCount, previous.RottenTomatoesScore,
+                                previous.RottenTomatoesAudienceScore, previous.MetacriticScore)
+                            : new(previous.ImdbScore, previous.ImdbVoteCount, MetacriticScore: previous.MetacriticScore)) : null;
             var dataset = DatasetSucceeded ? DatasetResult
                 : previous?.Dataset is { } previousDataset && string.Equals(previousDataset.ImdbId, item.ImdbId, StringComparison.OrdinalIgnoreCase)
                     ? previousDataset : null;
@@ -670,6 +674,12 @@ public sealed partial class PremiereService
                 : previous?.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year) == true
                     ? previous.TomatoesValues ?? (TomatoesNotRequired || previous.ProviderFreshnessTracked ? null
                         : new(RottenTomatoesScore: previous.RottenTomatoesScore, RottenTomatoesAudienceScore: previous.RottenTomatoesAudienceScore)) : null;
+            // That includes a score filled in after the lookups, which no provider answer has.
+            if (TomatoesSucceeded && TomatoesResult is { NotFound: true } && previous is { ProviderFreshnessTracked: true }
+                && previous.MatchesImdb(item.ImdbId) && previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
+                && ItemEnrichmentRatingsMerger.FilledTomatoes(previous) is var filled && (filled.Critic ?? filled.Audience) is not null)
+                tomatoes = new(RottenTomatoesScore: tomatoes?.RottenTomatoesScore ?? filled.Critic,
+                    RottenTomatoesAudienceScore: tomatoes?.RottenTomatoesAudienceScore ?? filled.Audience);
             var externalFetched = ExternalSucceeded ? now : previous?.MatchesImdb(item.ImdbId) != true ? null
                 : previous.ProviderFreshnessTracked ? previous.ExternalFetchedUtc : previousRatingsFetchedUtc;
             var tomatoesFetched = TomatoesSucceeded ? now

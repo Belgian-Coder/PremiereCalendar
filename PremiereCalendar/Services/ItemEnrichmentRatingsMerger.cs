@@ -110,10 +110,19 @@ internal static class ItemEnrichmentRatingsMerger
             critic ??= accepted.RottenTomatoesScore;
             audience ??= accepted.RottenTomatoesAudienceScore;
         }
+        // A score filled in after the lookups is in no provider answer. OMDb without one does not withdraw it;
+        // Rotten Tomatoes itself still can.
+        else if (!tomatoesIncoming && acceptedTomatoesMatches && acceptedExternalMatches && tomatoesRequired)
+        {
+            var filled = FilledTomatoes(accepted);
+            critic ??= filled.Critic;
+            audience ??= filled.Audience;
+        }
         var imdbScore = dataset?.ImdbScore ?? external?.ImdbScore;
         var imdbVotes = dataset?.ImdbScore is not null ? dataset.ImdbVoteCount : external?.ImdbVoteCount;
         if ((!externalIncoming && !datasetIncoming && acceptedExternalMatches && (accepted.Dataset is null || acceptedDatasetMatches))
-            || !accepted.FreshnessVerified && !externalIncoming && dataset?.ImdbScore is null && acceptedExternalMatches)
+            || (!accepted.FreshnessVerified || externalRequired && FilledImdb(accepted))
+                && !externalIncoming && dataset?.ImdbScore is null && acceptedExternalMatches)
         {
             imdbScore = accepted.ImdbScore;
             imdbVotes = accepted.ImdbVoteCount;
@@ -162,6 +171,18 @@ internal static class ItemEnrichmentRatingsMerger
         return (external?.RottenTomatoesScore ?? tomatoes?.RottenTomatoesScore,
             external?.RottenTomatoesAudienceScore ?? tomatoes?.RottenTomatoesAudienceScore);
     }
+
+    // The Rotten Tomatoes scores that "fill missing scores" added and that no stored provider answer has.
+    internal static (int? Critic, int? Audience) FilledTomatoes(ItemEnrichmentRatings ratings)
+    {
+        var (critic, audience) = Combine(ratings.ExternalValues,
+            ExternalClock(ratings.ExternalAnsweredUtc, ratings.ExternalFetchedUtc, ratings.TomatoesValues),
+            ratings.TomatoesValues, ratings.TomatoesFetchedUtc);
+        return (critic is null ? ratings.RottenTomatoesScore : null, audience is null ? ratings.RottenTomatoesAudienceScore : null);
+    }
+
+    private static bool FilledImdb(ItemEnrichmentRatings ratings)
+        => ratings.ImdbScore is not null && ratings.Dataset?.ImdbScore is null && ratings.ExternalValues?.ImdbScore is null;
 
     private static ItemEnrichmentMetadata? ReadMetadata(string? json)
     {
