@@ -70,9 +70,15 @@ public sealed class WeekScrollScriptTests(BrowserAppFixture application) : PageT
                     node.removeAttribute('data-day-autoload-sentinel');
                     node.removeAttribute('data-day-window-spacer');
                 });
+                let asked = 0;
                 const prompted = (name, deltaY, unseen) => {
                     const marker = document.createElement('div');
-                    if (unseen) { marker.setAttribute(unseen, ''); week.append(marker); }
+                    if (unseen) {
+                        marker.setAttribute(unseen, '');
+                        marker.innerHTML = '<button data-day-load-previous></button>';
+                        marker.firstChild.addEventListener('click', () => asked++);
+                        week.append(marker);
+                    }
                     window.scrollTo({ top: deltaY > 0 ? document.documentElement.scrollHeight : 0, behavior: 'instant' });
                     week.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
                     marker.remove();
@@ -85,12 +91,14 @@ public sealed class WeekScrollScriptTests(BrowserAppFixture application) : PageT
                     prompted('next', 200, 'data-day-autoload-sentinel'),
                     prompted('next', 200, null),
                     prompted('previous', -200, 'data-day-window-spacer'),
-                    prompted('previous', -200, null)
+                    prompted('previous', -200, null),
+                    asked === 1
                 ];
             }
             """);
 
-        Assert.Equal([false, true, false, true], prompts);
+        // The last value: on a day with trimmed earlier titles the wheel asked for them.
+        Assert.Equal([false, true, false, true, true], prompts);
     }
 
     private async Task OpenCalendarAsync()

@@ -272,7 +272,17 @@ function registerAutoDayNavigation(element, dotNetReference) {
         const direction = event.deltaY > 0 ? 1 : -1;
         // Titles of this day that are not on screen yet come before the next or the previous day.
         const unseen = direction > 0 ? "[data-day-autoload-sentinel]" : "[data-day-window-spacer]";
-        if ((direction > 0 && !isAtPageBottom()) || (direction < 0 && !isAtContentTop(element)) || element.querySelector(unseen)) {
+        if ((direction > 0 && !isAtPageBottom()) || (direction < 0 && !isAtContentTop(element))) {
+            resetPrompt();
+            return;
+        }
+
+        if (element.querySelector(unseen)) {
+            // The autoload can rest with the earlier titles still trimmed; the wheel then asks for them.
+            if (direction < 0 && element.querySelector("[data-testid='calendar-day']")?.dataset.dayWindowPending !== "true") {
+                element.querySelector("[data-day-load-previous]:not([disabled])")?.click();
+            }
+
             resetPrompt();
             return;
         }
