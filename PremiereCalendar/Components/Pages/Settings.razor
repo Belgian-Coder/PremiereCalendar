@@ -628,13 +628,13 @@
                             <label>
                                 <span>SIMKL access token</span>
                                 @SecretInput(form, SecretField.SimklAccessToken, "SIMKL access token")
-                                <small class="settings-help">Nothing syncs until a SIMKL access token is saved.</small>
+                                <small class="settings-help">Saved for later: the app does not sync your SIMKL library yet.</small>
                             </label>
 
                             <label>
                                 <span>SIMKL activity check interval</span>
                                 <InputNumber class="settings-input" aria-label="SIMKL activity check interval minutes" @bind-Value="form.Values.Sources.Simkl.MinimumActivityCheckMinutes" />
-                                <small class="settings-help">Recommended: 30 minutes. A sync asks SIMKL for changes at most this often; nothing runs by itself.</small>
+                                <small class="settings-help">Recommended: 30 minutes. Not used yet, as the app does not sync your SIMKL library.</small>
                             </label>
                         </section>
 
@@ -764,7 +764,7 @@
                                 <div class="settings-action-row compact">
                                     <button class="tool-button settings-secondary"
                                             type="button"
-                                            title="Look up missing scores for recently viewed weeks"
+                                            title="Look up missing scores for recently loaded weeks"
                                             @onclick="BackfillScoresAsync"
                                             disabled="@_isBackfillingScores">
                                         @(_isBackfillingScores ? "Filling in..." : "Fill missing scores")

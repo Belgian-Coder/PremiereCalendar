@@ -981,7 +981,7 @@ public sealed partial class SettingsPageTests : BunitContext
             Assert.Empty(component.FindAll("button[aria-label='Request SIMKL PIN']"));
             Assert.Contains("Connect SIMKL", component.Find("button[aria-label='Connect SIMKL']").TextContent);
             Assert.Contains("Recommended: 30 minutes", component.Markup);
-            Assert.Contains("nothing runs by itself", component.Markup);
+            Assert.Contains("Not used yet", component.Markup);
             Assert.Equal(
                 "30",
                 component.Find("input[aria-label='SIMKL activity check interval minutes']").GetAttribute("value"));
@@ -1329,8 +1329,10 @@ public sealed partial class SettingsPageTests : BunitContext
         });
     }
 
-    [Fact]
-    public void SettingsPage_SwitchingViewSyncOffInAGroupStopsIt()
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "group-a")]    // off and on again before saving keeps the group
+    public void SettingsPage_SwitchingViewSyncOffInAGroupStopsIt(bool onAgain, string? group)
     {
         _viewSyncService.Overview = new ViewSyncOverview(
             new ViewSyncDevice("device-a", "Office PC", SyncEnabled: true, GroupId: "group-a",
@@ -1345,11 +1347,12 @@ public sealed partial class SettingsPageTests : BunitContext
         component.WaitForAssertion(() => Assert.True(component.Find("input[aria-label='Sync viewing on this browser']").HasAttribute("checked")));
 
         component.Find("input[aria-label='Sync viewing on this browser']").Change(false);
+        if (onAgain) component.Find("input[aria-label='Sync viewing on this browser']").Change(true);
         component.Find("button[aria-label='Save view sync settings']").Click();
 
         component.WaitForAssertion(() => Assert.Equal("device-a", _viewSyncService.LastSavedDeviceId));
-        Assert.False(_viewSyncService.LastSavedEnabled);
-        Assert.Null(_viewSyncService.LastSavedGroupId);
+        Assert.Equal(onAgain, _viewSyncService.LastSavedEnabled);
+        Assert.Equal(group, _viewSyncService.LastSavedGroupId);
     }
 
     [Fact]

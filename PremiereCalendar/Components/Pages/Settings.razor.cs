@@ -829,10 +829,20 @@ public partial class Settings
             : "view-sync-group-block";
     }
 
-    // A device in a group is saved as syncing, so switching the sync off also leaves the group.
+    // A device in a group is saved as syncing, so switching the sync off also leaves the group. Ticking it again
+    // before saving brings the group back.
+    private string? _viewSyncGroupBeforeOff;
+
     private void LeaveViewSyncGroupWhenOff()
     {
-        if (!_viewSyncEnabled) _selectedViewSyncGroupId = null;
+        if (_viewSyncEnabled)
+        {
+            _selectedViewSyncGroupId ??= _viewSyncGroupBeforeOff;
+            return;
+        }
+
+        _viewSyncGroupBeforeOff = _selectedViewSyncGroupId;
+        _selectedViewSyncGroupId = null;
     }
 
     private void SelectViewSyncGroup(string groupId)
