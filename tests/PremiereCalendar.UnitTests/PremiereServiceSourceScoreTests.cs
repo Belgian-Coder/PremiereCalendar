@@ -97,4 +97,19 @@ public sealed partial class PremiereServiceTests
 
         Assert.Equal("괴물", Assert.Single(final.Items).OriginalTitle);
     }
+
+    [Fact]
+    public async Task ALoadThatStartedEarlierDoesNotReplaceANewerCompleteWeek()
+    {
+        using var files = new DegradedCoverageFiles();
+        var date = new DateOnly(2026, 11, 2);
+        ICalendarCache cache = files.CreateCache();
+        var started = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var item = ItemCacheLegacyItem(date, new ItemCacheClock());
+        await cache.SetWeekAsync(date, date, "week", [item with { Title = "Newer" }], CancellationToken.None);
+
+        await cache.SetWeekAsync(date, date, "week", [item with { Title = "Older" }], started, CancellationToken.None);
+
+        Assert.Equal("Newer", Assert.Single((await cache.GetWeekAsync(date, date, "week", CancellationToken.None))!).Title);
+    }
 }

@@ -204,12 +204,20 @@ public sealed partial class FileCalendarCache : ICalendarCache, ICalendarCacheMa
         }
     }
 
-    public async Task SetWeekAsync(
+    public Task SetWeekAsync(
         DateOnly start,
         DateOnly end,
         string cacheKey,
         IReadOnlyList<PremiereItem> items,
         CancellationToken cancellationToken)
+        => SetCompleteWeekAsync(start, end, cacheKey, items, null, cancellationToken);
+
+    public Task SetWeekAsync(DateOnly start, DateOnly end, string cacheKey, IReadOnlyList<PremiereItem> items,
+        DateTimeOffset refreshStartedUtc, CancellationToken cancellationToken)
+        => SetCompleteWeekAsync(start, end, cacheKey, items, refreshStartedUtc, cancellationToken);
+
+    private async Task SetCompleteWeekAsync(DateOnly start, DateOnly end, string cacheKey,
+        IReadOnlyList<PremiereItem> items, DateTimeOffset? refreshStartedUtc, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
         if (!_options.Enabled)
@@ -243,16 +251,23 @@ public sealed partial class FileCalendarCache : ICalendarCache, ICalendarCacheMa
                 await JsonSerializer.SerializeAsync(stream, envelope, JsonOptions, cancellationToken);
             }
 
+            var superseded = false;
             await CalendarCachePublicationLock.RunAsync(
                 CacheDirectory(),
-                token =>
+                async token =>
                 {
+                    if (refreshStartedUtc is { } since && await HasNewerCompleteWeekAsync(path, since, token))
+                    {
+                        superseded = true;
+                        return;
+                    }
                     token.ThrowIfCancellationRequested();
                     ReplaceAtomically(tempPath, path);
-                    return Task.CompletedTask;
                 },
                 cancellationToken);
-            RecordCacheDiagnostic("calendar.cache.file.write", "complete", start, end, cacheKey, started, "saved", "complete", items.Count);
+            if (superseded) TryDeleteFile(tempPath);
+            RecordCacheDiagnostic("calendar.cache.file.write", "complete", start, end, cacheKey, started,
+                superseded ? "existing_preserved" : "saved", superseded ? "newer_complete_snapshot" : "complete", items.Count);
         }
         catch (Exception ex)
         {
@@ -260,6 +275,23 @@ public sealed partial class FileCalendarCache : ICalendarCache, ICalendarCacheMa
             RecordCacheDiagnostic("calendar.cache.file.write", "complete", start, end, cacheKey, started,
                 CacheWriteFailureOutcome(ex), ex.GetType().Name);
             throw;
+        }
+    }
+
+    // An unreadable file or one of another schema does not count: the new week replaces it.
+    private async Task<bool> HasNewerCompleteWeekAsync(string path, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path)) return false;
+        try
+        {
+            await using var reader = OpenCacheReader(path);
+            var latest = await JsonSerializer.DeserializeAsync<CalendarCacheEnvelope>(reader, JsonOptions, cancellationToken);
+            return latest is { SchemaVersion: CurrentSchemaVersion, Items: not null, Completeness: CalendarCacheCompleteness.Complete }
+                && EffectiveCachedAtUtc(path, latest) > since;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

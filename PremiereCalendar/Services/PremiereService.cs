@@ -578,12 +578,12 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             {
                 if (ShouldUseSharedMediaCache(criteria))
                 {
-                    await SetSharedMediaCachesAsync(start, end, finalItems, filters, fetchCriteria, resumeState, cancellationToken);
+                    await SetSharedMediaCachesAsync(start, end, finalItems, filters, fetchCriteria, refreshStartedUtc, resumeState, cancellationToken);
                 }
                 else
                 {
                     await PublishCalendarCacheAsync(resumeState,
-                        token => _cacheOrchestrator.WriteAsync(start, end, cacheKey, finalItems, token), cancellationToken);
+                        token => _cacheOrchestrator.WriteAsync(start, end, cacheKey, finalItems, refreshStartedUtc, token), cancellationToken);
                     await RecordWeekCacheStateAsync(start, cacheKey, finalItems.Count, cancellationToken);
                 }
                 _telemetry.RecordDiagnostic("calendar.cache.publication", details: new()
@@ -829,6 +829,7 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         IReadOnlyList<PremiereItem> finalItems,
         CalendarFilters? filters,
         PremiereDiscoveryCriteria fetched,
+        DateTimeOffset refreshStartedUtc,
         ProviderWorkResumeState? resumeState,
         CancellationToken cancellationToken)
     {
@@ -846,10 +847,10 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         {
             if (fetched.IncludeSeries)
                 await _cacheOrchestrator.WriteAsync(start, end,
-                    PremiereDiscoveryCriteria.FromFilters(seriesFilters).CacheKey(), seriesItems, token);
+                    PremiereDiscoveryCriteria.FromFilters(seriesFilters).CacheKey(), seriesItems, refreshStartedUtc, token);
             if (fetched.IncludeMovies)
                 await _cacheOrchestrator.WriteAsync(start, end,
-                    PremiereDiscoveryCriteria.FromFilters(movieFilters).CacheKey(), movieItems, token);
+                    PremiereDiscoveryCriteria.FromFilters(movieFilters).CacheKey(), movieItems, refreshStartedUtc, token);
         }, cancellationToken);
         if (fetched.IncludeSeries)
             await RecordWeekCacheStateAsync(

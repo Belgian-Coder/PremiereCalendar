@@ -38,6 +38,11 @@ public interface ICalendarCache
         IReadOnlyList<PremiereItem> items,
         CancellationToken cancellationToken);
 
+    // A load that started before the saved complete week was written may not replace it.
+    Task SetWeekAsync(DateOnly start, DateOnly end, string cacheKey, IReadOnlyList<PremiereItem> items,
+        DateTimeOffset refreshStartedUtc, CancellationToken cancellationToken)
+        => SetWeekAsync(start, end, cacheKey, items, cancellationToken);
+
     // Partial discovery must remain ineligible for a fresh, complete cache hit.
     // Existing adapters opt in explicitly instead of publishing partial data as complete.
     Task SetPartialWeekAsync(

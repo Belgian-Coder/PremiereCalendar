@@ -36,8 +36,9 @@ public sealed class CalendarLoadCacheOrchestrator(ICalendarCache cache)
         DateOnly end,
         string cacheKey,
         IReadOnlyList<PremiereItem> items,
+        DateTimeOffset refreshStartedUtc,
         CancellationToken cancellationToken)
-        => cache.SetWeekAsync(start, end, cacheKey, items, cancellationToken);
+        => cache.SetWeekAsync(start, end, cacheKey, items, refreshStartedUtc, cancellationToken);
 }
 
 /// <summary>Groups provider progress snapshots without exposing page component state.</summary>
