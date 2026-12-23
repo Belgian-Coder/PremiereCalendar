@@ -411,7 +411,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
             cancellationToken, completedOutcome: result => result is null ? "absent" : "completed");
         if (match is null)
         {
-            return RottenTomatoesScores.Empty;
+            return RottenTomatoesScores.NoPage;
         }
 
         return ShouldFetchDirectSearchMatch(match, year, hasIdentifierContext)

@@ -30,7 +30,7 @@ public sealed class CalendarDataMaintenanceService
     public Task<BackfillResult> BackfillRecentScoresAsync(CancellationToken cancellationToken)
     {
         return MaintainRecentWeeksAsync(
-            (items, token) => _scoreBackfillService.BackfillItemsAsync(items, token, forceRefresh: true),
+            (items, token) => _scoreBackfillService.BackfillItemsAsync(items, token, forceRefresh: true, acceptSavedAnswers: true),
             CalendarCacheMaintenanceKind.Scores,
             cancellationToken);
     }

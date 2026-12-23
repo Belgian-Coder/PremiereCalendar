@@ -316,6 +316,18 @@ public sealed class EnrichmentReliabilityTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
     }
 
+    [Fact]
+    public async Task FillingMissingScoresTakesASavedAnswerThatIsStillCurrent()
+    {
+        var omdb = new FakeOmdbClient();
+        var service = CreateScoreBackfillService(null, omdb, null, maxConcurrency: 1);
+
+        await service.BackfillItemsAsync([NewItem("fill", 1, "tt0000001", PremiereMediaType.Movie)],
+            TestContext.Current.CancellationToken, forceRefresh: true, acceptSavedAnswers: true);
+
+        Assert.Equal(1, omdb.SavedAnswerAccepted);
+    }
+
     private static ScoreBackfillService CreateScoreBackfillService(
         IImdbRatingsStore? imdb,
         FakeOmdbClient omdb,
@@ -407,6 +419,13 @@ public sealed class EnrichmentReliabilityTests
         public Func<string, CancellationToken, bool, Task<OmdbItem?>> GetByImdbId { get; init; }
             = (_, _, _) => Task.FromResult<OmdbItem?>(null);
         public int Calls;
+        public int SavedAnswerAccepted;
+
+        public Task<ProviderRefreshResult<OmdbItem?>> RefreshByImdbIdAsync(string imdbId, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref SavedAnswerAccepted);
+            return Task.FromResult(new ProviderRefreshResult<OmdbItem?>(null, true));
+        }
 
         public Task<OmdbItem?> GetByImdbIdAsync(string imdbId, CancellationToken cancellationToken, bool forceRefresh = false)
         {

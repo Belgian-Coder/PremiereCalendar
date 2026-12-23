@@ -40,7 +40,8 @@ public sealed partial class ScoreBackfillService
     public async Task<BackfillResult> BackfillItemsAsync(
         IReadOnlyList<PremiereItem> items,
         CancellationToken cancellationToken,
-        bool forceRefresh = false)
+        bool forceRefresh = false,
+        bool acceptSavedAnswers = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -48,7 +49,7 @@ public sealed partial class ScoreBackfillService
         var omdbGroups = GroupItemsNeedingOmdb(items);
         var omdbResults = await RunBoundedAsync(
             omdbGroups,
-            async (group, token) => await FetchOmdbRatingsAsync(group, token, forceRefresh),
+            async (group, token) => await FetchOmdbRatingsAsync(group, token, forceRefresh, acceptSavedAnswers),
             cancellationToken);
         var omdbById = new Dictionary<string, ExternalRatings>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < omdbGroups.Count; index++)
@@ -150,11 +151,15 @@ public sealed partial class ScoreBackfillService
     private async Task<ExternalRatings> FetchOmdbRatingsAsync(
         OmdbGroup group,
         CancellationToken cancellationToken,
-        bool forceRefresh)
+        bool forceRefresh,
+        bool acceptSavedAnswers)
     {
         try
         {
-            return _ratingMapper.Map(await _omdbClient.GetByImdbIdAsync(group.ImdbId, cancellationToken, forceRefresh));
+            // Filling gaps in many weeks must not use up the day's lookups: a saved answer that is still current will do.
+            return _ratingMapper.Map(acceptSavedAnswers
+                ? (await _omdbClient.RefreshByImdbIdAsync(group.ImdbId, cancellationToken)).Value
+                : await _omdbClient.GetByImdbIdAsync(group.ImdbId, cancellationToken, forceRefresh));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

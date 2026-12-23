@@ -652,7 +652,8 @@ public sealed partial class PremiereService
             var dataset = DatasetSucceeded ? DatasetResult
                 : previous?.Dataset is { } previousDataset && string.Equals(previousDataset.ImdbId, item.ImdbId, StringComparison.OrdinalIgnoreCase)
                     ? previousDataset : null;
-            var tomatoes = TomatoesSucceeded && TomatoesResult is { } scores
+            // A search without a page says nothing about the title, so what was known before stays.
+            var tomatoes = TomatoesSucceeded && TomatoesResult is { NotFound: false } scores
                 ? new ItemEnrichmentRatingValues(RottenTomatoesScore: scores.CriticScore, RottenTomatoesAudienceScore: scores.AudienceScore)
                 : previous?.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year) == true
                     ? previous.TomatoesValues ?? (TomatoesNotRequired || previous.ProviderFreshnessTracked ? null

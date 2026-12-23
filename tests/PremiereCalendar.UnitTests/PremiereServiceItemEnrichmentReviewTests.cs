@@ -535,6 +535,30 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task ASearchThatFindsNoPageDoesNotWithdrawTheOtherProvidersScore()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var cache = new FakeCalendarCache();
+        var filters = new CalendarFilters { ShowSeries = false };
+        var external = ItemCacheOmdb("7.1");
+        external.ItemsByImdbId["tt0000901"] = external.ItemsByImdbId["tt0000901"] with
+            { Ratings = [new OmdbRating { Source = "Rotten Tomatoes", Value = "80%" }] };
+        var noPage = new ComponentTomatoesClient { Result = RottenTomatoesScores.NoPage };
+        await CreateService(ItemCacheMovie(date), omdb: external, rottenTomatoes: noPage, calendarCache: cache, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, CancellationToken.None, filters: filters);
+        clock.Advance(TimeSpan.FromHours(25));
+
+        var result = Assert.Single(await CreateService(new FakeTmdbClient(), omdb: new FakeOmdbClient { ThrowOnGet = true },
+            rottenTomatoes: noPage, calendarCache: cache, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(date, date, CancellationToken.None, filters: filters));
+
+        Assert.Equal(80, result.RottenTomatoesScore);
+    }
+
+    [Fact]
     public async Task VerifiedEmptyTomatoesClearsLegacyAggregateWhileExternalProviderFails()
     {
         var date = new DateOnly(2026, 11, 2);
