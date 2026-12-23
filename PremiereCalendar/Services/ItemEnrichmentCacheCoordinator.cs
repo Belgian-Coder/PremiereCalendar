@@ -556,8 +556,11 @@ public sealed class ItemEnrichmentCacheCoordinator
                 }
                 else if (kind == CalendarCacheMaintenanceKind.ExternalIds && ratings?.MatchesMetadata(metadata) == false)
                 {
-                    ratings = new ItemEnrichmentRatings(null, null, null, null, null, metadata?.ImdbId, metadata?.WikidataId,
-                        item.Title, item.PremiereDate.Year, FreshnessVerified: false);
+                    // With the same IMDb ID a first Wikidata ID names the same title, so its scores stay.
+                    ratings = ratings.MatchesImdb(metadata?.ImdbId) && ratings.WikidataId is null
+                        ? ratings with { WikidataId = metadata?.WikidataId }
+                        : new ItemEnrichmentRatings(null, null, null, null, null, metadata?.ImdbId, metadata?.WikidataId,
+                            item.Title, item.PremiereDate.Year, FreshnessVerified: false);
                     ratingsClock ??= DateTimeOffset.MinValue;
                 }
                 var metadataChanged = metadata != current.Metadata;

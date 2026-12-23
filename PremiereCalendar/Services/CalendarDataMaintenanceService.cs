@@ -84,7 +84,7 @@ public sealed class CalendarDataMaintenanceService
 
                 latestItems = [.. published ?? result.Items];
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Could not maintain cached week {WeekKey}.", state.Key);
             }

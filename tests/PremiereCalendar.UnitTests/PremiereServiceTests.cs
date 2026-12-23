@@ -2270,6 +2270,32 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task GetPremieresAsync_TakesNothingFromAnOlderShowWithTheSameName()
+    {
+        var tmdb = new FakeTmdbClient
+        {
+            TvItems = [new TmdbTvDiscoverItem { Id = 12, Name = "Utopia", FirstAirDate = "2026-05-04", OriginalLanguage = "en" }]
+        };
+        tmdb.TvDetailsById[12] = new TmdbDetailsWithExtras { Id = 12, FirstAirDate = "2026-05-04", EpisodeRunTime = [45] };
+        tmdb.SeasonOneEpisodeOneDatesById[12] = new DateOnly(2026, 5, 4);
+        var tvmaze = new FakeTvmazeClient
+        {
+            TitleSearchResult = new TvmazeShow
+            {
+                Id = 5, Name = "Utopia", Premiered = "2013-01-15", Url = "https://www.tvmaze.com/shows/5/utopia",
+                Image = new TvmazeImage { Original = "https://static.tvmaze.com/uploads/images/original_untouched/1/1.jpg" }
+            }
+        };
+        var service = CreateService(tmdb, tvmaze: tvmaze);
+
+        var item = Assert.Single(await service.GetPremieresAsync(new DateOnly(2026, 5, 4), new DateOnly(2026, 5, 10),
+            CancellationToken.None, filters: NewSeriesOnlyFilters()));
+
+        Assert.Null(item.TvmazeUrl);
+        Assert.Null(item.PosterUrl);
+    }
+
+    [Fact]
     public async Task GetPremieresAsync_UsesTvmazeTitleSearchForSeriesArtworkWhenIdsAreMissing()
     {
         var tmdb = new FakeTmdbClient

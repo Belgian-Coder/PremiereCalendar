@@ -262,7 +262,7 @@ public sealed partial class PremiereService
             && (_itemCacheSession.Value?.TvmazeRefreshNeeded(new(discovered.MediaType, discovered.TmdbId)) ?? true))
         {
             var tvmaze = await GetTvSeriesEnrichmentAsync(new TmdbExternalIds { ImdbId = metadata.ImdbId, TvdbId = metadata.TvdbId },
-                discovered.Title, cancellationToken, true);
+                discovered.Title, cancellationToken, true, metadata.FirstEpisodeDate?.Year);
             if (!attempt.TvmazeFailed)
             {
                 if (!attempt.TvmazeSkipped) fetchedTvmazePoster = tvmaze.ImageUrl;

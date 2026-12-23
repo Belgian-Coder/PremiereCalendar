@@ -273,6 +273,20 @@ public sealed class EnrichmentReliabilityTests
     }
 
     [Fact]
+    public async Task ARequestTimeoutDoesNotAbortTheRepairOrTheScoreFill()
+    {
+        var tmdb = new FakeTmdbClient { GetTvDetails = (_, _, _) => throw new TaskCanceledException("timeout") };
+        var omdb = new FakeOmdbClient { GetByImdbId = (_, _, _) => throw new TaskCanceledException("timeout") };
+
+        var repair = await CreateRepairService(tmdb, maxConcurrency: 1)
+            .RepairItemsAsync([NewItem("repair", 1, null, PremiereMediaType.Series)], TestContext.Current.CancellationToken);
+        var fill = await CreateScoreBackfillService(null, omdb, rottenTomatoes: null, maxConcurrency: 1)
+            .BackfillItemsAsync([NewItem("fill", 2, "tt0000002", PremiereMediaType.Movie)], TestContext.Current.CancellationToken);
+
+        Assert.Equal((0, 0), (repair.ChangedCount, fill.ChangedCount));
+    }
+
+    [Fact]
     public async Task ScoreBackfill_PropagatesCancellationFromRemoteLookup()
     {
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

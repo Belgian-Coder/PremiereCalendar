@@ -126,6 +126,25 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task ExternalIdMaintenanceThatAddsAWikidataIdKeepsTheRatings()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var original = ItemCacheLegacyItem(date, clock) with { WikidataId = null, ImdbScore = 7.4, MetacriticScore = 61 };
+        await coordinator.ImportAsync([original], CancellationToken.None);
+
+        await coordinator.SynchronizeMaintainedProjectionAsync([original], [original with { WikidataId = "Q901" }],
+            CalendarCacheMaintenanceKind.ExternalIds, CancellationToken.None);
+
+        var record = Assert.Single(store.Records.Values);
+        var ratings = JsonSerializer.Deserialize<ItemEnrichmentRatings>(record.RatingsJson!)!;
+        Assert.Equal("Q901", JsonSerializer.Deserialize<ItemEnrichmentMetadata>(record.MetadataJson!)!.WikidataId);
+        Assert.Equal((7.4, 61, "Q901"), (ratings.ImdbScore, ratings.MetacriticScore, ratings.WikidataId));
+    }
+
+    [Fact]
     public async Task ExternalIdMaintenancePreservesCurrentMetadataAndClearsOldIdentityRatings()
     {
         var date = new DateOnly(2026, 11, 2);

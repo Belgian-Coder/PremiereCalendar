@@ -141,7 +141,7 @@ public sealed partial class ScoreBackfillService
 
             return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Could not batch backfill IMDb dataset ratings.");
             return new Dictionary<string, ImdbRatingRecord>(StringComparer.OrdinalIgnoreCase);
@@ -161,7 +161,7 @@ public sealed partial class ScoreBackfillService
                 ? (await _omdbClient.RefreshByImdbIdAsync(group.ImdbId, cancellationToken)).Value
                 : await _omdbClient.GetByImdbIdAsync(group.ImdbId, cancellationToken, forceRefresh));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Could not backfill OMDb ratings for {ImdbId}.", group.ImdbId);
             return new ExternalRatings(null, null);
@@ -183,7 +183,7 @@ public sealed partial class ScoreBackfillService
                 cancellationToken,
                 forceRefresh);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Could not backfill Rotten Tomatoes scores for {Title}.", group.Title);
             return RottenTomatoesScores.Empty;

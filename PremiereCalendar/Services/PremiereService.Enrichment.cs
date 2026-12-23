@@ -234,7 +234,8 @@ public sealed partial class PremiereService
         try
         {
         var ratingsTask = GetExternalRatingsAsync(details?.ExternalIds?.ImdbId, cancellationToken, forceRefresh);
-        var tvmazeTask = GetTvSeriesEnrichmentAsync(details?.ExternalIds, item.Name, cancellationToken, forceRefresh);
+        var tvmazeTask = GetTvSeriesEnrichmentAsync(details?.ExternalIds, item.Name, cancellationToken, forceRefresh,
+            TryParseTmdbDate(details?.FirstAirDate, out var firstAired) ? firstAired.Year : null);
         var rottenTomatoesTask = GetRottenTomatoesScoresAsync(
             PremiereMediaType.Series,
             item.Name,
@@ -1229,7 +1230,8 @@ public sealed partial class PremiereService
     }
 
     private async Task<TvSeriesEnrichment> GetTvSeriesEnrichmentAsync(
-        TmdbExternalIds? externalIds, string title, CancellationToken cancellationToken, bool forceRefresh)
+        TmdbExternalIds? externalIds, string title, CancellationToken cancellationToken, bool forceRefresh,
+        int? premiereYear = null)
     {
         var attempt = _itemEnrichmentAttempt.Value;
         var started = Stopwatch.GetTimestamp();
@@ -1285,7 +1287,7 @@ public sealed partial class PremiereService
                 if (!outcome.Successful) failure = outcome.Failure;
                 skipped |= outcome.Failure?.Reason is "disabled" or "not_applicable";
                 var match = outcome.Value;
-                if (match is not null)
+                if (match is not null && PremieredAround(match, premiereYear))
                 {
                     show ??= match;
                     if (HasTvmazeImage(match)) imageShow = match;
@@ -1735,6 +1737,10 @@ public sealed partial class PremiereService
         var withoutTags = HtmlTagRegex().Replace(value, " ");
         return WhitespaceRunRegex().Replace(withoutTags, " ").Trim();
     }
+
+    // An older show with the same title must not lend its network, link or picture to a new one.
+    private static bool PremieredAround(TvmazeShow show, int? year)
+        => year is null || !TryParseTmdbDate(show.Premiered, out var premiered) || Math.Abs(premiered.Year - year.Value) <= 1;
 
     private static bool TryParseTmdbDate(string? value, out DateOnly date)
     {

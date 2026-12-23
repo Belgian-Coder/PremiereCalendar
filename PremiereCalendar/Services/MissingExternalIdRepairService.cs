@@ -71,7 +71,7 @@ public sealed class MissingExternalIdRepairService
                 ? await _tmdbClient.GetMovieDetailsAsync(group.Key.TmdbId, cancellationToken, forceRefresh)
                 : await _tmdbClient.GetTvDetailsAsync(group.Key.TmdbId, cancellationToken, forceRefresh);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Could not repair external IDs for {MediaType} {TmdbId}.", group.Key.MediaType, group.Key.TmdbId);
             return null;
