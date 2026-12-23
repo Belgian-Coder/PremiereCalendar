@@ -511,7 +511,9 @@ public sealed partial class PremiereService
 
         var type = candidate.MediaType == PremiereMediaType.Movie
             ? PremiereItemType.MovieFirstRelease
-            : candidate.IsSeriesEpisode || criteria.Series.SeriesDateMode == SeriesDateMode.AllEpisodes
+            : criteria.Series.SeriesDateMode == SeriesDateMode.AllEpisodes
+                // The first episode of the first season is how a source announces a new series.
+                || (candidate.IsSeriesEpisode && !IsSeasonOneEpisodeOne(candidate))
                 ? PremiereItemType.SeriesEpisode
                 : PremiereItemType.SeriesPremiere;
         var candidateKey = ExternalCandidateKey(candidate);

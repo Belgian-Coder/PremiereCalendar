@@ -132,6 +132,22 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task ANewSeriesThatTmdbDoesNotKnowYetShowsAsNewSeries()
+    {
+        var date = new DateOnly(2026, 11, 3);
+        var feed = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Series, date, "Brand new show", null, null, null, "Fixture feed",
+                IsSeriesEpisode: true, SeasonNumber: 1, EpisodeNumber: 1)]
+        };
+        var service = CreateService(new FakeTmdbClient(), discoveryProviders: [feed]);
+
+        var updates = await CollectStreamAsync(service, date, date, new CalendarFilters { ShowMovies = false });
+
+        Assert.Contains(Assert.Single(updates, update => update.IsFinal).Items, item => item.Title == "Brand new show");
+    }
+
+    [Fact]
     public async Task OrdinaryUnmatchedExternalIdStillBecomesAnUnverifiedCard()
     {
         var date = new DateOnly(2026, 11, 3);
