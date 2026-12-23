@@ -428,6 +428,24 @@ public sealed class RottenTomatoesClientIntegrationTests
         Assert.Equal(72, scores.CriticScore);
     }
 
+    [Theory]
+    [InlineData("Dr. \u30c1\u30e7\u30b3", "Dr.")]
+    [InlineData("Re:\u30bc\u30ed", "Re \u5225")]
+    [InlineData("Love", "Love \u604b")]
+    public async Task OneSharedLatinWordDoesNotGiveAnotherTitlesScore(string title, string listed)
+    {
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath == "/search" ? Html(
+            $"""
+            <search-page-media-row release-year="2026" tomatometer-score="72">
+              <a href="https://www.rottentomatoes.com/m/sample" data-qa="info-name" slot="title">{listed}</a>
+            </search-page-media-row>
+            """) : Html("<script id=\"media-scorecard-json\">{}</script>"));
+
+        var scores = await CreateClient(handler).GetScoresAsync(PremiereMediaType.Movie, title, 2026, wikidataId: null, CancellationToken.None);
+
+        Assert.Null(scores.CriticScore);
+    }
+
     [Fact]
     public async Task AScoreFoundBySearchCountsWhenTheWikidataLookupFailed()
     {

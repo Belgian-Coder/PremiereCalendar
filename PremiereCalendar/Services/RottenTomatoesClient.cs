@@ -625,7 +625,8 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
         {
             // "Oshi no Ko" is listed for a title that repeats its name in another script.
             var latin = LatinPart(folded);
-            exactMatches = results
+            // One shared word, such as "Dr." or "Love", says too little.
+            if (latin.Contains(' ')) exactMatches = results
                 .Where(result => result.MediaType == mediaType
                     && string.Equals(LatinPart(WithoutLatinAccents(NormalizeTitle(result.Title))), latin, StringComparison.Ordinal))
                 .ToArray();
