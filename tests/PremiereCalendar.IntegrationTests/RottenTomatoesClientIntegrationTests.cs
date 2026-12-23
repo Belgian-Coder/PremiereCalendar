@@ -440,6 +440,20 @@ public sealed class RottenTomatoesClientIntegrationTests
         Assert.Equal(83, scores.CriticScore);
     }
 
+    [Fact]
+    public async Task ATitleInAnotherScriptIsNeverSearchedByName()
+    {
+        var handler = new StubHttpMessageHandler(_ => Html("<p>Nothing here</p>"));
+        var client = new RottenTomatoesClient(
+            new HttpClient(handler) { BaseAddress = new Uri("https://www.rottentomatoes.com/") },
+            new MemoryCache(new MemoryCacheOptions()), Microsoft.Extensions.Options.Options.Create(new RottenTomatoesOptions()),
+            NullLogger<RottenTomatoesClient>.Instance, new CountingWikimediaClient());
+
+        await client.GetScoresAsync(PremiereMediaType.Movie, "\u65e5\u672c\u8a9e", 2026, "QExample", CancellationToken.None);
+
+        Assert.DoesNotContain(handler.Requests, request => request.Uri.AbsolutePath == "/search");
+    }
+
     private static RottenTomatoesClient CreateClient(StubHttpMessageHandler handler)
     {
         return new RottenTomatoesClient(

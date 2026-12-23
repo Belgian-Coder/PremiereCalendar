@@ -243,7 +243,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
                 var pageScope = ProviderRefreshScope.Current ?? ProviderRefreshScope.Create();
                 var hasIdentifierContext = !string.IsNullOrWhiteSpace(wikidataId);
                 var scores = await TryGetScoresByWikidataIdAsync(mediaType, wikidataId, token, forceRefresh, forceIdentifierRefresh, fetchOutcome, pageScope);
-                if (!scores.HasAnyScore && ShouldSearchByTitle(mediaType, year, hasIdentifierContext))
+                if (!scores.HasAnyScore && ShouldSearchByTitle(mediaType, year, hasIdentifierContext) && normalizedTitle.Any(char.IsAsciiLetterOrDigit))
                 {
                     var searchOutcome = new FetchOutcome();
                     scores = await TrackStageAsync("search_fallback", () => SearchAndFetchScoresAsync(
