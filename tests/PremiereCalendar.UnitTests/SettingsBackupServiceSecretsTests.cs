@@ -95,6 +95,21 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task AnExportFromBeforeTheFirstPresetKeepsThePresetsSavedSince()
+    {
+        var states = new FakeStateStore();
+        states.Values["Calendar.Visits.movies"] = "old visit";
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), states, TimeProvider.System);
+        var json = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        states.Values[CalendarPresetService.StorageKey] = "[]";
+
+        var notices = await service.ImportAsync(json, CancellationToken.None);
+
+        Assert.Equal("[]", states.Values[CalendarPresetService.StorageKey]);
+        Assert.Contains("presets", Assert.Single(notices));
+    }
+
+    [Fact]
     public async Task RedactedEnvelopeNeverReplacesSecretsEvenIfItContainsValues()
     {
         var store = new FakeSettingsStore(SettingsWithSecrets("-stored"));

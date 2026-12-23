@@ -2638,7 +2638,6 @@ public partial class Calendar
         {
             var preset = await CalendarPresetService.SaveAsync(_presetName, _pageMode, _filters, _disposeCancellation.Token);
             _presetName = "";
-            _deletedPreset = null;
             await LoadPresetsAsync();
             // A replaced preset keeps the date it was first saved.
             ShowToast(ToastKind.Success, preset.CreatedUtc == preset.UpdatedUtc ? "Preset saved" : "Preset replaced", preset.Name);

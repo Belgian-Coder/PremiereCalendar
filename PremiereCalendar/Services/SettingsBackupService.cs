@@ -92,7 +92,18 @@ public sealed class SettingsBackupService
         {
             // A file without this part says nothing about the saved filters, so they stay.
             if (backup.AppState is null) notices.Add("The file has no saved calendar filters; the ones saved here were kept.");
-            else await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
+            else
+            {
+                // A file from before the first preset has no list of them; that is no wish to delete the ones saved since.
+                if (!importedState.ContainsKey(CalendarPresetService.StorageKey)
+                    && await _stateStore.GetValueAsync(CalendarPresetService.StorageKey, cancellationToken) is { } presets)
+                {
+                    importedState[CalendarPresetService.StorageKey] = presets;
+                    notices.Add("The file has no filter presets; the ones saved here were kept.");
+                }
+
+                await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
+            }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {

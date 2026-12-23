@@ -206,6 +206,26 @@ public sealed partial class CalendarPageTests
     }
 
     [Fact]
+    public void States_SavingAnotherPresetKeepsTheUndo()
+    {
+        var component = RenderPresetPalette();
+        void Save(string name)
+        {
+            component.Find("input[aria-label='Preset name']").Input(name);
+            component.Find("button[title='Save current filters as preset']").Click();
+        }
+
+        Save("First");
+        component.WaitForAssertion(() => Assert.Single(component.FindAll(".preset-apply")));
+        component.Find("button[aria-label='Delete preset First']").Click();
+        component.WaitForAssertion(() => Assert.Empty(component.FindAll(".preset-apply")));
+        Save("Second");
+
+        component.WaitForAssertion(() => Assert.Single(component.FindAll(".preset-apply")));
+        Assert.Single(component.FindAll("button[title='Bring the deleted preset back']"));
+    }
+
+    [Fact]
     public async Task States_UndoBringsBackWhatWasReallyDeleted()
     {
         var component = RenderPresetPalette();

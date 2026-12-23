@@ -5,7 +5,7 @@ namespace PremiereCalendar.Services;
 
 public sealed class CalendarPresetService
 {
-    private const string StoreKey = "Calendar.FilterPresets";
+    public const string StorageKey = "Calendar.FilterPresets";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -132,7 +132,7 @@ public sealed class CalendarPresetService
 
     private async Task<List<CalendarFilterPreset>> LoadAsync(CancellationToken cancellationToken)
     {
-        var json = await _store.GetValueAsync(StoreKey, cancellationToken);
+        var json = await _store.GetValueAsync(StorageKey, cancellationToken);
         if (string.IsNullOrWhiteSpace(json))
         {
             return [];
@@ -154,6 +154,6 @@ public sealed class CalendarPresetService
             .OrderBy(preset => preset.PageMode)
             .ThenBy(preset => preset.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
-        return _store.SetValueAsync(StoreKey, JsonSerializer.Serialize(ordered, JsonOptions), cancellationToken);
+        return _store.SetValueAsync(StorageKey, JsonSerializer.Serialize(ordered, JsonOptions), cancellationToken);
     }
 }

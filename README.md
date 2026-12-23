@@ -106,7 +106,7 @@ See [Docker and PostgreSQL](docs/DockerAndPostgres.md) for production Compose, m
 | See cache age | Check the data freshness pill above the day strip |
 | Save filter combinations | Open More, enter a name, and click Save preset |
 | Use a saved filter preset | Open More and click its name |
-| Delete a saved filter preset | Open More and click the cross behind its name. Undo brings it back while More is open |
+| Delete a saved filter preset | Open More and click the cross behind its name. Undo brings the last deleted one back while More is open |
 | Open More | Press Ctrl+K, or Cmd+K on macOS |
 | Close More | Press Escape |
 | Copy the current filtered view | Open More and click Copy view link |
