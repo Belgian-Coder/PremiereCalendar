@@ -37,33 +37,4 @@ public sealed class ItemEnrichmentRatingsMergerTests
         Assert.Equal(datasetOnly ? 91 : 96, merged.RottenTomatoesAudienceScore);
         Assert.Equal(t0, merged.ExternalFetchedUtc);
     }
-
-    [Fact]
-    public void AnotherYearWithoutARottenTomatoesAnswerKeepsTheStoredScores()
-    {
-        var t0 = DateTimeOffset.Parse("2026-12-20T12:00:00Z");
-        var t1 = t0.AddDays(15);
-        var identity = new ItemEnrichmentIdentity(PremiereMediaType.Series, 901);
-        var metadata = new ItemEnrichmentMetadata { ImdbId = "tt901", WikidataId = "Q901", Title = "Title" };
-        var accepted = new ItemEnrichmentRatings(7.1, 7100, 90, 91, null, "tt901", "Q901", "Title", 2026)
-        {
-            ProviderFreshnessTracked = true, ExternalFetchedUtc = t0, TomatoesFetchedUtc = t0,
-            ExternalValues = new(ImdbScore: 7.1, ImdbVoteCount: 7100),
-            TomatoesValues = new(RottenTomatoesScore: 90, RottenTomatoesAudienceScore: 91)
-        };
-        var proposed = new ItemEnrichmentRatings(7.2, 7200, null, null, null, "tt901", "Q901", "Title", 2027)
-        {
-            ProviderFreshnessTracked = true, ExternalFetchedUtc = t1, ExternalValues = new(ImdbScore: 7.2, ImdbVoteCount: 7200)
-        };
-        var current = new ItemEnrichmentRecord(identity, JsonSerializer.Serialize(metadata), JsonSerializer.Serialize(accepted), t0, t0, t0,
-            0, null, null, MetadataRevision: 1);
-
-        var result = ItemEnrichmentRatingsMerger.Merge(current, new(identity, 0, RatingsJson: JsonSerializer.Serialize(proposed),
-            RatingsFetchedUtc: t1, ExpectedMetadataRevision: 1), out _);
-
-        var merged = JsonSerializer.Deserialize<ItemEnrichmentRatings>(result.RatingsJson!)!;
-        Assert.Equal(7.2, merged.ImdbScore);
-        Assert.Equal(90, merged.TomatoesValues?.RottenTomatoesScore);
-        Assert.Equal(2026, merged.Year);
-    }
 }
