@@ -409,6 +409,37 @@ public sealed class RottenTomatoesClientIntegrationTests
         }
     }
 
+    [Theory]
+    [InlineData("Sh\u014Dgun", "Shogun")]
+    [InlineData("Am\u00E9lie", "Amelie")]
+    public async Task GetScoresAsync_MatchesTitlesWithoutTheirAccents(string title, string listed)
+    {
+        var handler = new StubHttpMessageHandler(request => request.RequestUri!.AbsolutePath == "/search" ? Html(
+            $"""
+            <search-page-media-row release-year="2026" tomatometer-score="72">
+              <a href="https://www.rottentomatoes.com/m/sample" data-qa="info-name" slot="title">{listed}</a>
+            </search-page-media-row>
+            """) : Html("<script id=\"media-scorecard-json\">{}</script>"));
+
+        var scores = await CreateClient(handler).GetScoresAsync(PremiereMediaType.Movie, title, 2026, wikidataId: null, CancellationToken.None);
+
+        Assert.Equal(72, scores.CriticScore);
+    }
+
+    [Fact]
+    public async Task ATitleInAnotherScriptIsLookedUpByItsWikidataId()
+    {
+        var client = new RottenTomatoesClient(
+            new HttpClient(new StubHttpMessageHandler(_ => Html("<script id=\"media-scorecard-json\">{\"criticsScore\":{\"score\":83}}</script>")))
+                { BaseAddress = new Uri("https://www.rottentomatoes.com/") },
+            new MemoryCache(new MemoryCacheOptions()), Microsoft.Extensions.Options.Options.Create(new RottenTomatoesOptions()),
+            NullLogger<RottenTomatoesClient>.Instance, new CountingWikimediaClient());
+
+        var scores = await client.GetScoresAsync(PremiereMediaType.Movie, "\u65e5\u672c\u8a9e", 2026, "QExample", CancellationToken.None);
+
+        Assert.Equal(83, scores.CriticScore);
+    }
+
     private static RottenTomatoesClient CreateClient(StubHttpMessageHandler handler)
     {
         return new RottenTomatoesClient(

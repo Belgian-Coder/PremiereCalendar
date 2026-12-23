@@ -1,3 +1,4 @@
+using System.Text;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -32,7 +33,7 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
     [GeneratedRegex("<.*?>", RegexOptions.Singleline)]
     private static partial Regex TagRegex();
 
-    [GeneratedRegex("[^a-z0-9]+")]
+    [GeneratedRegex("[^\\p{L}\\p{M}\\p{N}]+")]
     private static partial Regex NonAlphaNumericRegex();
 
     [GeneratedRegex("\\s+")]
@@ -186,7 +187,9 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
         }
 
         var normalizedTitle = NormalizeTitle(title);
-        if (string.IsNullOrWhiteSpace(normalizedTitle))
+        // A title in another script cannot be found by searching; with a Wikidata ID the page is known.
+        if (string.IsNullOrWhiteSpace(normalizedTitle)
+            || string.IsNullOrWhiteSpace(wikidataId) && !normalizedTitle.Any(char.IsAsciiLetterOrDigit))
         {
             ProviderOutcomeDiagnostics.Record(_telemetry, "rottentomatoes", "skipped", "not_applicable");
             return new(RottenTomatoesScores.Empty, true, new("not_applicable"));
@@ -871,7 +874,10 @@ public sealed partial class RottenTomatoesClient : IRottenTomatoesClient
 
     private static string NormalizeTitle(string value)
     {
-        var normalized = WebUtility.HtmlDecode(value).ToLowerInvariant();
+        // "Shogun" is listed for "Sh\u014Dgun": Latin accents do not count, other scripts keep their letters.
+        var letters = WebUtility.HtmlDecode(value).Normalize(NormalizationForm.FormD)
+            .Where(character => character is < '\u0300' or > '\u036F');
+        var normalized = string.Concat(letters).Normalize(NormalizationForm.FormC).ToLowerInvariant();
         normalized = NonAlphaNumericRegex().Replace(normalized, " ");
         return WhitespaceRegex().Replace(normalized, " ").Trim();
     }
