@@ -66,6 +66,10 @@ foreach ($target in $targets) {
     $absolute = [IO.Path]::GetFullPath($target)
     if (-not $absolute.StartsWith($projectPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw "Refusing a path outside this checkout: $absolute" }
     if (-not (Test-Path -LiteralPath $absolute)) { continue }
+    # A link anywhere between the checkout and the target (for example artifacts itself) would lead outside it.
+    for ($parent = Split-Path -Parent $absolute; $parent.StartsWith($projectPrefix, [StringComparison]::OrdinalIgnoreCase); $parent = Split-Path -Parent $parent) {
+        if ((Get-Item -LiteralPath $parent -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refusing to clean through a link: $parent" }
+    }
     if (((Get-Item -LiteralPath $absolute -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         @(Get-ChildItem -LiteralPath $absolute -Directory -Force -Recurse | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count) {
         throw "Refusing to clean a tree containing a link: $absolute"
