@@ -322,6 +322,8 @@ public sealed class OmdbClient : IOmdbClient
                 {
                     var failure = ProviderFailure.FromException(exception);
                     failures.Remember(failure, _timeProvider.GetUtcNow());
+                    // A long Retry-After ends here, not with a response.
+                    if (failure is { Reason: "rate_limited", RetryAtUtc: { } retryAt }) LogPause(failure.Reason, retryAt);
                     await MarkFailureAsync(failure.Reason, token);
                     return Failed(flightPersisted?.Item ?? previousMemory, failure);
                 }
@@ -432,7 +434,7 @@ public sealed class OmdbClient : IOmdbClient
         => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(settings.ApiKey.Trim())))[..4];
 
     private void LogPause(string reason, DateTimeOffset until)
-        => _logger?.LogWarning("OMDb paused until {Until:u} ({Reason}). This app made {Lookups} OMDb lookups today (UTC) since it started.",
+        => _logger?.LogWarning("OMDb paused until {Until:u} ({Reason}). This app started {Lookups} OMDb lookups today (UTC) since it started.",
             until, reason, _telemetry?.CountOmdbLookups(_timeProvider.GetUtcNow(), 0));
 
     private async Task RecordFailureAsync(HttpResponseMessage response, string error, OmdbSourceSettings settings, CancellationToken cancellationToken)

@@ -828,7 +828,7 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
         await AdvanceClientRetryDelaysAsync();
         await Assert.ThrowsAsync<ExternalApiException>(() => lookup);
 
-        Assert.Contains("This app made 1 OMDb lookups today", Assert.Single(logger.Messages));
+        Assert.Contains("This app started 1 OMDb lookups today", Assert.Single(logger.Messages));
     }
 
     private sealed class PauseLogger : Microsoft.Extensions.Logging.ILogger<OmdbClient>
