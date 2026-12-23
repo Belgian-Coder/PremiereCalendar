@@ -231,7 +231,8 @@ public partial class Calendar
             {
                 _compactDensity = await JS.InvokeAsync<bool>("premiereCalendarDensity.initialize", "premiere-calendar:density");
             }
-            catch (JSException) { }
+            // A sleeping phone does not answer in time; the load below must still run.
+            catch (Exception ex) when (ex is JSException || ex is OperationCanceledException && !_isDisposed) { }
         }
         if (_focusCalendarHeadingAfterRender)
         {
@@ -880,6 +881,8 @@ public partial class Calendar
                 var scopeChanged = ResetDisplayedStateForScopeChange();
                 if (scopeChanged)
                 {
+                    // A later location change can overtake this one during the waits below, and then it has to load.
+                    _pendingScopeLoad = true;
                     StateHasChanged();
                 }
                 if (_pageMode != previousMode)
@@ -907,8 +910,7 @@ public partial class Calendar
                     return;
                 }
 
-                if (scopeChanged
-                    || forceLoad
+                if (forceLoad
                     || _pendingScopeLoad
                     || _filters.WeekStart != previousWeekStart
                     || !string.Equals(previousCriteriaKey, nextCriteriaKey, StringComparison.Ordinal))
@@ -988,6 +990,8 @@ public partial class Calendar
     {
         if (_isDisposed) return;
         ResetDisplayedStateForScopeChange();
+        // Cleared before any way out: a load that leads to Settings would otherwise be started again and again.
+        _pendingScopeLoad = false;
         diagnostic ??= BeginPageLoadDiagnostic(forceRefresh);
         if (!await EnsureIntegrationSettingsLoadedAsync(diagnostic))
         {
@@ -1025,7 +1029,6 @@ public partial class Calendar
         var isForeground = true;
         var staleDeadlineStarted = false;
         _loadCancellation = loadCancellation;
-        _pendingScopeLoad = false;
         var shouldPrefetchAdjacentWeeks = false;
         var prefetchWeekStart = default(DateOnly);
         CalendarFilters? prefetchFilters = null;
