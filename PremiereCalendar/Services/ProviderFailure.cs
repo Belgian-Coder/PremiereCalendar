@@ -8,6 +8,9 @@ namespace PremiereCalendar.Services;
 /// <summary>A provider outcome, separate from verified title absence and safe for diagnostics.</summary>
 public sealed record ProviderFailure(string Reason, int? StatusCode = null, DateTimeOffset? RetryAtUtc = null, bool IsLocal = false)
 {
+    // A broken Retry-After must not switch a source off for months.
+    internal static readonly TimeSpan MaximumPause = TimeSpan.FromHours(24);
+
     public static ProviderFailure FromException(Exception exception) => exception switch
     {
         ProviderRequestException request => request.Failure,
@@ -30,8 +33,10 @@ public sealed record ProviderFailure(string Reason, int? StatusCode = null, Date
             HttpStatusCode.TooManyRequests => "rate_limited",
             _ => "http_failure"
         };
+        var latest = now.Add(MaximumPause);
         var retry = response.Headers.RetryAfter?.Date
-            ?? (response.Headers.RetryAfter?.Delta is { } delay ? now.Add(delay) : (DateTimeOffset?)null);
+            ?? (response.Headers.RetryAfter?.Delta is { } delay ? now.Add(delay < MaximumPause ? delay : MaximumPause) : (DateTimeOffset?)null);
+        if (retry > latest) retry = latest;
         if (reason == "authentication_denied") retry ??= now.AddMinutes(15);
         if (reason == "rate_limited") retry ??= now.Add(defaultRateDelay ?? TimeSpan.FromMinutes(1));
         return new(reason, status, retry);

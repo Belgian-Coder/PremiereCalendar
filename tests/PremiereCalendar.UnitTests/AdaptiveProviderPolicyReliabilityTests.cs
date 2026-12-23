@@ -925,6 +925,29 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ABrokenRetryAfterPausesAProviderForADayAtMost()
+    {
+        var latest = _time.GetUtcNow().AddHours(24);
+        var policy = CreatePolicy();
+        await using (var lease = await policy.AcquireAsync("broken", 2, CancellationToken.None))
+            await lease.CompleteAsync(ProviderExecutionResult.Throttled, TimeSpan.FromDays(400), CancellationToken.None, 429);
+
+        Assert.Equal(latest, policy.GetCooldownUntilUtc("broken"));
+        using var response = new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests);
+        response.Headers.RetryAfter = new(TimeSpan.FromSeconds(int.MaxValue));
+        Assert.Equal(latest, ProviderFailure.FromResponse(response, _time.GetUtcNow()).RetryAtUtc);
+        response.Headers.RetryAfter = new(_time.GetUtcNow().AddYears(5));
+        Assert.Equal(latest, ProviderFailure.FromResponse(response, _time.GetUtcNow()).RetryAtUtc);
+
+        // A pause that an older version saved.
+        var saved = (await _store.GetAsync("broken", CancellationToken.None))!;
+        await _store.SaveAsync(saved with { CooldownUntilUtc = latest.AddYears(1), UpdatedUtc = saved.UpdatedUtc.AddSeconds(1) },
+            CancellationToken.None);
+        _time.Advance(TimeSpan.FromHours(25));
+        await using var later = await CreatePolicy().AcquireAsync("broken", 2, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ARefusedPictureFailsOnlyThatPicture()
     {
         var services = new ServiceCollection();

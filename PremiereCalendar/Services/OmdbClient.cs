@@ -147,8 +147,11 @@ public sealed class OmdbClient : IOmdbClient
             await _cacheStore!.ClearProviderStateAsync(cancellationToken);
             state = new OmdbProviderCacheState(null, null, null);
         }
+        // A longer pause than any this app sets came from a broken Retry-After, saved by an older version.
+        var longestPause = TimeSpan.FromHours(Math.Max(ProviderFailure.MaximumPause.TotalHours, _options.RateLimitBackoffHours));
         if (state.RateLimitedUntilUtc is { } rateLimitedUntil
-            && rateLimitedUntil > _timeProvider.GetUtcNow())
+            && rateLimitedUntil > _timeProvider.GetUtcNow()
+            && rateLimitedUntil - _timeProvider.GetUtcNow() <= longestPause)
         {
             return Failed(persisted?.Item ?? previousMemory, new("local_backoff", null, rateLimitedUntil, true));
         }
@@ -506,14 +509,15 @@ public sealed class OmdbClient : IOmdbClient
     private DateTimeOffset? RetryAfterUtc(HttpResponseMessage response)
     {
         var retryAfter = response.Headers.RetryAfter;
+        var latest = _timeProvider.GetUtcNow().Add(ProviderFailure.MaximumPause);
         if (retryAfter?.Date is { } date)
         {
-            return date;
+            return date < latest ? date : latest;
         }
 
         if (retryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
         {
-            return _timeProvider.GetUtcNow().Add(delta);
+            return delta < ProviderFailure.MaximumPause ? _timeProvider.GetUtcNow().Add(delta) : latest;
         }
 
         return null;

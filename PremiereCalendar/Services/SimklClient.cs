@@ -947,13 +947,13 @@ public sealed class SimklClient : ISimklClient
         var retryAfter = response.Headers.RetryAfter;
         if (retryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
         {
-            return delta;
+            return delta < ProviderFailure.MaximumPause ? delta : ProviderFailure.MaximumPause;
         }
 
         if (retryAfter?.Date is { } date)
         {
             var delay = date - DateTimeOffset.UtcNow;
-            return delay > TimeSpan.Zero ? delay : null;
+            return delay > ProviderFailure.MaximumPause ? ProviderFailure.MaximumPause : delay > TimeSpan.Zero ? delay : null;
         }
 
         return null;

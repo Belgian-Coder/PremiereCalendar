@@ -360,7 +360,8 @@ public sealed class AdaptiveProviderPolicy(
     }
 
     private static TimeSpan NormalizeRetryAfter(TimeSpan retryAfter)
-        => retryAfter < TimeSpan.FromMilliseconds(50) ? TimeSpan.FromMilliseconds(50) : retryAfter;
+        => retryAfter < TimeSpan.FromMilliseconds(50) ? TimeSpan.FromMilliseconds(50)
+            : retryAfter > ProviderFailure.MaximumPause ? ProviderFailure.MaximumPause : retryAfter;
 
     private static DateTimeOffset AddDelay(DateTimeOffset now, TimeSpan delay)
         => delay > DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue : now + delay;
@@ -425,7 +426,9 @@ public sealed class AdaptiveProviderPolicy(
                         CircuitState = persisted.CircuitState;
                         AccessDenialStatusCode = persisted.AccessDenialStatusCode;
                         UpdatedUtc = persisted.UpdatedUtc;
-                        CooldownUntilUtc = persisted.CooldownUntilUtc;
+                        CooldownUntilUtc = persisted.CooldownUntilUtc is { } until
+                            && until - persisted.UpdatedUtc > ProviderFailure.MaximumPause
+                                ? persisted.UpdatedUtc + ProviderFailure.MaximumPause : persisted.CooldownUntilUtc;
                         LastThrottledUtc = persisted.LastThrottledUtc;
                     }
                 }
