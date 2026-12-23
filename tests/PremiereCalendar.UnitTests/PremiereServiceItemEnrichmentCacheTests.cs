@@ -110,6 +110,60 @@ public sealed partial class PremiereServiceTests
         Assert.False(ratings.FreshnessVerified);
     }
 
+    [Fact]
+    public async Task RepairingIdsAfterASourceChangeDoesNotStoreAHollowTitle()
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var settings = new ItemCacheSettingsStore();
+        var coordinator = ItemCacheCoordinator(store, clock, settings);
+        var original = ItemCacheLegacyItem(date, clock);
+        await coordinator.ImportAsync([original], CancellationToken.None);
+        var oldPartition = Assert.Single(store.Records.Keys).Partition;
+        settings.Settings.Sources.Tvmaze.Enabled = !settings.Settings.Sources.Tvmaze.Enabled;
+
+        await coordinator.SynchronizeMaintainedProjectionAsync([original], [original with { TvdbId = 92 }],
+            CalendarCacheMaintenanceKind.ExternalIds, CancellationToken.None);
+
+        var record = Assert.Single(store.Records, pair => pair.Key.Partition != oldPartition).Value;
+        Assert.Null(record.MetadataJson);
+        Assert.Null(record.RatingsJson);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddingAnImdbIdKeepsTheRottenTomatoesScores(bool tracked)
+    {
+        var date = new DateOnly(2026, 11, 2);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock);
+        var original = ItemCacheLegacyItem(date, clock) with
+            { ImdbId = null, ImdbScore = null, WikidataId = "Q901", RottenTomatoesScore = 83, RottenTomatoesAudienceScore = 72 };
+        await coordinator.ImportAsync([original], CancellationToken.None);
+        if (tracked)
+        {
+            var pair = Assert.Single(store.Records);
+            var stored = JsonSerializer.Deserialize<ItemEnrichmentRatings>(pair.Value.RatingsJson!)! with
+            {
+                ProviderFreshnessTracked = true, TomatoesFetchedUtc = clock.GetUtcNow(),
+                TomatoesValues = new(RottenTomatoesScore: 83, RottenTomatoesAudienceScore: 72)
+            };
+            store.Records[pair.Key] = pair.Value with { RatingsJson = JsonSerializer.Serialize(stored) };
+        }
+
+        await coordinator.SynchronizeMaintainedProjectionAsync([original], [original with { ImdbId = "tt0000901" }],
+            CalendarCacheMaintenanceKind.ExternalIds, CancellationToken.None);
+
+        var ratings = JsonSerializer.Deserialize<ItemEnrichmentRatings>(Assert.Single(store.Records.Values).RatingsJson!)!;
+        Assert.Equal(("tt0000901", 83, 72), (ratings.ImdbId, ratings.RottenTomatoesScore, ratings.RottenTomatoesAudienceScore));
+        Assert.False(ratings.FreshnessVerified);
+        Assert.Equal(tracked ? 83 : null, ratings.TomatoesValues?.RottenTomatoesScore);
+        Assert.Equal(tracked, ratings.TomatoesFetchedUtc is not null);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

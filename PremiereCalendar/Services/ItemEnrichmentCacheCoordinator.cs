@@ -517,7 +517,8 @@ public sealed class ItemEnrichmentCacheCoordinator
                 var metadata = current.Metadata;
                 if (kind == CalendarCacheMaintenanceKind.ExternalIds)
                 {
-                    metadata ??= new ItemEnrichmentMetadata();
+                    // A row with only the repaired ID would replace the whole card; the next opening stores all of it.
+                    if (metadata is null) continue;
                     var imdbId = MaintenanceDelta(metadata.ImdbId, firstRead.Metadata?.ImdbId, original.ImdbId, item.ImdbId);
                     metadata = metadata with
                     {
@@ -562,8 +563,7 @@ public sealed class ItemEnrichmentCacheCoordinator
                     // With the same IMDb ID a first Wikidata ID names the same title, so its scores stay.
                     ratings = ratings.MatchesImdb(metadata?.ImdbId) && ratings.WikidataId is null
                         ? ratings with { WikidataId = metadata?.WikidataId }
-                        : new ItemEnrichmentRatings(null, null, null, null, null, metadata?.ImdbId, metadata?.WikidataId,
-                            item.Title, item.PremiereDate.Year, FreshnessVerified: false);
+                        : RatingsForNewIdentity(ratings, metadata, item);
                     ratingsClock ??= DateTimeOffset.MinValue;
                 }
                 var metadataChanged = metadata != current.Metadata;
@@ -589,6 +589,25 @@ public sealed class ItemEnrichmentCacheCoordinator
                     FreshMovieCore = write.MetadataJson is null ? previous.FreshMovieCore : write.FreshMovieCore
                 });
             }
+        }
+
+        // Rotten Tomatoes is found by Wikidata ID, or by title and year, so those scores can outlive an IMDb ID change.
+        private static ItemEnrichmentRatings RatingsForNewIdentity(ItemEnrichmentRatings previous, ItemEnrichmentMetadata? metadata,
+            PremiereItem item)
+        {
+            var empty = new ItemEnrichmentRatings(null, null, null, null, null, metadata?.ImdbId, metadata?.WikidataId,
+                item.Title, item.PremiereDate.Year, FreshnessVerified: false);
+            // Without an IMDb ID OMDb was never asked, so every Rotten Tomatoes score came from Rotten Tomatoes itself.
+            var noImdbId = string.IsNullOrWhiteSpace(previous.ImdbId);
+            var wikidataId = noImdbId && previous.WikidataId is null ? null : metadata?.WikidataId;
+            if (!previous.MatchesTomatoes(wikidataId, item.Title, item.PremiereDate.Year)) return empty;
+            return empty with
+            {
+                RottenTomatoesScore = noImdbId ? previous.RottenTomatoesScore : previous.TomatoesValues?.RottenTomatoesScore,
+                RottenTomatoesAudienceScore = noImdbId ? previous.RottenTomatoesAudienceScore : previous.TomatoesValues?.RottenTomatoesAudienceScore,
+                ProviderFreshnessTracked = previous.ProviderFreshnessTracked, TomatoesRequired = previous.TomatoesRequired,
+                TomatoesValues = previous.TomatoesValues, TomatoesFetchedUtc = previous.TomatoesFetchedUtc
+            };
         }
 
         private static T MaintenanceDelta<T>(T current, T firstRead, T original, T published) =>
