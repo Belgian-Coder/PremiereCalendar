@@ -373,6 +373,65 @@ public sealed class ArrIntegrationServiceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.GetRadarrOptionsAsync(Radarr(), cancellation.Token));
     }
 
+    [Theory]
+    [InlineData("timeout", true, "Fight Club was added to Radarr.")]
+    [InlineData("timeout", false, "Radarr did not confirm the add. Look in Radarr before you add it again.")]
+    [InlineData("unreadable", true, "Fight Club was added to Radarr.")]
+    [InlineData("gateway", false, "Radarr did not confirm the add. Look in Radarr before you add it again.")]
+    [InlineData("refused", false, "Radarr answered with an error (500).")]
+    public async Task AnAddWithoutAClearAnswerLooksBeforeItSaysItFailed(string post, bool arrived, string expected)
+    {
+        var posted = false;
+        var service = UntaggedRadarr(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                posted = true;
+                return post switch
+                {
+                    "timeout" => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."),
+                    "unreadable" => Task.FromResult(Json("")),
+                    "gateway" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.GatewayTimeout)),
+                    _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError))
+                };
+            }
+
+            return Task.FromResult(request.RequestUri!.PathAndQuery switch
+            {
+                "/api/v3/movie?tmdbId=550" => Json(posted && arrived ? """[{"id":1,"tmdbId":550,"title":"Fight Club"}]""" : "[]"),
+                "/api/v3/movie/lookup/tmdb?tmdbId=550" => Json("""{"title":"Fight Club","tmdbId":550}"""),
+                "/api/v3/rootfolder" => Json("""[{"id":1,"path":"/movies"}]"""),
+                "/api/v3/qualityprofile" => Json("""[{"id":4,"name":"HD"}]"""),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+            });
+        });
+
+        var result = await service.AddAsync(Movie(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, result.Message);
+        Assert.Equal(arrived, result.Succeeded);
+    }
+
+    [Fact]
+    public async Task AMovieRadarrDoesNotKnowIsNotAWrongAddress()
+    {
+        var service = UntaggedRadarr(request => Task.FromResult(request.RequestUri!.PathAndQuery == "/api/v3/movie?tmdbId=550"
+            ? Json("[]")
+            : new HttpResponseMessage(HttpStatusCode.NotFound)));
+
+        var result = await service.AddAsync(Movie(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Radarr could not find this TMDb movie.", result.Message);
+    }
+
+    private static ArrIntegrationService UntaggedRadarr(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer)
+    {
+        var radarr = Radarr();
+        radarr.TagOnAdd = "";
+        return new(new HttpClient(new FakeHttpMessageHandler(answer)),
+            new FakeIntegrationSettingsStore(new IntegrationSettings { Radarr = radarr }), new ListLogger());
+    }
+
     private static async Task AssertBothPathsAsync(ArrIntegrationService service, string expected)
     {
         var added = await service.AddAsync(Movie(), TestContext.Current.CancellationToken);

@@ -106,16 +106,25 @@ public sealed class ArrIntegrationService : IArrIntegrationService
                 $"api/v3/movie?tmdbId={item.TmdbId}",
                 cancellationToken) ?? [];
 
-            if (existing.Count > 0)
+            if (existing.Any(movie => movie.TmdbId == item.TmdbId))
             {
                 return new ArrAddResult(true, true, ArrIntegrationTarget.Radarr, item.Title, $"{item.Title} is already in Radarr.");
             }
 
-            var movie = await GetJsonNodeAsync(
-                settings.BaseUrl,
-                settings.ApiKey,
-                $"api/v3/movie/lookup/tmdb?tmdbId={item.TmdbId}",
-                cancellationToken);
+            JsonNode? movie;
+            try
+            {
+                movie = await GetJsonNodeAsync(
+                    settings.BaseUrl,
+                    settings.ApiKey,
+                    $"api/v3/movie/lookup/tmdb?tmdbId={item.TmdbId}",
+                    cancellationToken);
+            }
+            // The address just answered, so a 404 here is about the movie, not about the URL.
+            catch (ArrResponseException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+            {
+                movie = null;
+            }
 
             if (movie is not JsonObject movieObject)
             {
@@ -153,11 +162,15 @@ public sealed class ArrIntegrationService : IArrIntegrationService
                 "Radarr",
                 cancellationToken);
 
-            var created = await PostJsonNodeAsync(
+            var created = await CreateAsync(
                 settings.BaseUrl,
                 settings.ApiKey,
                 "api/v3/movie",
                 movieObject,
+                $"api/v3/movie?tmdbId={item.TmdbId}",
+                "tmdbId",
+                item.TmdbId,
+                "Radarr",
                 cancellationToken);
 
             var title = created?["title"]?.GetValue<string>() ?? item.Title;
@@ -194,7 +207,7 @@ public sealed class ArrIntegrationService : IArrIntegrationService
                 $"api/v3/series?tvdbId={item.TvdbId.Value}",
                 cancellationToken) ?? [];
 
-            if (existing.Count > 0)
+            if (existing.Any(series => series.TvdbId == item.TvdbId.Value))
             {
                 return new ArrAddResult(true, true, ArrIntegrationTarget.Sonarr, item.Title, $"{item.Title} is already in Sonarr.");
             }
@@ -247,11 +260,15 @@ public sealed class ArrIntegrationService : IArrIntegrationService
                 "Sonarr",
                 cancellationToken);
 
-            var created = await PostJsonNodeAsync(
+            var created = await CreateAsync(
                 settings.BaseUrl,
                 settings.ApiKey,
                 "api/v3/series",
                 seriesObject,
+                $"api/v3/series?tvdbId={item.TvdbId.Value}",
+                "tvdbId",
+                item.TvdbId.Value,
+                "Sonarr",
                 cancellationToken);
 
             var title = created?["title"]?.GetValue<string>() ?? item.Title;
@@ -263,6 +280,48 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             return new ArrAddResult(false, false, ArrIntegrationTarget.Sonarr, item.Title, UserMessage("Sonarr", ex));
         }
     }
+
+    // When the add gets no clear answer the title may be there anyway, so look before saying that it failed.
+    private async Task<JsonNode?> CreateAsync(
+        string baseUrl,
+        string apiKey,
+        string path,
+        JsonObject payload,
+        string existingPath,
+        string idName,
+        int id,
+        string serviceName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await PostJsonNodeAsync(baseUrl, apiKey, path, payload, cancellationToken);
+        }
+        catch (Exception ex) when (IsRequestFailure(ex, cancellationToken) && IsUnclear(ex))
+        {
+            _logger.LogWarning(ex, "{Service} gave no clear answer to an add.", serviceName);
+            try
+            {
+                var found = (await GetJsonAsync<List<JsonObject>>(baseUrl, apiKey, existingPath, cancellationToken))?
+                    .FirstOrDefault(entry => TryGetInt(entry[idName], out var foundId) && foundId == id);
+                if (found is not null) return found;
+            }
+            catch (Exception again) when (IsRequestFailure(again, cancellationToken))
+            {
+                _logger.LogWarning(again, "{Service} could not be asked whether the add arrived.", serviceName);
+            }
+
+            throw new InvalidOperationException($"{serviceName} did not confirm the add. Look in {serviceName} before you add it again.");
+        }
+    }
+
+    // A refusal is clear. A lost or unreadable answer, or a gateway that gave up, is not.
+    private static bool IsUnclear(Exception ex) => ex switch
+    {
+        ArrRedirectException => false,
+        ArrResponseException response => response.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout,
+        _ => true
+    };
 
     private async Task<string> ResolveRootFolderPathAsync(
         string baseUrl,
