@@ -181,10 +181,11 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
   | `nas-linux-amd64` | pc-marc, windows11-vm |
 
 - **Machine notes.** `nas-linux-amd64` validates and packages on PC-MARC (WSL distro `PC-MARC-Dev`, passed as the `wslDistribution` parameter; default `Ubuntu-24.04`). Validation never contacts the NAS: the expected old version, digest and stack revision parameters are inputs. Installed baseline: v1.2.36, digest `sha256:6f443803a1342832a861e1736cef012a9f2d7d503ed6dd9e8c78e3bca6759e1e`, stack revision 37 on PostgreSQL 19 (`docs/releases/1.2.36.md`, `docs/PostgreSQL19Qualification.md`).
-- **Release.** Push a tag `v<version>` on a commit that is on `main`. The local
-  self-hosted `build-dispatch` runner runs `build.yml`: each target is packaged
-  once and uploaded where the target supports upload. Tagging and pushing are
-  covered by Standing approval; every existing release gate still applies.
+- **Release.** Follow `docs/Releasing.md`. Its last step publishes a GitHub
+  release, which creates the tag `v<version>`; the tag run of `build.yml` then
+  skips. Never push the tag by itself: the run cannot know the installed
+  baseline and fails. Tagging and pushing are covered by Standing approval;
+  every existing release gate still applies.
 - **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/PremiereCalendar -f target=all -f mode=package -f version=<x.y.z>`.
   Never use GitHub-hosted runners or add other workflows.
 - **Shared files.** `eng/build.py`, `eng/request-release.py`, `eng/ci-request.py`

@@ -350,7 +350,13 @@ pwsh -File "$rel\Close-Release.ps1" -Bundle $bundle -AllowNasWrite
 
 Re-validates every gate and the installed evidence, requires the committed release notes, writes the sanitized public backup summary, preserves a copy of `eng\release` as `operations\`, writes `docs\releases\<version>.json`, `release.json` and `SHA256SUMS`, and with `-AllowNasWrite` copies the bundle to `\\NAS\Docker\PremiereCalendar\releases\<bundle name>` and reads every file back to compare hashes. Then:
 
-1. Add the installed-acceptance section to `docs\releases\<version>.md`, commit it with the new `docs\releases\<version>.json` as the closure commit, and tag the **build** commit (not the closure commit).
+1. Add the installed-acceptance section to `docs\releases\<version>.md`, commit it with the new `docs\releases\<version>.json` as the closure commit, push it, and publish a GitHub release that creates the tag on the **build** commit (not the closure commit):
+
+   ```powershell
+   gh release create v<version> -R Belgian-Coder/PremiereCalendar --target <build commit> --title v<version> --notes-file D:\Projects\PremiereCalendar\docs\releases\<version>.md
+   ```
+
+   Do not push the tag by itself first: the tag starts `build.yml`, which skips a tag that already has a published release and otherwise fails, because it does not know the installed baseline parameters.
 2. Update the canonical NAS infrastructure documents. This is a separate, explicitly approved step; read the `AGENTS.md` files in `\\NAS\Data\Backups\Infrastructure` first (no deletions, no secrets, no evidence bundles there). Copy `D:\Projects\PremiereCalendar\eng\release\nas-docs\values.example.json` into `<bundle>.private\nas-docs\values.json`, fill it from the real evidence (pending values keep `readyToApply` false), then:
 
 ```powershell
