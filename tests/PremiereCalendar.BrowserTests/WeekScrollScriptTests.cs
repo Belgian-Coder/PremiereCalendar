@@ -1,9 +1,10 @@
+using System.Globalization;
 using Microsoft.Playwright;
 using Microsoft.Playwright.Xunit;
 
 namespace PremiereCalendar.BrowserTests;
 
-/// <summary>The gestures of week-scroll.js: the swipe on the filter panel and the wheel over a day.</summary>
+/// <summary>week-scroll.js: the swipe on the filter panel, the wheel over a day and the day strip on a phone.</summary>
 [Collection(BrowserAppCollection.Name)]
 public sealed class WeekScrollScriptTests(BrowserAppFixture application) : PageTest
 {
@@ -99,6 +100,28 @@ public sealed class WeekScrollScriptTests(BrowserAppFixture application) : PageT
 
         // The last value: on a day with trimmed earlier titles the wheel asked for them.
         Assert.Equal([false, true, false, true, true], prompts);
+    }
+
+    [Fact]
+    public async Task Phone_day_strip_shows_the_chosen_day()
+    {
+        await Page.SetViewportSizeAsync(390, 844);
+        await OpenCalendarAsync();
+        var monday = DateOnly.ParseExact(
+            (await Page.Locator("[data-day-button]").First.GetAttributeAsync("data-day-target"))![^8..],
+            "yyyyMMdd",
+            CultureInfo.InvariantCulture);
+
+        // The address chooses the day: a click in the test would scroll the tab into view by itself.
+        foreach (var day in new[] { monday.AddDays(6), monday.AddDays(3) })
+        {
+            await Page.GotoAsync(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{application.BaseUrl}?week={monday:yyyy-MM-dd}&day={day:yyyy-MM-dd}"));
+            var chosen = Page.Locator(string.Create(CultureInfo.InvariantCulture, $"#premiere-day-tab-{day:yyyyMMdd}"));
+            await Expect(chosen).ToHaveAttributeAsync("aria-selected", "true");
+            await Expect(chosen).ToBeInViewportAsync(new() { Ratio = 0.99f });
+        }
     }
 
     private async Task OpenCalendarAsync()

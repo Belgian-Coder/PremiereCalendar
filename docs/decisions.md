@@ -28,3 +28,9 @@ user alone. Rejected: keeping them inside the container. Look again if the app g
 
 The same profile number can mean another profile on another server, so Settings keeps the choice and shows a notice.
 Rejected: clearing the choice. Look again if the servers offer stable profile names to match on.
+
+## The day strip follows the chosen day (2026-12-24)
+
+- Decided: on a narrow screen the chosen day tab scrolls to the start of the strip when it is out of sight.
+- Why: today or a weekend day could be invisible. Rejected: smaller tabs for seven on a phone (unreadable).
+- Look again: when the day tabs or the phone layout change.

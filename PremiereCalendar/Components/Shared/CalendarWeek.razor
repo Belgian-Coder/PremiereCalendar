@@ -159,6 +159,7 @@
     private bool _scrollSelectedDayIntoView;
     private bool _focusSelectedDayButton;
     private DateOnly? _keyboardTargetDay;
+    private DateOnly _shownDayTab;
 
     private IReadOnlyList<PremiereItem> SelectedDayItems => _dayGroups.TryGetValue(_selectedDay, out var group) ? group.Items : [];
 
@@ -243,6 +244,24 @@
                     "premiereCalendarWeek.registerAutoDayNavigation",
                     _selectedDayContainer,
                     _objectReference);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+            catch (JSException)
+            {
+            }
+        }
+
+        if (_shownDayTab != _selectedDay)
+        {
+            _shownDayTab = _selectedDay;
+            try
+            {
+                await JS.InvokeVoidAsync("premiereCalendarWeek.showSelectedDayTab");
             }
             catch (InvalidOperationException)
             {

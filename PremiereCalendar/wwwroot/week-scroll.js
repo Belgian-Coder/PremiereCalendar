@@ -80,6 +80,22 @@ function focusDayButton(dayElementId) {
     }
 }
 
+// On a phone the day tabs scroll sideways: the chosen day must not stay out of sight.
+function showSelectedDayTab() {
+    const tab = document.querySelector("[data-day-button][aria-selected='true']");
+    const strip = tab?.parentElement;
+    if (!(tab instanceof HTMLElement) || !(strip instanceof HTMLElement)) {
+        return;
+    }
+
+    const tabRect = tab.getBoundingClientRect();
+    const stripRect = strip.getBoundingClientRect();
+    if (tabRect.left < stripRect.left - 1 || tabRect.right > stripRect.right + 1) {
+        // To the start of the strip, where the scroll snapping keeps it.
+        strip.scrollBy({ left: tabRect.left - stripRect.left, behavior: "instant" });
+    }
+}
+
 let cancelPendingFocus = null;
 
 // One focus attempt on the next frame and at most one retry. Any user focus, pointer or
@@ -557,6 +573,7 @@ function initializeFilterPane(pane) {
 
 window.premiereCalendarWeek = {
     scrollSelectedDayIntoView,
+    showSelectedDayTab,
     focusDayButton,
     focusSelector,
     scrollCalendarToTop,
