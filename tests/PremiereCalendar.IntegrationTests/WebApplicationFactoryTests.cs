@@ -37,6 +37,27 @@ public sealed class WebApplicationFactoryTests(WebApplicationFactoryTests.HostFi
     }
 
     [Fact]
+    public async Task HomeScreenIconAndManifest_AreLinkedAndServed()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var html = await _client.GetStringAsync("/", token);
+        var icon = System.Text.RegularExpressions.Regex.Match(html, "rel=\"apple-touch-icon\"[^>]*href=\"([^\"]+)\"");
+        Assert.True(icon.Success);
+        Assert.Contains("rel=\"manifest\" href=\"app.webmanifest\"", html);
+
+        using var touchIcon = await _client.GetAsync("/" + icon.Groups[1].Value, token);
+        Assert.Equal("image/png", touchIcon.Content.Headers.ContentType?.MediaType);
+        using var response = await _client.GetAsync("/app.webmanifest", token);
+        Assert.Equal("application/manifest+json", response.Content.Headers.ContentType?.MediaType);
+        using var manifest = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+        Assert.Equal("standalone", manifest.RootElement.GetProperty("display").GetString());
+        foreach (var entry in manifest.RootElement.GetProperty("icons").EnumerateArray())
+        {
+            using var image = await _client.GetAsync("/" + entry.GetProperty("src").GetString(), token);
+            Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+        }
+    }
+    [Fact]
     public async Task HealthEndpoint_ReturnsSuccess()
     {
         var response = await _client.GetAsync("/health", TestContext.Current.CancellationToken);
