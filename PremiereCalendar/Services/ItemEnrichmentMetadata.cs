@@ -170,6 +170,11 @@ public sealed record ItemEnrichmentRatings(
     internal bool MatchesImdb(string? imdbId) => Same(ImdbId, imdbId);
     internal bool MatchesTomatoes(string? wikidataId, string? title, int? year) => Same(WikidataId, wikidataId) && Same(Title, title) && Year == year;
 
+    // A Wikidata ID names one film or series, so a corrected year keeps what was read for it until a new lookup answers.
+    // Without one, another year can be another film with the same title.
+    internal bool SameTomatoesFilm(string? wikidataId, string? title, int? year) => MatchesTomatoes(wikidataId, title, year)
+        || !string.IsNullOrWhiteSpace(WikidataId) && MatchesTomatoes(wikidataId, title, Year);
+
     public PremiereItem Apply(PremiereItem item)
     {
         var externalMatches = Same(ImdbId, item.ImdbId);

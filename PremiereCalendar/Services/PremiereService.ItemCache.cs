@@ -671,7 +671,7 @@ public sealed partial class PremiereService
             // A search without a page says nothing about the title, so what was known before stays.
             var tomatoes = TomatoesSucceeded && TomatoesResult is { NotFound: false } scores
                 ? new ItemEnrichmentRatingValues(RottenTomatoesScore: scores.CriticScore, RottenTomatoesAudienceScore: scores.AudienceScore)
-                : previous?.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year) == true
+                : previous?.SameTomatoesFilm(item.WikidataId, item.Title, item.PremiereDate.Year) == true
                     ? previous.TomatoesValues ?? (TomatoesNotRequired || previous.ProviderFreshnessTracked ? null
                         : new(RottenTomatoesScore: previous.RottenTomatoesScore, RottenTomatoesAudienceScore: previous.RottenTomatoesAudienceScore)) : null;
             // That includes a score filled in after the lookups, which no provider answer has.

@@ -151,6 +151,44 @@ public sealed partial class PremiereServiceTests
                 wikidataId: recoveredRatings.WikidataId, title: recoveredRatings.Title, year: 2025)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AYearChangeWithAFailedTomatoesLookupKeepsTheScoreOnlyWhenWikidataNamesTheFilm(bool knownFilm)
+    {
+        var originalDate = new DateOnly(2025, 11, 2);
+        var correctedDate = originalDate.AddYears(1);
+        var clock = new ItemCacheClock();
+        var store = new MemoryItemEnrichmentStore(clock);
+        var coordinator = ItemCacheCoordinator(store, clock, cacheOptions: new ItemEnrichmentCacheOptions { RatingsRefreshHours = 1 });
+        var filters = new CalendarFilters { ShowSeries = false };
+        var tomatoes = new YearCooldownTomatoesClient { Result = new(83, 91) };
+        FakeTmdbClient Movie(DateOnly date)
+        {
+            var tmdb = ItemCacheMovie(date);
+            if (!knownFilm) tmdb.MovieDetailsById[901] = tmdb.MovieDetailsById[901] with
+                { ExternalIds = tmdb.MovieDetailsById[901].ExternalIds! with { WikidataId = null } };
+            return tmdb;
+        }
+        await CreateService(Movie(originalDate), omdb: ItemCacheOmdb("7.1"), rottenTomatoes: tomatoes, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(originalDate, originalDate, TestContext.Current.CancellationToken, filters: filters);
+        clock.Advance(TimeSpan.FromHours(2));
+        tomatoes.Successful = false;
+        tomatoes.Result = RottenTomatoesScores.Empty;
+
+        var corrected = Assert.Single(await CreateService(Movie(correctedDate), omdb: ItemCacheOmdb("7.8"),
+            rottenTomatoes: tomatoes, itemEnrichmentCache: coordinator)
+            .GetPremieresAsync(correctedDate, correctedDate, TestContext.Current.CancellationToken, filters: filters));
+
+        var stored = JsonSerializer.Deserialize<ItemEnrichmentRatings>(Assert.Single(store.Records.Values).RatingsJson!)!;
+        Assert.Equal(knownFilm ? 83 : null, stored.RottenTomatoesScore);
+        Assert.Equal(knownFilm ? 91 : null, stored.RottenTomatoesAudienceScore);
+        Assert.Equal(knownFilm ? 83 : null, corrected.RottenTomatoesScore);
+        Assert.Equal(2026, stored.Year);
+        // The score was not read for this year, so it is asked for again.
+        Assert.Null(stored.TomatoesFetchedUtc);
+    }
+
     [Fact]
     public async Task AnOmdbCooldownIsNotSkippedWhenRottenTomatoesIsOff()
     {
