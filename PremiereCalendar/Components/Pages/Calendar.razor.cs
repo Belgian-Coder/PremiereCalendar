@@ -34,6 +34,7 @@ public partial class Calendar
     private IReadOnlyList<CalendarFilterPreset> _filterPresets = [];
     private CalendarVisitChangeSummary? _visitChangeSummary;
     private readonly CancellationTokenSource _disposeCancellation = new();
+    private SimklMarks _simklMarks = SimklMarks.Empty;
     private CancellationTokenSource? _loadCancellation;
     private PageLoadDiagnostic? _pageLoadDiagnostic;
     private PageRenderDiagnostic? _pendingPageRenderDiagnostic;
@@ -971,6 +972,29 @@ public partial class Calendar
         }
     }
 
+    private async Task UpdateSimklMarksAsync()
+    {
+        if (PageServices.GetService<ISimklLibrary>() is not { } library) return;
+        var token = _disposeCancellation.Token;
+        try
+        {
+            await ShowAsync(await library.ReadAsync(token));
+            await ShowAsync(await library.RefreshAsync().WaitAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The SIMKL marks could not be shown.");
+        }
+
+        async Task ShowAsync(SimklMarks marks)
+        {
+            if (_isDisposed || ReferenceEquals(marks, _simklMarks)) return;
+            _simklMarks = marks;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
     private async Task LoadAsync()
     {
         await LoadAsync(forceRefresh: false);
@@ -1009,6 +1033,9 @@ public partial class Calendar
             RecordPageDiagnostic(diagnostic, "finished", new() { Outcome = "precondition_failed", Reason = "missing_configuration" });
             return;
         }
+
+        // Not awaited: the calendar never waits for SIMKL.
+        _ = UpdateSimklMarksAsync();
 
         var foregroundLoad = CalendarLoadCoordinator.BeginForegroundLoad();
         var previousCancellation = _loadCancellation;

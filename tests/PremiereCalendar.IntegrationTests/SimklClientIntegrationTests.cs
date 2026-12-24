@@ -11,7 +11,6 @@ public sealed class SimklClientIntegrationTests
     [Fact]
     public async Task RequestPinCodeAsync_GetsPinCodeWithClientId()
     {
-        var stateStore = new FakeSimklSyncStateStore();
         var handler = new StubHttpMessageHandler(request =>
         {
             Assert.Null(request.Headers.Authorization);
@@ -30,7 +29,7 @@ public sealed class SimklClientIntegrationTests
                 }
                 """);
         });
-        var client = CreateClient(handler, stateStore);
+        var client = CreateClient(handler);
 
         var result = await client.RequestPinCodeAsync("test-client-id", CancellationToken.None);
 
@@ -51,7 +50,7 @@ public sealed class SimklClientIntegrationTests
         var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json(
             $$"""{"result":"OK","device_code":"d","user_code":"ABCD","verification_url":"{{address}}","expires_in":600,"interval":5}"""));
 
-        var result = await CreateClient(handler, new FakeSimklSyncStateStore()).RequestPinCodeAsync("test-client-id", CancellationToken.None);
+        var result = await CreateClient(handler).RequestPinCodeAsync("test-client-id", CancellationToken.None);
 
         Assert.Equal("https://simkl.com/pin/", result.VerificationUrl);
     }
@@ -59,7 +58,6 @@ public sealed class SimklClientIntegrationTests
     [Fact]
     public async Task CheckPinCodeAsync_ReturnsAccessTokenWhenAuthorized()
     {
-        var stateStore = new FakeSimklSyncStateStore();
         var handler = new StubHttpMessageHandler(request =>
         {
             Assert.Null(request.Headers.Authorization);
@@ -74,7 +72,7 @@ public sealed class SimklClientIntegrationTests
                 }
                 """);
         });
-        var client = CreateClient(handler, stateStore);
+        var client = CreateClient(handler);
 
         var result = await client.CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
 
@@ -90,7 +88,7 @@ public sealed class SimklClientIntegrationTests
     public async Task CheckPinCodeAsync_KeepsTheCodeOnlyWhenSimklIsTemporarilyUnavailable(HttpStatusCode answer, SimklPinStatus expected)
     {
         var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(answer));
-        var client = CreateClient(handler, new FakeSimklSyncStateStore());
+        var client = CreateClient(handler);
 
         var result = await client.CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
 
@@ -104,7 +102,7 @@ public sealed class SimklClientIntegrationTests
     {
         var handler = new StubHttpMessageHandler(_ => throw new HttpRequestException("blocked", null, status));
 
-        var result = await CreateClient(handler, new FakeSimklSyncStateStore()).CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
+        var result = await CreateClient(handler).CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
 
         Assert.Equal(expected, result.Status);
     }
@@ -112,7 +110,6 @@ public sealed class SimklClientIntegrationTests
     [Fact]
     public async Task CheckPinCodeAsync_ReturnsPendingWhenAuthorizationIsNotComplete()
     {
-        var stateStore = new FakeSimklSyncStateStore();
         var handler = new StubHttpMessageHandler(request =>
         {
             Assert.Equal("/oauth/pin/ABCD-EFGH", request.RequestUri!.AbsolutePath);
@@ -125,7 +122,7 @@ public sealed class SimklClientIntegrationTests
                 }
                 """);
         });
-        var client = CreateClient(handler, stateStore);
+        var client = CreateClient(handler);
 
         var result = await client.CheckPinCodeAsync("ABCD-EFGH", "test-client-id", CancellationToken.None);
 
@@ -134,158 +131,8 @@ public sealed class SimklClientIntegrationTests
     }
 
     [Fact]
-    public async Task SyncLibraryAsync_InitialSyncChecksActivitiesThenFetchesLibrariesSequentially()
-    {
-        var stateStore = new FakeSimklSyncStateStore();
-        var handler = new StubHttpMessageHandler(request =>
-        {
-            Assert.Contains("test-client-id", request.Headers.GetValues("simkl-api-key"));
-            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
-            Assert.Equal("test-access-token", request.Headers.Authorization?.Parameter);
-
-            return request.RequestUri!.AbsolutePath switch
-            {
-                "/sync/activities" => StubHttpMessageHandler.Json(
-                    """
-                    { "all": "2023-10-12T09:03:45Z" }
-                    """),
-                "/sync/shows" => StubHttpMessageHandler.Json("[]"),
-                "/sync/movies" => StubHttpMessageHandler.Json("[]"),
-                "/sync/anime" => StubHttpMessageHandler.Json("[]"),
-                _ => throw new InvalidOperationException($"Unexpected path {request.RequestUri.AbsolutePath}")
-            };
-        });
-        var client = CreateClient(handler, stateStore);
-
-        var result = await client.SyncLibraryAsync(CancellationToken.None);
-
-        Assert.Equal(SimklSyncStatus.InitialSyncCompleted, result.Status);
-        Assert.Equal(
-            ["/sync/activities", "/sync/shows", "/sync/movies", "/sync/anime"],
-            handler.Requests.Select(request => request.Uri.AbsolutePath).ToArray());
-        Assert.Equal("2023-10-12T09:03:45Z", stateStore.State.LastActivitiesAllUtc);
-        Assert.True(stateStore.State.InitialSyncCompleted);
-    }
-
-    [Fact]
-    public async Task SyncLibraryAsync_FullLibraryPullsRaiseTheDecodedResponseLimitButActivitiesKeepTheDefault()
-    {
-        var limits = new Dictionary<string, long?>();
-        var handler = new StubHttpMessageHandler(request =>
-        {
-            limits[request.RequestUri!.AbsolutePath] = request.Options.TryGetValue(ProviderRequestOptions.MaxResponseBytes, out var limit)
-                ? limit : null;
-            return request.RequestUri.AbsolutePath == "/sync/activities"
-                ? StubHttpMessageHandler.Json("""{ "all": "2023-10-12T09:03:45Z" }""")
-                : StubHttpMessageHandler.Json("[]");
-        });
-        var stateStore = new FakeSimklSyncStateStore();
-        var client = CreateClient(handler, stateStore);
-
-        await client.SyncLibraryAsync(CancellationToken.None);
-        // The next check finds changed activities and pulls the all-items delta, which can be just as large.
-        stateStore.State = stateStore.State with { LastActivitiesAllUtc = "2023-10-11T09:03:45Z" };
-        await client.SyncLibraryAsync(CancellationToken.None, forceRefresh: true);
-
-        // A large library's shows and episodes can pass the 16 MiB default, so those pulls carry a 64 MiB limit.
-        Assert.Equal(64L * 1024 * 1024, ProviderResponseLimits.LibraryPullMaxBytes);
-        foreach (var path in new[] { "/sync/shows", "/sync/movies", "/sync/anime", "/sync/all-items/" })
-        {
-            Assert.Equal(ProviderResponseLimits.LibraryPullMaxBytes, limits[path]);
-        }
-        Assert.Null(limits["/sync/activities"]);
-    }
-
-    [Fact]
-    public async Task SyncLibraryAsync_SubsequentSyncSkipsWhenActivitiesAreUnchanged()
-    {
-        var stateStore = new FakeSimklSyncStateStore
-        {
-            State = new SimklSyncState(
-                "2023-10-12T09:03:45Z",
-                """{ "all": "2023-10-12T09:03:45Z" }""",
-                InitialSyncCompleted: true)
-        };
-        var handler = new StubHttpMessageHandler(request =>
-        {
-            Assert.Equal("/sync/activities", request.RequestUri!.AbsolutePath);
-            return StubHttpMessageHandler.Json(
-                """
-                { "all": "2023-10-12T09:03:45Z" }
-                """);
-        });
-        var client = CreateClient(handler, stateStore);
-
-        var result = await client.SyncLibraryAsync(CancellationToken.None);
-
-        Assert.Equal(SimklSyncStatus.Unchanged, result.Status);
-        Assert.Single(handler.Requests);
-    }
-
-    [Fact]
-    public async Task SyncLibraryAsync_SubsequentSyncUsesSavedActivityDateForAllItemsDelta()
-    {
-        var stateStore = new FakeSimklSyncStateStore
-        {
-            State = new SimklSyncState(
-                "2023-10-12T09:03:45Z",
-                """{ "all": "2023-10-12T09:03:45Z" }""",
-                InitialSyncCompleted: true)
-        };
-        var handler = new StubHttpMessageHandler(request =>
-        {
-            return request.RequestUri!.AbsolutePath switch
-            {
-                "/sync/activities" => StubHttpMessageHandler.Json(
-                    """
-                    { "all": "2023-10-12T09:03:46Z" }
-                    """),
-                "/sync/all-items/" => StubHttpMessageHandler.Json("[]"),
-                _ => throw new InvalidOperationException($"Unexpected path {request.RequestUri.AbsolutePath}")
-            };
-        });
-        var client = CreateClient(handler, stateStore);
-
-        var result = await client.SyncLibraryAsync(CancellationToken.None);
-
-        Assert.Equal(SimklSyncStatus.DeltaSyncCompleted, result.Status);
-        var deltaRequest = Assert.Single(handler.Requests, request => request.Uri.AbsolutePath == "/sync/all-items/");
-        Assert.Equal("2023-10-12T09:03:45Z", QueryString.Parse(deltaRequest.Uri)["date_from"]);
-        Assert.Equal("2023-10-12T09:03:46Z", stateStore.State.LastActivitiesAllUtc);
-    }
-
-    [Fact]
-    public async Task SyncLibraryAsync_SkipsRequestsWhenAccessTokenIsMissing()
-    {
-        var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("Simkl should not be called without an access token."));
-        var stateStore = new FakeSimklSyncStateStore();
-        var client = CreateClient(handler, stateStore, accessToken: "");
-
-        var result = await client.SyncLibraryAsync(CancellationToken.None);
-
-        Assert.Equal(SimklSyncStatus.Disabled, result.Status);
-        Assert.Empty(handler.Requests);
-    }
-
-    [Fact]
-    public async Task SyncLibraryAsync_ReturnsFailedWhenActivityCheckTimesOutWithoutCallerCancellation()
-    {
-        var handler = new StubHttpMessageHandler(_ => throw new TaskCanceledException("Simulated HTTP timeout."));
-        var stateStore = new FakeSimklSyncStateStore();
-        var client = CreateClient(handler, stateStore);
-
-        var result = await client.SyncLibraryAsync(CancellationToken.None);
-
-        Assert.Equal(SimklSyncStatus.Failed, result.Status);
-        Assert.Equal("Could not fetch Simkl activities.", result.Error);
-        Assert.NotNull(stateStore.State.LastCheckedUtc);
-        Assert.Single(handler.Requests);
-    }
-
-    [Fact]
     public async Task GetCalendarAsync_ReadsPublicCalendarFilesWithRequiredQuery()
     {
-        var stateStore = new FakeSimklSyncStateStore();
         var handler = new StubHttpMessageHandler(request =>
         {
             Assert.Equal("data.simkl.in", request.RequestUri!.Host);
@@ -325,7 +172,7 @@ public sealed class SimklClientIntegrationTests
                 _ => StubHttpMessageHandler.Json("[]")
             };
         });
-        var client = CreateClient(handler, stateStore);
+        var client = CreateClient(handler);
 
         var items = await client.GetCalendarAsync(
             new DateOnly(2026, 5, 4),
@@ -343,8 +190,7 @@ public sealed class SimklClientIntegrationTests
     public async Task GetCalendarAsync_SkipsRequestsWhenClientIdIsMissing()
     {
         var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("Simkl calendar should not be called without a client ID."));
-        var stateStore = new FakeSimklSyncStateStore();
-        var client = CreateClient(handler, stateStore, clientId: "");
+        var client = CreateClient(handler, clientId: "");
 
         var items = await client.GetCalendarAsync(
             new DateOnly(2026, 5, 4),
@@ -362,14 +208,14 @@ public sealed class SimklClientIntegrationTests
         var handler = new StubHttpMessageHandler(request => currentExists && !request.RequestUri!.AbsolutePath.Contains("/2023/", StringComparison.Ordinal)
             ? StubHttpMessageHandler.Json("[]")
             : new HttpResponseMessage(HttpStatusCode.NotFound));
-        var client = CreateClient(handler, new FakeSimklSyncStateStore());
+        var client = CreateClient(handler);
 
         Assert.Empty(await client.GetCalendarAsync(new(2023, 1, 2), new(2023, 1, 8), TestContext.Current.CancellationToken));
 
         Assert.Contains(handler.Requests, request => request.Uri.AbsolutePath == "/calendar/2023/1/tv.json");
         // Without the file of the coming weeks something is really wrong.
         currentExists = false;
-        await Assert.ThrowsAnyAsync<Exception>(() => CreateClient(handler, new FakeSimklSyncStateStore())
+        await Assert.ThrowsAnyAsync<Exception>(() => CreateClient(handler)
             .GetCalendarAsync(new(2023, 1, 2), new(2023, 1, 8), TestContext.Current.CancellationToken));
     }
 
@@ -377,7 +223,7 @@ public sealed class SimklClientIntegrationTests
     public async Task GetCalendarAsync_BoundsFeedScopedCalendarCache()
     {
         var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Json("[]"));
-        var client = CreateClient(handler, new FakeSimklSyncStateStore());
+        var client = CreateClient(handler);
 
         for (var offset = 0; offset < 5; offset++)
         {
@@ -394,7 +240,6 @@ public sealed class SimklClientIntegrationTests
 
     private static SimklClient CreateClient(
         StubHttpMessageHandler handler,
-        ISimklSyncStateStore stateStore,
         string accessToken = "test-access-token",
         string clientId = "test-client-id")
     {
@@ -407,23 +252,7 @@ public sealed class SimklClientIntegrationTests
                 ClientSecret = "test-client-secret",
                 AccessToken = accessToken,
                 MinimumActivityCheckMinutes = 0
-            }),
-            stateStore);
+            }));
     }
 
-    private sealed class FakeSimklSyncStateStore : ISimklSyncStateStore
-    {
-        public SimklSyncState State { get; set; } = new();
-
-        public Task<SimklSyncState> GetAsync(CancellationToken cancellationToken)
-        {
-            return Task.FromResult(State);
-        }
-
-        public Task SaveAsync(SimklSyncState state, CancellationToken cancellationToken)
-        {
-            State = state;
-            return Task.CompletedTask;
-        }
-    }
 }

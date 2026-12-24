@@ -41,6 +41,10 @@
             {
                 <span class="verification-badge">Unverified</span>
             }
+            @if (SimklStatus is not null)
+            {
+                <span class="simkl-badge">SIMKL: @SimklStatus</span>
+            }
             <h3>@Item.Title</h3>
         </div>
 
@@ -351,6 +355,10 @@
     [Parameter]
     public ArrAddState ArrState { get; set; }
 
+    /// <summary>The status on the user's SIMKL list, null when the title is not on it.</summary>
+    [Parameter]
+    public string? SimklStatus { get; set; }
+
     // True while the load is still enriching details such as ratings.
     [Parameter]
     public bool DetailsPending { get; set; }
@@ -368,6 +376,7 @@
     private ScoreSource _fingerprintedScoreSource;
     private string? _fingerprintedImageCacheVersion;
     private ArrAddState _fingerprintedArrState;
+    private string? _fingerprintedSimklStatus;
     private bool _fingerprintedSonarrEnabled;
     private bool _fingerprintedRadarrEnabled;
     private bool _fingerprintedDetailsPending;
@@ -390,6 +399,7 @@
             && ScoreSource == _fingerprintedScoreSource
             && string.Equals(ImageCacheVersion, _fingerprintedImageCacheVersion, StringComparison.Ordinal)
             && ArrState == _fingerprintedArrState
+            && SimklStatus == _fingerprintedSimklStatus
             && IntegrationSettings.Sonarr.Enabled == _fingerprintedSonarrEnabled
             && IntegrationSettings.Radarr.Enabled == _fingerprintedRadarrEnabled
             && DetailsPending == _fingerprintedDetailsPending)
@@ -406,6 +416,7 @@
         _fingerprintedScoreSource = ScoreSource;
         _fingerprintedImageCacheVersion = ImageCacheVersion;
         _fingerprintedArrState = ArrState;
+        _fingerprintedSimklStatus = SimklStatus;
         _fingerprintedSonarrEnabled = IntegrationSettings.Sonarr.Enabled;
         _fingerprintedRadarrEnabled = IntegrationSettings.Radarr.Enabled;
         _fingerprintedDetailsPending = DetailsPending;
@@ -655,6 +666,7 @@
         Append(builder, IntegrationSettings.Sonarr.Enabled);
         Append(builder, IntegrationSettings.Radarr.Enabled);
         Append(builder, ArrState);
+        Append(builder, SimklStatus);
         Append(builder, DetailsPending);
         PremiereCardFingerprint.AppendItem(builder, Item);
         return builder.ToString();

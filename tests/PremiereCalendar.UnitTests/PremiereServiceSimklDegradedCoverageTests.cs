@@ -15,7 +15,7 @@ public sealed partial class PremiereServiceTests
         var date = new DateOnly(2026, 11, 2);
         var handler = new DeniedSimklCalendarHandler();
         var client = new SimklClient(new HttpClient(handler), Microsoft.Extensions.Options.Options.Create(
-            new SimklOptions { Enabled = true, ClientId = "fixture-client" }), new DeniedSimklStateStore(), cache: memory);
+            new SimklOptions { Enabled = true, ClientId = "fixture-client" }), cache: memory);
         var tmdb = ItemCacheMovie(date);
         var service = CreateService(tmdb, omdb: ItemCacheOmdb("7.1"), calendarCache: files.CreateCache(),
             discoveryProviders: [new SimklCalendarDiscoveryProvider(client)]);
@@ -44,11 +44,5 @@ public sealed partial class PremiereServiceTests
             Requests++;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
         }
-    }
-
-    private sealed class DeniedSimklStateStore : ISimklSyncStateStore
-    {
-        public Task<SimklSyncState> GetAsync(CancellationToken cancellationToken) => Task.FromResult(new SimklSyncState());
-        public Task SaveAsync(SimklSyncState state, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

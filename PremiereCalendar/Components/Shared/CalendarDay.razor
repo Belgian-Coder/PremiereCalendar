@@ -99,7 +99,8 @@
                               ImageCacheVersion="@ImageCacheVersion"
                               IntegrationSettings="IntegrationSettings"
                               OnAddToArr="OnAddToArr"
-                              ArrState="ArrAddStates.GetValueOrDefault(ArrAddKey.For(item))" />
+                              ArrState="ArrAddStates.GetValueOrDefault(ArrAddKey.For(item))"
+                              SimklStatus="SimklMarks.For(item)" />
             }
         </div>
 
@@ -121,7 +122,8 @@
                                       ImageCacheVersion="@ImageCacheVersion"
                                       IntegrationSettings="IntegrationSettings"
                                       OnAddToArr="OnAddToArr"
-                                      ArrState="ArrAddStates.GetValueOrDefault(ArrAddKey.For(item))" />
+                                      ArrState="ArrAddStates.GetValueOrDefault(ArrAddKey.For(item))"
+                                      SimklStatus="SimklMarks.For(item)" />
                     }
                 </div>
             </section>
@@ -186,6 +188,9 @@
     public IReadOnlyDictionary<string, ArrAddState> ArrAddStates { get; set; } = ImmutableDictionary<string, ArrAddState>.Empty;
 
     [Parameter]
+    public SimklMarks SimklMarks { get; set; } = SimklMarks.Empty;
+
+    [Parameter]
     public bool IsUpdating { get; set; }
 
     [Parameter]
@@ -225,6 +230,7 @@
     private int _partitionVisibleCount = -1;
     private string _lastRenderFingerprint = "";
     private IReadOnlyDictionary<string, ArrAddState>? _lastArrAddStates;
+    private SimklMarks? _lastSimklMarks;
     private bool _shouldRender = true;
     private IReadOnlyList<PremiereItem> _visibleItems = [];
     private IReadOnlyList<PremiereItem> _visibleVerifiedItems = [];
@@ -349,8 +355,10 @@
 
         var renderFingerprint = BuildRenderFingerprint();
         _shouldRender = !string.Equals(renderFingerprint, _lastRenderFingerprint, StringComparison.Ordinal)
-            || !ReferenceEquals(ArrAddStates, _lastArrAddStates);
+            || !ReferenceEquals(ArrAddStates, _lastArrAddStates)
+            || !ReferenceEquals(SimklMarks, _lastSimklMarks);
         _lastArrAddStates = ArrAddStates;
+        _lastSimklMarks = SimklMarks;
         _lastRenderFingerprint = renderFingerprint;
     }
 

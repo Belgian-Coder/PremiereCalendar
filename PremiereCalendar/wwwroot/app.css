@@ -2118,6 +2118,16 @@ html[data-density="comfortable"] .premiere-card {
     text-transform: uppercase;
 }
 
+.simkl-badge {
+    width: fit-content;
+    padding: 0.18rem 0.5rem;
+    border-radius: 4px;
+    background: #1f5f8a;
+    color: white;
+    font-size: 0.7rem;
+    font-weight: 800;
+}
+
 .verification-badge {
     width: fit-content;
     padding: 0.18rem 0.5rem;

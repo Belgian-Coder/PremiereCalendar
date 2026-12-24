@@ -41,7 +41,7 @@ public static class FeatureServiceExtensions
         services.AddSingleton<IIntegrationSettingsStore, IntegrationSettingsStore>();
         services.AddSingleton<IAppStateStore, AppStateStore>();
         services.AddSingleton<ICalendarFilterUsageStore, CalendarFilterUsageStore>();
-        services.AddSingleton<ISimklSyncStateStore, SimklSyncStateStore>();
+        services.AddSingleton<ISimklLibrary, SimklLibraryService>();
         services.AddSingleton<IImdbRatingsStore, ImdbRatingsStore>();
         services.AddSingleton<IOmdbCacheStore, OmdbCacheStore>();
         services.AddSingleton<IProviderCacheStateStore, ProviderCacheStateStore>();

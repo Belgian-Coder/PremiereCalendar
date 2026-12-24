@@ -13,6 +13,12 @@ The owner chose to keep it. Rejected: tightening it now. Look again when Blazor 
 
 It has no effect until the library sync exists. Rejected: removing it now. Look again when the sync idea is decided.
 
+## The SIMKL list is read, never written (2026-12-24)
+
+Cards show the SIMKL status. The list is one value in the app state store and is synced when the calendar is opened.
+Rejected: a background timer (SIMKL may suspend clients that poll) and new tables (a rollback would have to drop them).
+Look again when someone wants to filter on the status or add titles.
+
 ## Data protection keys live in App_Data/keys (2026-12-23)
 
 So pages left open keep working after an update. The keys protect antiforgery tokens and page state and are readable by the app

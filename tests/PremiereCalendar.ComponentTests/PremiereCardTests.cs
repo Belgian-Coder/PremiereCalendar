@@ -7,6 +7,18 @@ namespace PremiereCalendar.ComponentTests;
 public sealed class PremiereCardTests : BunitContext
 {
     [Fact]
+    public void TheSimklStatusAppearsWhenItArrivesAfterTheFirstRender()
+    {
+        var item = new PremiereItem { Title = "Listed", MediaType = PremiereMediaType.Movie, TmdbId = 5, PremiereDate = new(2026, 5, 1) };
+        var component = Render<PremiereCard>(parameters => parameters.Add(x => x.Item, item));
+        Assert.DoesNotContain("SIMKL:", component.Markup);
+
+        component.Render(parameters => parameters.Add(x => x.Item, item).Add(x => x.SimklStatus, "Plan to watch"));
+
+        Assert.Equal("SIMKL: Plan to watch", component.Find(".simkl-badge").TextContent);
+    }
+
+    [Fact]
     public void PremiereCard_ShowsMetadataScoresAndLinks()
     {
         var item = new PremiereItem

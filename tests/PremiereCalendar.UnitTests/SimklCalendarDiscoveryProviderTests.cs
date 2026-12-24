@@ -64,11 +64,6 @@ public sealed class SimklCalendarDiscoveryProviderTests
     {
         public IReadOnlyList<SimklCalendarItem> Items { get; init; } = [];
 
-        public Task<SimklSyncResult> SyncLibraryAsync(CancellationToken cancellationToken, bool forceRefresh = false)
-        {
-            return Task.FromResult(new SimklSyncResult(SimklSyncStatus.Disabled));
-        }
-
         public Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken)
         {
             return Task.FromResult(new SimklPinCodeResult(false));

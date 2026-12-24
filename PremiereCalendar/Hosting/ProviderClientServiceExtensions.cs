@@ -114,6 +114,19 @@ public static class ProviderClientServiceExtensions
                 sp.GetRequiredService<IOptions<SimklOptions>>().Value.RequestTimeoutSeconds, 5, 120));
             return sp.GetRequiredService<AdaptiveProviderHandlerFactory>().Create("simkl", 2, timeout, deferFinalThrottle: true);
         }).FollowRedirectsWithoutKeys();
+        // The account calls have their own pause: a refused token must not stop the public calendar feeds.
+        services.AddHttpClient(SimklLibraryService.HttpClientName, (sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<SimklOptions>>().Value;
+            ConfigureAdaptiveJson(client, options.BaseUrl);
+            AddUserAgent(client);
+        }).ConfigureProviderTransport()
+            .AddHttpMessageHandler(sp =>
+        {
+            var timeout = TimeSpan.FromSeconds(Math.Clamp(
+                sp.GetRequiredService<IOptions<SimklOptions>>().Value.RequestTimeoutSeconds, 5, 120));
+            return sp.GetRequiredService<AdaptiveProviderHandlerFactory>().Create("simkl-account", 1, timeout);
+        }).FollowRedirectsWithoutKeys();
         services.AddHttpClient<FileImageCache>(client =>
         {
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*"));

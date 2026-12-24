@@ -2,8 +2,6 @@ namespace PremiereCalendar.Services;
 
 public interface ISimklClient
 {
-    Task<SimklSyncResult> SyncLibraryAsync(CancellationToken cancellationToken, bool forceRefresh = false);
-
     Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken);
 
     Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, string clientId, CancellationToken cancellationToken);
@@ -40,21 +38,6 @@ public interface ISimklClient
         if (items.Count > 0) yield return items;
     }
 }
-
-public enum SimklSyncStatus
-{
-    Disabled,
-    Throttled,
-    Unchanged,
-    InitialSyncCompleted,
-    DeltaSyncCompleted,
-    Failed
-}
-
-public sealed record SimklSyncResult(
-    SimklSyncStatus Status,
-    string? ActivitiesAllUtc = null,
-    string? Error = null);
 
 public enum SimklPinStatus
 {

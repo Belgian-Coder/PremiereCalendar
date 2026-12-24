@@ -22,7 +22,6 @@ public sealed class SimklClient : ISimklClient
 
     private readonly HttpClient _httpClient;
     private readonly SimklOptions _options;
-    private readonly ISimklSyncStateStore _stateStore;
     private readonly IIntegrationSettingsStore? _settingsStore;
     private readonly PremiereTelemetry? _telemetry;
     private readonly IMemoryCache _failureCache;
@@ -44,14 +43,12 @@ public sealed class SimklClient : ISimklClient
     public SimklClient(
         HttpClient httpClient,
         IOptions<SimklOptions> options,
-        ISimklSyncStateStore stateStore,
         IIntegrationSettingsStore? settingsStore = null,
         PremiereTelemetry? telemetry = null,
         IMemoryCache? cache = null)
     {
         _httpClient = httpClient;
         _options = options.Value;
-        _stateStore = stateStore;
         _settingsStore = settingsStore;
         _telemetry = telemetry;
         _failureCache = cache ?? new MemoryCache(new MemoryCacheOptions());
@@ -157,75 +154,6 @@ public sealed class SimklClient : ISimklClient
         {
             return new SimklPinStatusResult(SimklPinStatus.Failed, Message: "SIMKL authorization response was not valid JSON.");
         }
-    }
-
-    public async Task<SimklSyncResult> SyncLibraryAsync(CancellationToken cancellationToken, bool forceRefresh = false)
-    {
-        var settings = await GetEffectiveSettingsAsync(cancellationToken);
-        if (!IsConfigured(settings))
-        {
-            return new SimklSyncResult(SimklSyncStatus.Disabled);
-        }
-
-        var state = await _stateStore.GetAsync(cancellationToken);
-        var nowUtc = DateTimeOffset.UtcNow;
-        var minimumCheckAge = TimeSpan.FromMinutes(Math.Max(0, settings.MinimumActivityCheckMinutes ?? _options.MinimumActivityCheckMinutes));
-        if (!forceRefresh
-            && minimumCheckAge > TimeSpan.Zero
-            && state.LastCheckedUtc is { } lastCheckedUtc
-            && nowUtc - lastCheckedUtc < minimumCheckAge)
-        {
-            return new SimklSyncResult(SimklSyncStatus.Throttled, state.LastActivitiesAllUtc);
-        }
-
-        var activitiesJson = await SendTextWithRetryAsync(HttpMethod.Post, "sync/activities", settings, cancellationToken);
-        if (activitiesJson is null)
-        {
-            await _stateStore.SaveAsync(state with { LastCheckedUtc = nowUtc }, cancellationToken);
-            return new SimklSyncResult(SimklSyncStatus.Failed, state.LastActivitiesAllUtc, "Could not fetch Simkl activities.");
-        }
-
-        var activitiesAllUtc = ExtractActivitiesAllUtc(activitiesJson);
-        if (string.IsNullOrWhiteSpace(activitiesAllUtc))
-        {
-            await _stateStore.SaveAsync(state with { LastCheckedUtc = nowUtc }, cancellationToken);
-            return new SimklSyncResult(SimklSyncStatus.Failed, state.LastActivitiesAllUtc, "Simkl activities response did not include an all timestamp.");
-        }
-
-        if (state.InitialSyncCompleted
-            && string.Equals(state.LastActivitiesAllUtc, activitiesAllUtc, StringComparison.Ordinal)
-            && !forceRefresh)
-        {
-            await _stateStore.SaveAsync(state with { LastCheckedUtc = nowUtc, LastActivitiesJson = activitiesJson }, cancellationToken);
-            return new SimklSyncResult(SimklSyncStatus.Unchanged, activitiesAllUtc);
-        }
-
-        if (!state.InitialSyncCompleted || string.IsNullOrWhiteSpace(state.LastActivitiesAllUtc))
-        {
-            var initialSucceeded = await FetchInitialLibrariesSequentiallyAsync(settings, cancellationToken);
-            if (!initialSucceeded)
-            {
-                await _stateStore.SaveAsync(state with { LastCheckedUtc = nowUtc }, cancellationToken);
-                return new SimklSyncResult(SimklSyncStatus.Failed, state.LastActivitiesAllUtc, "Initial Simkl sync failed.");
-            }
-
-            await _stateStore.SaveAsync(
-                new SimklSyncState(activitiesAllUtc, activitiesJson, InitialSyncCompleted: true, LastCheckedUtc: nowUtc),
-                cancellationToken);
-            return new SimklSyncResult(SimklSyncStatus.InitialSyncCompleted, activitiesAllUtc);
-        }
-
-        var deltaPath = $"sync/all-items/?date_from={Uri.EscapeDataString(state.LastActivitiesAllUtc)}";
-        if (!await PullLibraryAsync(deltaPath, settings, cancellationToken))
-        {
-            await _stateStore.SaveAsync(state with { LastCheckedUtc = nowUtc }, cancellationToken);
-            return new SimklSyncResult(SimklSyncStatus.Failed, state.LastActivitiesAllUtc, "Simkl delta sync failed.");
-        }
-
-        await _stateStore.SaveAsync(
-            new SimklSyncState(activitiesAllUtc, activitiesJson, InitialSyncCompleted: true, LastCheckedUtc: nowUtc),
-            cancellationToken);
-        return new SimklSyncResult(SimklSyncStatus.DeltaSyncCompleted, activitiesAllUtc);
     }
 
     public Task<IReadOnlyList<SimklCalendarItem>> GetCalendarAsync(
@@ -342,21 +270,6 @@ public sealed class SimklClient : ISimklClient
         {
             return new CalendarFeedResult([], exception);
         }
-    }
-
-    private async Task<bool> FetchInitialLibrariesSequentiallyAsync(
-        SimklSourceSettings settings,
-        CancellationToken cancellationToken)
-    {
-        foreach (var path in new[] { "sync/shows", "sync/movies", "sync/anime" })
-        {
-            if (!await PullLibraryAsync(path, settings, cancellationToken))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private async Task<IReadOnlyList<SimklCalendarItem>> GetCalendarFileAsync(
@@ -836,47 +749,7 @@ public sealed class SimklClient : ISimklClient
     /// drained instead of buffered as a string, and the request raises the decoded size limit because a large library
     /// can legitimately exceed the 16 MiB default.
     /// </summary>
-    private async Task<bool> PullLibraryAsync(string path, SimklSourceSettings settings, CancellationToken cancellationToken)
-    {
-        using var request = CreateAuthenticatedRequest(HttpMethod.Get, path, settings);
-        request.Options.Set(ProviderRequestOptions.MaxResponseBytes, ProviderResponseLimits.LibraryPullMaxBytes);
-        try
-        {
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode) return false;
-            await response.Content.CopyToAsync(Stream.Null, cancellationToken);
-            return true;
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
-        catch (OperationCanceledException) { throw; }
-        catch (HttpRequestException) { return false; }
-    }
 
-    private static HttpRequestMessage CreateAuthenticatedRequest(HttpMethod method, string path, SimklSourceSettings settings)
-    {
-        var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.AccessToken.Trim());
-        request.Headers.Add("simkl-api-key", settings.ClientId.Trim());
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        return request;
-    }
-
-    private async Task<string?> SendTextWithRetryAsync(
-        HttpMethod method,
-        string path,
-        SimklSourceSettings settings,
-        CancellationToken cancellationToken)
-    {
-        using var request = CreateAuthenticatedRequest(method, path, settings);
-        try
-        {
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(cancellationToken) : null;
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
-        catch (OperationCanceledException) { throw; }
-        catch (HttpRequestException) { return null; }
-    }
 
     private static string? GetString(JsonElement root, string propertyName)
     {
@@ -914,33 +787,12 @@ public sealed class SimklClient : ISimklClient
             : (await _settingsStore.GetAsync(cancellationToken)).Sources.Simkl;
     }
 
-    private static bool IsConfigured(SimklSourceSettings settings)
-    {
-        return settings.Enabled
-            && !string.IsNullOrWhiteSpace(settings.ClientId)
-            && !string.IsNullOrWhiteSpace(settings.AccessToken);
-    }
 
     private static bool IsCalendarConfigured(SimklSourceSettings settings)
     {
         return settings.Enabled && !string.IsNullOrWhiteSpace(settings.ClientId);
     }
 
-    private static string? ExtractActivitiesAllUtc(string json)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            return document.RootElement.TryGetProperty("all", out var all)
-                && all.ValueKind == JsonValueKind.String
-                    ? all.GetString()
-                    : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
 
     private static TimeSpan? RetryAfterDelay(HttpResponseMessage response)
     {

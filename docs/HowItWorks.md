@@ -33,7 +33,7 @@ flowchart LR
     Cards --> ImageCache["/cached-image"]
 ```
 
-TMDb is the canonical identity source. TMDb Discover creates the primary verified rows. Trakt and optional TVmaze schedules can add candidates; mapped candidates become verified cards, while unmapped candidates are retained as unverified external cards below the verified results. In the new-series view, TVmaze later episodes are filtered out before TMDb mapping; `S01E01` candidates can still support a series-premiere card. Watchmode is streaming availability fallback only. SIMKL is account/library sync state, not calendar discovery. Draft filter changes never call external APIs; saved filters do. Runtime API and integration credentials are read from the PostgreSQL settings tables.
+TMDb is the canonical identity source. TMDb Discover creates the primary verified rows. Trakt and optional TVmaze schedules can add candidates; mapped candidates become verified cards, while unmapped candidates are retained as unverified external cards below the verified results. In the new-series view, TVmaze later episodes are filtered out before TMDb mapping; `S01E01` candidates can still support a series-premiere card. Watchmode is streaming availability fallback only. SIMKL adds release calendar entries and, with an account, marks listed titles. Draft filter changes never call external APIs; saved filters do. Runtime API and integration credentials are read from the PostgreSQL settings tables.
 
 ## Request Flow
 
@@ -67,7 +67,7 @@ Trakt is disabled by default. Enable it on Settings after configuring a free app
 
 Watchmode is optional and uses an API key configured in Settings. It is used only as a fallback for missing streaming availability when TMDb has no provider data. Release discovery is not part of the default calendar pipeline because the free API is too request-limited for reliable broad-week refreshes.
 
-SIMKL is an optional release calendar source. It needs only the client ID. The account connection (PIN flow) saves an access token for a library sync that the app does not run yet.
+SIMKL is an optional release calendar source. It needs only the client ID. With an account connection (PIN flow), cards of titles on the user's SIMKL list show their status. The list is read when the calendar is opened, at most every 30 minutes, and only when SIMKL says it changed; a failed sync waits longer each time and keeps the old list. Nothing is written to SIMKL.
 
 TheTVDB is optional and API-key gated through Settings. It is only an artwork fallback for series that already have a TMDb/TheTVDB identity.
 
@@ -126,7 +126,7 @@ The week cache filename includes the selected server-discovery criteria hash. If
 
 During forced refresh, cached week items that are less than twelve hours old are also used as an enrichment seed. TMDb discover still decides which rows belong in the refreshed week, but matching cached rows keep known source names, external IDs, runtime, trailer, and rating data while discover metadata such as date, title, overview, score, and poster path is updated from the fresh response. External schedule candidates can also reuse cached TMDb/TVDB/IMDb mappings, avoiding repeated TMDb find/detail calls for already-known episodes.
 
-Provider change checks run in the background when available. TMDb exposes movie/TV change lists, TVmaze exposes show update timestamps, and SIMKL exposes activity timestamps for account sync. The app records those globally and per item/week. OMDb and IMDb datasets do not have per-item delta APIs, so OMDb uses cached exact-ID responses and IMDb ratings refresh from the full dataset.
+Provider change checks run in the background when available. TMDb exposes movie/TV change lists, TVmaze exposes show update timestamps, and SIMKL exposes activity timestamps for the account list. The app records the change-feed ones globally and per item/week. OMDb and IMDb datasets do not have per-item delta APIs, so OMDb uses cached exact-ID responses and IMDb ratings refresh from the full dataset.
 
 Adjacent-week prefetch uses the filters from the visible week. It warms nearby weeks with the current saved source-request filters and calls the normal premiere service with `forceRefresh: false`, so fresh matching cache files return immediately while missing or stale cache files are filled. By default the queue warms four future weeks and two past weeks in priority order after the visible week finishes. The queue is priority-based rather than FIFO, so a navigation to the previous or next week promotes that new window's adjacent weeks before older far-away pending entries.
 

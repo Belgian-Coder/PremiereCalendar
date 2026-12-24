@@ -59,7 +59,7 @@ public sealed class ProviderDenialFlowIntegrationTests : IDisposable
                 ? new TraktDiscoveryProvider(new TraktClient(http, memory,
                     Microsoft.Extensions.Options.Options.Create(new TraktOptions { Enabled = true, ClientId = "fixture-client" })))
                 : new SimklCalendarDiscoveryProvider(new SimklClient(http,
-                    Microsoft.Extensions.Options.Options.Create(new SimklOptions { Enabled = true, ClientId = "fixture-client" }), new StateStore(), cache: memory));
+                    Microsoft.Extensions.Options.Options.Create(new SimklOptions { Enabled = true, ClientId = "fixture-client" }), cache: memory));
             var error = await Record.ExceptionAsync(() => discovery.GetCandidatesAsync(start, start, CancellationToken.None, true));
             // Body completion releases the slot synchronously and observes
             // persistence asynchronously. Wait for this exact version, not
@@ -106,10 +106,4 @@ public sealed class ProviderDenialFlowIntegrationTests : IDisposable
     {
         public DateTimeOffset Now { get; set; }
         public override DateTimeOffset GetUtcNow() => Now;
-    }
-    private sealed class StateStore : ISimklSyncStateStore
-    {
-        public Task<SimklSyncState> GetAsync(CancellationToken cancellationToken) => Task.FromResult(new SimklSyncState());
-        public Task SaveAsync(SimklSyncState state, CancellationToken cancellationToken) => Task.CompletedTask;
-    }
-}
+    }}

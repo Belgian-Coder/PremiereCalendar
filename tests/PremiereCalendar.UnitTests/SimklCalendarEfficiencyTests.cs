@@ -309,7 +309,7 @@ public sealed class SimklCalendarEfficiencyTests
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }
             : Json("[]")));
         var client = new SimklClient(new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(200) },
-            Microsoft.Extensions.Options.Options.Create(new SimklOptions { ClientId = "test-client-id" }), new StateStore());
+            Microsoft.Extensions.Options.Options.Create(new SimklOptions { ClientId = "test-client-id" }));
 
         await Assert.ThrowsAsync<TimeoutException>(() => client.GetCalendarAsync(Start, End, CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -350,7 +350,7 @@ public sealed class SimklCalendarEfficiencyTests
                     Microsoft.Extensions.Options.Options.Create(new SimklOptions
                     {
                         ClientId = "private-client-credential", CalendarBaseUrl = "https://private-host.invalid/"
-                    }), new StateStore(), telemetry: telemetry);
+                    }), telemetry: telemetry);
                 using (telemetry.UseDiagnosticContext(telemetry.CreateDiagnosticContext(source: "simkl")))
                     await Assert.ThrowsAsync<InvalidDataException>(() => client.GetCalendarAsync(Start, End, CancellationToken.None));
                 telemetry.FlushDiagnostics();
@@ -515,7 +515,7 @@ public sealed class SimklCalendarEfficiencyTests
     }
 
     private static SimklClient CreateClient(CalendarHandler handler, IMemoryCache? cache = null)
-        => new(new HttpClient(handler), Microsoft.Extensions.Options.Options.Create(new SimklOptions { ClientId = "test-client-id" }), new StateStore(), cache: cache);
+        => new(new HttpClient(handler), Microsoft.Extensions.Options.Options.Create(new SimklOptions { ClientId = "test-client-id" }), cache: cache);
 
     private static HttpResponseMessage Json(string payload, HttpStatusCode status = HttpStatusCode.OK)
         => new(status) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
@@ -541,12 +541,6 @@ public sealed class SimklCalendarEfficiencyTests
             try { return await responder(request.RequestUri.AbsolutePath, cancellationToken); }
             finally { Interlocked.Decrement(ref _active); }
         }
-    }
-
-    private sealed class StateStore : ISimklSyncStateStore
-    {
-        public Task<SimklSyncState> GetAsync(CancellationToken cancellationToken) => Task.FromResult(new SimklSyncState());
-        public Task SaveAsync(SimklSyncState state, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class BlockedReadStream : Stream
@@ -576,7 +570,6 @@ public sealed class SimklCalendarEfficiencyTests
     {
         public int Calls { get; private set; }
         public bool ForceRefresh { get; private set; }
-        public Task<SimklSyncResult> SyncLibraryAsync(CancellationToken cancellationToken, bool forceRefresh = false) => throw new NotSupportedException();
         public Task<SimklPinCodeResult> RequestPinCodeAsync(string clientId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<SimklPinStatusResult> CheckPinCodeAsync(string userCode, string clientId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<SimklCalendarItem>> GetCalendarAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken, bool forceRefresh = false)
@@ -601,7 +594,7 @@ public sealed partial class PremiereServiceTests
             Microsoft.Extensions.Options.Options.Create(new SimklOptions
             {
                 ClientId = "test-client-id", RequestTimeoutSeconds = 60
-            }), new HeadOfLineSimklStateStore());
+            }));
         var cache = new PartialSnapshotCache();
         var service = CreateService(new FakeTmdbClient(), discoveryProviders: [new SimklCalendarDiscoveryProvider(client)],
             calendarCache: cache, sourceTimeoutSeconds: 1);
@@ -657,11 +650,5 @@ public sealed partial class PremiereServiceTests
             }
             finally { Interlocked.Decrement(ref _active); }
         }
-    }
-
-    private sealed class HeadOfLineSimklStateStore : ISimklSyncStateStore
-    {
-        public Task<SimklSyncState> GetAsync(CancellationToken cancellationToken) => Task.FromResult(new SimklSyncState());
-        public Task SaveAsync(SimklSyncState state, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

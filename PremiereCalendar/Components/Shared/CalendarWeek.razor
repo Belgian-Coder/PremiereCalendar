@@ -69,6 +69,7 @@
                      IntegrationSettings="IntegrationSettings"
                      OnAddToArr="OnAddToArr"
                      ArrAddStates="ArrAddStates"
+                     SimklMarks="SimklMarks"
                      IsUpdating="IsUpdating"
                      IsEnriching="IsEnriching"
                      IsStillLoading="IsStillLoading"
@@ -110,6 +111,9 @@
 
     [Parameter]
     public IReadOnlyDictionary<string, ArrAddState> ArrAddStates { get; set; } = ImmutableDictionary<string, ArrAddState>.Empty;
+
+    [Parameter]
+    public SimklMarks SimklMarks { get; set; } = SimklMarks.Empty;
 
     [Parameter]
     public bool IsUpdating { get; set; }

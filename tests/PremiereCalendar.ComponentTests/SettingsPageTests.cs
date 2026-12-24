@@ -1786,11 +1786,6 @@ public sealed partial class SettingsPageTests : BunitContext
         public int CheckPinCodeCallCount { get; private set; }
         public string? LastCheckedUserCode { get; private set; }
 
-        public Task<SimklSyncResult> SyncLibraryAsync(CancellationToken cancellationToken, bool forceRefresh = false)
-        {
-            return Task.FromResult(new SimklSyncResult(SimklSyncStatus.Disabled));
-        }
-
         public List<string> UsedClientIds { get; } = [];
 
         /// <summary>Holds the first request for a code, or the first check of it, until it is completed.</summary>

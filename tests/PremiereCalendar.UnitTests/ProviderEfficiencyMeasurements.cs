@@ -41,8 +41,8 @@ public sealed partial class PremiereServiceTests
         using var secondHttp = new HttpClient(handler, disposeHandler: false);
         var options = Microsoft.Extensions.Options.Options.Create(new SimklOptions
             { Enabled = true, ClientId = "captured-client", CalendarBaseUrl = "https://captured.simkl.example/" });
-        var firstClient = new SimklClient(firstHttp, options, new EfficiencySyncStore(), cache: memory);
-        var secondClient = new SimklClient(secondHttp, options, new EfficiencySyncStore(), cache: memory);
+        var firstClient = new SimklClient(firstHttp, options, cache: memory);
+        var secondClient = new SimklClient(secondHttp, options, cache: memory);
 
         var timer = Stopwatch.StartNew();
         var first = await firstClient.GetCalendarAsync(new(2020, 8, 31), new(2020, 9, 6), series, !series, CancellationToken.None);
@@ -181,12 +181,6 @@ public sealed partial class PremiereServiceTests
             }));
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
         }
-    }
-
-    private sealed class EfficiencySyncStore : ISimklSyncStateStore
-    {
-        public Task<SimklSyncState> GetAsync(CancellationToken token) => Task.FromResult(new SimklSyncState());
-        public Task SaveAsync(SimklSyncState state, CancellationToken token) => Task.CompletedTask;
     }
 
     private sealed class EfficiencyOmdbClient : IOmdbClient
