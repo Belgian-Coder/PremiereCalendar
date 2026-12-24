@@ -258,6 +258,7 @@
 
         if (_shownDayTab != _selectedDay)
         {
+            var shown = _shownDayTab;
             _shownDayTab = _selectedDay;
             try
             {
@@ -271,6 +272,8 @@
             }
             catch (JSException)
             {
+                // The script was not loaded yet: try again at the next render.
+                _shownDayTab = shown;
             }
         }
 

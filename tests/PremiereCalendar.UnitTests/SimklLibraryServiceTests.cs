@@ -122,6 +122,36 @@ public sealed class SimklLibraryServiceTests
         Assert.Same(SimklMarks.Empty, await test.Service.RefreshAsync());
     }
 
+    [Fact]
+    public async Task AnAnimeOfAnUnclearKindIsMatchedByImdbIdOnly()
+    {
+        var test = new Setup();
+        test.Answers["/sync/all-items/anime"] =
+            """{"anime":[{"status":"watching","anime_type":"ova","show":{"ids":{"simkl":9,"tmdb":"555","imdb":"tt9"}}}]}""";
+
+        var marks = await test.Service.RefreshAsync();
+
+        Assert.Null(marks.For(Item(PremiereMediaType.Series, 555)));
+        Assert.Null(marks.For(Item(PremiereMediaType.Movie, 555)));
+        Assert.Equal("Watching", marks.For(Item(PremiereMediaType.Series, 0, "tt9")));
+    }
+
+    [Fact]
+    public async Task AnEntryListedTwiceDoesNotStopLaterSyncs()
+    {
+        var test = new Setup();
+        const string twice = """{"status":"completed","show":{"ids":{"simkl":1,"tmdb":"100"}}}""";
+        test.Answers["/sync/all-items/shows"] = "{\"shows\":[" + twice + "," + twice + "]}";
+        await test.Service.RefreshAsync();
+        test.Clock.Advance(TimeSpan.FromHours(1));
+        test.Answers["/sync/activities"] = Activities("2026-02-01T00:00:00Z");
+        test.Answers["/sync/all-items/"] = """{"shows":[{"status":"hold","show":{"ids":{"simkl":7,"tmdb":"700"}}}]}""";
+
+        var marks = await test.Service.RefreshAsync();
+
+        Assert.Equal("On hold", marks.For(Item(PremiereMediaType.Series, 700)));
+    }
+
     private static PremiereItem Item(PremiereMediaType type, int tmdbId, string? imdbId = null) => new()
     {
         Title = "Title", MediaType = type, TmdbId = tmdbId, ImdbId = imdbId, PremiereDate = new(2026, 5, 1)

@@ -78,7 +78,8 @@ public sealed class SimklLibraryService(
     IAppStateStore appState,
     IOptions<SimklOptions> options,
     TimeProvider clock,
-    ILogger<SimklLibraryService> logger) : ISimklLibrary
+    ILogger<SimklLibraryService> logger,
+    AdaptiveProviderPolicy? providerPolicy = null) : ISimklLibrary
 {
     public const string HttpClientName = "simkl-account";
     internal const string StateKey = "simkl:library:v1";
@@ -87,6 +88,7 @@ public sealed class SimklLibraryService(
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile Snapshot? _snapshot;
+    private string? _syncedOwner;
 
     private sealed record Snapshot(SimklLibraryState State, SimklMarks Marks);
 
@@ -111,11 +113,16 @@ public sealed class SimklLibraryService(
     {
         // Shared by every open page, so no page's cancellation ends it; the HTTP client has the deadline.
         await _gate.WaitAsync();
+        string? owner = null;
         try
         {
             var settings = await ConfiguredSettingsAsync(CancellationToken.None);
             if (settings is null) return SimklMarks.Empty;
-            var owner = Owner(settings);
+            owner = Owner(settings);
+            // A refused token must not pause the one that replaced it.
+            if (providerPolicy is not null && _syncedOwner is not null && _syncedOwner != owner)
+                await providerPolicy.ClearAccessDenialAsync(HttpClientName);
+            _syncedOwner = owner;
             var snapshot = _snapshot;
             if (snapshot is null || snapshot.State.Owner != owner) snapshot = await LoadAsync(owner, CancellationToken.None);
             var state = snapshot.State.Owner == owner ? snapshot.State : new SimklLibraryState(owner);
@@ -140,7 +147,7 @@ public sealed class SimklLibraryService(
         catch (Exception exception)
         {
             logger.LogWarning(exception, "The SIMKL list could not be synced.");
-            return _snapshot?.Marks ?? SimklMarks.Empty;
+            return _snapshot is { } kept && kept.State.Owner == owner ? kept.Marks : SimklMarks.Empty;
         }
         finally
         {
@@ -165,7 +172,9 @@ public sealed class SimklLibraryService(
         }
 
         if (state.ActivitiesAll == all) return state;
-        var merged = (state.Entries ?? []).ToDictionary(entry => (entry.List, entry.SimklId));
+        // The stored list can name an entry twice; the last one counts.
+        var merged = new Dictionary<(string, long), SimklEntry>();
+        foreach (var entry in state.Entries ?? []) merged[(entry.List, entry.SimklId)] = entry;
         var delta = await PullAsync($"sync/all-items/?date_from={Uri.EscapeDataString(state.ActivitiesAll)}&extended=ids_only", null, settings);
         if (delta is null) return null;
         foreach (var entry in delta)
@@ -206,7 +215,7 @@ public sealed class SimklLibraryService(
         if (!small) request.Options.Set(ProviderRequestOptions.MaxResponseBytes, ProviderResponseLimits.LibraryPullMaxBytes);
         try
         {
-            using var response = await clients.CreateClient(HttpClientName).SendAsync(request);
+            using var response = await clients.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             if (response.IsSuccessStatusCode) return await response.Content.ReadAsStringAsync();
             logger.LogWarning("SIMKL refused a list request with status {StatusCode}.", (int)response.StatusCode);
             return null;
@@ -277,7 +286,10 @@ public sealed class SimklLibraryService(
             return null;
         int? tmdb = int.TryParse(Text(ids, "tmdb"), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0
             ? number : null;
-        var movie = list == "movies" || list == "anime" && string.Equals(Text(element, "anime_type"), "movie", StringComparison.OrdinalIgnoreCase);
+        var animeType = list == "anime" ? Text(element, "anime_type")?.ToLowerInvariant() : null;
+        var movie = list == "movies" || animeType == "movie";
+        // TMDb numbers films and series apart. An OVA or special can be either, so only its IMDb ID is safe.
+        if (list == "anime" && animeType is not ("movie" or "tv")) tmdb = null;
         return new(list, simklId, tmdb, Text(ids, "imdb"), movie, Text(element, "status")?.ToLowerInvariant());
     }
 

@@ -11,7 +11,7 @@ The owner chose to keep it. Rejected: tightening it now. Look again when Blazor 
 
 ## The SIMKL account connection stays (2026-12-23)
 
-It has no effect until the library sync exists. Rejected: removing it now. Look again when the sync idea is decided.
+It had no effect until the library sync existed (built 2026-12-24, see below). Rejected: removing it now. Look again when the sync idea is decided.
 
 ## The SIMKL list is read, never written (2026-12-24)
 

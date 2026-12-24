@@ -16,9 +16,8 @@ internal static class ProviderResponseLimits
     public const long DefaultMaxBytes = 16L * 1024 * 1024;
 
     /// <summary>
-    /// Higher decoded cap for the few requests that legitimately return a whole user library. SIMKL's full library
-    /// pulls (<c>sync/shows</c>, <c>sync/movies</c>, <c>sync/anime</c>) carry every watched season and episode of every
-    /// title, which can pass 16 MiB for a large library, so those requests raise their own limit through
+    /// Higher decoded cap for the few requests that legitimately return a whole user library. SIMKL's full list
+    /// pulls (<c>sync/all-items</c>) name every title of the account, which can pass 16 MiB for a large library, so those requests raise their own limit through
     /// <see cref="ProviderRequestOptions.MaxResponseBytes"/>.
     /// </summary>
     public const long LibraryPullMaxBytes = 64L * 1024 * 1024;

@@ -1067,6 +1067,19 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
+    [Fact]
+    public async Task ARefusedKeyDoesNotPauseTheKeyThatReplacesIt()
+    {
+        var policy = CreatePolicy();
+        var token = TestContext.Current.CancellationToken;
+        await (await policy.AcquireAsync("account", 1, token)).CompleteAsync(ProviderExecutionResult.AccessDenied, null, token, 401);
+        await Assert.ThrowsAsync<ProviderCircuitOpenException>(() => policy.AcquireAsync("account", 1, token));
+
+        await policy.ClearAccessDenialAsync("account");
+
+        await (await policy.AcquireAsync("account", 1, token)).CompleteAsync(ProviderExecutionResult.Success, null, token);
+    }
+
     private AdaptiveProviderPolicy CreatePolicy(ProviderSchedulerOptions? schedulerOptions = null)
         => new(_store, _time, new PremiereTelemetry(), Microsoft.Extensions.Options.Options.Create(
             schedulerOptions ?? _schedulerOptions.Value));

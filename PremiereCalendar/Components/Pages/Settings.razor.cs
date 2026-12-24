@@ -145,6 +145,7 @@ public partial class Settings
             }
         }
 
+        var (sonarrMoved, radarrMoved) = (form.SonarrAddressChanged, form.RadarrAddressChanged);
         form.CompleteSave(save);
         _conflict = null;
         EndSimklConnectionOfAnotherClient();
@@ -158,22 +159,22 @@ public partial class Settings
             _showTmdbRequiredNotice = false;
         }
 
-        // A new address was saved without loading its choices: ask it now, so a folder of the old server does not stay.
-        if (form.ChoicesNeedCheck)
+        // Another server can give the same profile number to another profile, so a kept choice needs a look after a new address.
+        var choices = Choices(form);
+        // Saved without loading its choices: ask the server now, so a folder of the old one does not stay.
+        if (form.ChoicesNeedCheck) await LoadConfiguredOptionsAsync(form);
+        var loaded = Choices(form);
+        var sonarrReplaced = (choices.Item1, choices.Item2) != (loaded.Item1, loaded.Item2);
+        var radarrReplaced = (choices.Item3, choices.Item4) != (loaded.Item3, loaded.Item4);
+        if (sonarrReplaced || radarrReplaced)
+            AddKeyNotice("The new server does not offer the saved folder or profile. Check them and save again.");
+        var moved = new[]
         {
-            var choices = Choices(form);
-            // Another server can give the same profile number to another profile, so a kept choice needs a look too.
-            var moved = new[]
-            {
-                form.SonarrChoicesNeedCheck && (choices.Item1.Length > 0 || choices.Item2 is not null) ? "Sonarr" : null,
-                form.RadarrChoicesNeedCheck && (choices.Item3.Length > 0 || choices.Item4 is not null) ? "Radarr" : null
-            }.OfType<string>().ToArray();
-            await LoadConfiguredOptionsAsync(form);
-            if (choices != Choices(form))
-                AddKeyNotice("The new server does not offer the saved folder or profile. Check them and save again.");
-            else if (moved.Length > 0)
-                AddKeyNotice($"The {string.Join(" and ", moved)} address changed. Check that the folder and quality profile are still right.");
-        }
+            sonarrMoved && !sonarrReplaced && (loaded.Item1.Length > 0 || loaded.Item2 is not null) ? "Sonarr" : null,
+            radarrMoved && !radarrReplaced && (loaded.Item3.Length > 0 || loaded.Item4 is not null) ? "Radarr" : null
+        }.OfType<string>().ToArray();
+        if (moved.Length > 0)
+            AddKeyNotice($"The {string.Join(" and ", moved)} address changed. Check that the folder and quality profile are still right.");
 
         return true;
     }

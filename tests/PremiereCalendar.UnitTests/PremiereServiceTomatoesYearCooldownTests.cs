@@ -152,15 +152,17 @@ public sealed partial class PremiereServiceTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AYearChangeWithAFailedTomatoesLookupKeepsTheScoreOnlyWhenWikidataNamesTheFilm(bool knownFilm)
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    // OMDb is still fresh, so no provider answers at all.
+    [InlineData(true, 24)]
+    public async Task AYearChangeWithAFailedTomatoesLookupKeepsTheScoreOnlyWhenWikidataNamesTheFilm(bool knownFilm, int refreshHours)
     {
         var originalDate = new DateOnly(2025, 11, 2);
         var correctedDate = originalDate.AddYears(1);
         var clock = new ItemCacheClock();
         var store = new MemoryItemEnrichmentStore(clock);
-        var coordinator = ItemCacheCoordinator(store, clock, cacheOptions: new ItemEnrichmentCacheOptions { RatingsRefreshHours = 1 });
+        var coordinator = ItemCacheCoordinator(store, clock, cacheOptions: new ItemEnrichmentCacheOptions { RatingsRefreshHours = refreshHours });
         var filters = new CalendarFilters { ShowSeries = false };
         var tomatoes = new YearCooldownTomatoesClient { Result = new(83, 91) };
         FakeTmdbClient Movie(DateOnly date)

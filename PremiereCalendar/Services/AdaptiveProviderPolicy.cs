@@ -275,6 +275,27 @@ public sealed class AdaptiveProviderPolicy(
         await state.SaveLatestAsync(store, timeProvider, logger).WaitAsync(cancellationToken);
     }
 
+    /// <summary>Ends the pause after a refused key, for when another key is used.</summary>
+    internal async Task ClearAccessDenialAsync(string provider)
+    {
+        if (!_states.TryGetValue(provider, out var state)) return;
+        lock (state.Gate)
+        {
+            if (state.AccessDenialStatusCode is null) return;
+            var now = timeProvider.GetUtcNow();
+            state.CircuitState = ProviderCircuitState.Closed;
+            state.CooldownUntilUtc = null;
+            state.AccessDenialStatusCode = null;
+            state.ConsecutiveFailures = 0;
+            state.WindowFailureCount = 0;
+            state.ClearCooldownWait();
+            state.UpdatedUtc = now > state.UpdatedUtc ? now : state.UpdatedUtc.AddTicks(1);
+            state.Pulse();
+        }
+
+        await state.SaveLatestAsync(store, timeProvider, logger);
+    }
+
     public IReadOnlyList<ProviderAdaptiveSnapshot> GetSnapshots()
         => _states.Values.Select(state => state.ToSnapshot(timeProvider.GetUtcNow())).OrderBy(state => state.Provider).ToArray();
 

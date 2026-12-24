@@ -654,7 +654,10 @@ public sealed partial class PremiereService
                 && (ExternalNotRequired && (previous.ExternalRequired || !previous.MatchesImdb(item.ImdbId) && (TomatoesSucceeded || TomatoesReused))
                     || TomatoesNotRequired && (previous.TomatoesRequired || !previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
                         && (ExternalSucceeded || ExternalReused || DatasetSucceeded)));
-            if (!ExternalSucceeded && !TomatoesSucceeded && !DatasetSucceeded && !(ExternalNotRequired && TomatoesNotRequired) && !skipChanged) return null;
+            if (!ExternalSucceeded && !TomatoesSucceeded && !DatasetSucceeded && !(ExternalNotRequired && TomatoesNotRequired) && !skipChanged
+                // A corrected year is stored even without an answer, or the kept score would not show under the new year.
+                && !(previous is not null && !previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
+                    && previous.SameTomatoesFilm(item.WikidataId, item.Title, item.PremiereDate.Year))) return null;
             var external = ExternalSucceeded && ExternalProviderResult is { } result
                 ? new ItemEnrichmentRatingValues(result.ImdbScore, result.ImdbVoteCount, result.RottenTomatoesScore,
                     result.RottenTomatoesAudienceScore, result.MetacriticScore)
