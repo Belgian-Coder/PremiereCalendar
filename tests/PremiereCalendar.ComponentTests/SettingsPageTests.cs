@@ -557,6 +557,23 @@ public sealed partial class SettingsPageTests : BunitContext
     }
 
     [Fact]
+    public void SettingsPage_ChangedArrUrlAsksToCheckAKeptFolderAndProfile()
+    {
+        var store = RegisterStoreWithStoredSecrets();
+        store.Settings.Radarr.RootFolderPath = "/movies";
+        store.Settings.Radarr.QualityProfileId = 1;
+
+        var component = RenderSettings();
+
+        component.WaitForElement("input[aria-label='Radarr URL']");
+        component.Find("input[aria-label='Radarr URL']").Change("http://radarr.new/");
+        component.Find("button[title='Save integration settings']").Click();
+
+        component.WaitForAssertion(() => Assert.Contains("Radarr address changed", component.Markup));
+        Assert.DoesNotContain("Sonarr address changed", component.Markup);
+    }
+
+    [Fact]
     public void SettingsPage_RemovedKeyNoticeStaysUntilDismissed()
     {
         var store = RegisterStoreWithStoredSecrets();

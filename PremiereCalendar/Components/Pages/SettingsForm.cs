@@ -85,8 +85,9 @@ public sealed class SettingsForm
     private (string Url, ArrConnectionOptions Options) _radarrOptions = ("", NoOptions);
 
     /// <summary>True when an address changed and its server was not asked yet whether it offers the chosen folder and profile.</summary>
-    public bool ChoicesNeedCheck => !SecretHostBinding.SameBaseUrl(Values.Sonarr.BaseUrl, _sonarrChoicesUrl)
-        || !SecretHostBinding.SameBaseUrl(Values.Radarr.BaseUrl, _radarrChoicesUrl);
+    public bool ChoicesNeedCheck => SonarrChoicesNeedCheck || RadarrChoicesNeedCheck;
+    public bool SonarrChoicesNeedCheck => !SecretHostBinding.SameBaseUrl(Values.Sonarr.BaseUrl, _sonarrChoicesUrl);
+    public bool RadarrChoicesNeedCheck => !SecretHostBinding.SameBaseUrl(Values.Radarr.BaseUrl, _radarrChoicesUrl);
 
     public ArrConnectionOptions SonarrOptions => OptionsFor(Values.Sonarr.BaseUrl, _sonarrOptions);
     public ArrConnectionOptions RadarrOptions => OptionsFor(Values.Radarr.BaseUrl, _radarrOptions);

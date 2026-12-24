@@ -162,9 +162,17 @@ public partial class Settings
         if (form.ChoicesNeedCheck)
         {
             var choices = Choices(form);
+            // Another server can give the same profile number to another profile, so a kept choice needs a look too.
+            var moved = new[]
+            {
+                form.SonarrChoicesNeedCheck && (choices.Item1.Length > 0 || choices.Item2 is not null) ? "Sonarr" : null,
+                form.RadarrChoicesNeedCheck && (choices.Item3.Length > 0 || choices.Item4 is not null) ? "Radarr" : null
+            }.OfType<string>().ToArray();
             await LoadConfiguredOptionsAsync(form);
             if (choices != Choices(form))
                 AddKeyNotice("The new server does not offer the saved folder or profile. Check them and save again.");
+            else if (moved.Length > 0)
+                AddKeyNotice($"The {string.Join(" and ", moved)} address changed. Check that the folder and quality profile are still right.");
         }
 
         return true;
