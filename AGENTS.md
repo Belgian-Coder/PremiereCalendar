@@ -180,7 +180,7 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
   |---|---|
   | `nas-linux-amd64` | pc-marc, windows11-vm |
 
-- **Machine notes.** `nas-linux-amd64` validates and packages on PC-MARC (WSL distro `PC-MARC-Dev`, passed as the `wslDistribution` parameter; default `Ubuntu-24.04`). Validation never contacts the NAS: the expected old version, digest and stack revision parameters are inputs. Installed baseline: v1.2.36, digest `sha256:6f443803a1342832a861e1736cef012a9f2d7d503ed6dd9e8c78e3bca6759e1e`, stack revision 37 on PostgreSQL 19 (`docs/releases/1.2.36.md`, `docs/PostgreSQL19Qualification.md`).
+- **Machine notes.** `nas-linux-amd64` validates and packages on PC-MARC (WSL distro `PC-MARC-Dev`, passed as the `wslDistribution` parameter; default `Ubuntu-24.04`). Validation never contacts the NAS: the expected old version, digest and stack revision parameters are inputs. Installed baseline: v1.2.37, digest `sha256:9a47e2a53947c70a5858b3796946471b39617484156b0c3e36856f1782a33d08`, stack revision 38 on PostgreSQL 19 (`docs/releases/1.2.37.md`, `docs/PostgreSQL19Qualification.md`).
 - **Release.** Follow `docs/Releasing.md`. Its last step publishes a GitHub
   release, which creates the tag `v<version>`; the tag run of `build.yml` then
   skips. Never push the tag by itself: the run cannot know the installed
