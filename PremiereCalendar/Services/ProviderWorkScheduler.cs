@@ -1305,6 +1305,7 @@ public sealed class ProviderWorkSchedulerHostedService(
     {
         if (!options.Value.Enabled) return;
         await databaseState.WaitUntilHealthyAsync(stoppingToken);
+        var startupFaults = 0;
         while (true)
         {
             try
@@ -1317,6 +1318,11 @@ public sealed class ProviderWorkSchedulerHostedService(
             {
                 logger.LogWarning(exception, "Provider work startup will retry after temporary database unavailability.");
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+            }
+            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Provider work startup failed and will try again.");
+                await Task.Delay(FaultDelay(++startupFaults), stoppingToken);
             }
         }
         var owner = $"{Environment.MachineName}:{Environment.ProcessId}:{Guid.NewGuid():N}";

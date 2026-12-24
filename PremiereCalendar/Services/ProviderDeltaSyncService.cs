@@ -91,9 +91,15 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         while (true)
         {
             try { await QueueOrRunOnceAsync(cancellationToken); return; }
-            catch (Exception exception) when (DatabaseConnectionFactory.IsTransient(exception))
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.LogWarning(exception, "Provider delta scheduling will retry after temporary database unavailability.");
+                // An error that escapes a background service stops the app.
+                if (DatabaseConnectionFactory.IsTransient(exception))
+                    _logger.LogWarning(exception, "Provider delta scheduling will retry after temporary database unavailability.");
+                else
+                    _logger.LogError(exception, "Provider delta scheduling failed and will try again.");
+                // Without the queue this was the sync itself: the next wake repeats it, not a retry after seconds.
+                if (_workScheduler is null && !DatabaseConnectionFactory.IsTransient(exception)) return;
                 await Task.Delay(delay, cancellationToken);
                 delay = TimeSpan.FromSeconds(Math.Min(60, delay.TotalSeconds * 2));
             }

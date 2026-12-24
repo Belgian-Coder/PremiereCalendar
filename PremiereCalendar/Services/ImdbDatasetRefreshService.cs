@@ -110,9 +110,13 @@ public sealed class ImdbDatasetRefreshService : BackgroundService
                     "{}"), cancellationToken);
                 return;
             }
-            catch (Exception exception) when (DatabaseConnectionFactory.IsTransient(exception))
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.LogWarning(exception, "IMDb refresh scheduling will retry after temporary database unavailability.");
+                // An error that escapes a background service stops the app.
+                if (DatabaseConnectionFactory.IsTransient(exception))
+                    _logger.LogWarning(exception, "IMDb refresh scheduling will retry after temporary database unavailability.");
+                else
+                    _logger.LogError(exception, "IMDb refresh scheduling failed and will try again.");
                 await Task.Delay(delay, _timeProvider, cancellationToken);
                 delay = TimeSpan.FromSeconds(Math.Min(60, delay.TotalSeconds * 2));
             }

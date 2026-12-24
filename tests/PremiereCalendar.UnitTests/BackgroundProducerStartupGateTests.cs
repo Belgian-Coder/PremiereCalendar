@@ -54,6 +54,28 @@ public sealed class BackgroundProducerStartupGateTests
         Assert.Equal(recover ? 1 : 0, probe.Calls);
     }
 
+    // Both loops wake again soon enough only through their own retry.
+    [Theory]
+    [InlineData("imdb")]
+    [InlineData("delta")]
+    public async Task AnUnexpectedSchedulingErrorIsRetriedInsteadOfEndingTheLoop(string kind)
+    {
+        var probe = new ProducerProbe { Failures = 1 };
+        using var service = kind == "imdb"
+            ? (BackgroundService)new ImdbDatasetRefreshService(null!, null!,
+                new Monitor<ImdbDatasetOptions>(new() { RefreshOnStartup = true, StartupDelaySeconds = 0 }), new FastStartupClock(),
+                NullLogger<ImdbDatasetRefreshService>.Instance, workScheduler: probe)
+            : new ProviderDeltaSyncService(null!, null!, null!,
+                new Monitor<ProviderDeltaSyncOptions>(new() { RunOnStartup = true, StartupDelaySeconds = 0 }), new FastStartupClock(),
+                NullLogger<ProviderDeltaSyncService>.Instance, workScheduler: probe);
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        await probe.Succeeded.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.False(service.ExecuteTask!.IsCompleted);
+        await service.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+    }
+
     private sealed class FastStartupClock : TimeProvider
     {
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
@@ -72,10 +94,14 @@ public sealed class BackgroundProducerStartupGateTests
     {
         public TaskCompletionSource Touched { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Calls;
+        public int Failures;
+        public TaskCompletionSource Succeeded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Touch() { Interlocked.Increment(ref Calls); Touched.TrySetResult(); }
         public Task<ProviderWorkHandle> EnqueueAsync(ProviderWorkRequest request, CancellationToken cancellationToken = default)
         {
             Touch();
+            if (Failures-- > 0) throw new InvalidOperationException("Unexpected scheduling error.");
+            Succeeded.TrySetResult();
             return Task.FromResult(new ProviderWorkHandle("scheduled", true));
         }
         public Task<ProviderWorkSnapshot?> GetAsync(string jobId, CancellationToken cancellationToken = default)
