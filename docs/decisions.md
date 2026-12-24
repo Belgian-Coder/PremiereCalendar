@@ -23,3 +23,8 @@ Look again when someone wants to filter on the status or add titles.
 
 So pages left open keep working after an update. The keys protect antiforgery tokens and page state and are readable by the app
 user alone. Rejected: keeping them inside the container. Look again if the app gets sign-in.
+
+## A changed Sonarr or Radarr address asks to check folder and profile (2026-12-24)
+
+The same profile number can mean another profile on another server, so Settings keeps the choice and shows a notice.
+Rejected: clearing the choice. Look again if the servers offer stable profile names to match on.
