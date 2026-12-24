@@ -654,10 +654,11 @@ public sealed partial class PremiereService
                 && (ExternalNotRequired && (previous.ExternalRequired || !previous.MatchesImdb(item.ImdbId) && (TomatoesSucceeded || TomatoesReused))
                     || TomatoesNotRequired && (previous.TomatoesRequired || !previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
                         && (ExternalSucceeded || ExternalReused || DatasetSucceeded)));
+            var yearCorrected = previous is not null && !previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
+                && previous.SameTomatoesFilm(item.WikidataId, item.Title, item.PremiereDate.Year);
             if (!ExternalSucceeded && !TomatoesSucceeded && !DatasetSucceeded && !(ExternalNotRequired && TomatoesNotRequired) && !skipChanged
                 // A corrected year is stored even without an answer, or the kept score would not show under the new year.
-                && !(previous is not null && !previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
-                    && previous.SameTomatoesFilm(item.WikidataId, item.Title, item.PremiereDate.Year))) return null;
+                && !yearCorrected) return null;
             var external = ExternalSucceeded && ExternalProviderResult is { } result
                 ? new ItemEnrichmentRatingValues(result.ImdbScore, result.ImdbVoteCount, result.RottenTomatoesScore,
                     result.RottenTomatoesAudienceScore, result.MetacriticScore)
@@ -678,8 +679,9 @@ public sealed partial class PremiereService
                     ? previous.TomatoesValues ?? (TomatoesNotRequired || previous.ProviderFreshnessTracked ? null
                         : new(RottenTomatoesScore: previous.RottenTomatoesScore, RottenTomatoesAudienceScore: previous.RottenTomatoesAudienceScore)) : null;
             // That includes a score filled in after the lookups, which no provider answer has.
-            if (TomatoesSucceeded && TomatoesResult is { NotFound: true } && previous is { ProviderFreshnessTracked: true }
-                && previous.MatchesImdb(item.ImdbId) && previous.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year)
+            if ((TomatoesSucceeded && TomatoesResult is { NotFound: true } && previous?.MatchesTomatoes(item.WikidataId, item.Title, item.PremiereDate.Year) == true
+                    || !TomatoesSucceeded && yearCorrected)
+                && previous is { ProviderFreshnessTracked: true } && previous.MatchesImdb(item.ImdbId)
                 && ItemEnrichmentRatingsMerger.FilledTomatoes(previous) is var filled && (filled.Critic ?? filled.Audience) is not null)
                 tomatoes = new(RottenTomatoesScore: tomatoes?.RottenTomatoesScore ?? filled.Critic,
                     RottenTomatoesAudienceScore: tomatoes?.RottenTomatoesAudienceScore ?? filled.Audience);

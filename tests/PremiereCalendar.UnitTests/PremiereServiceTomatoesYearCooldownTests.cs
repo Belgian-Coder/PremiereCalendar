@@ -156,7 +156,9 @@ public sealed partial class PremiereServiceTests
     [InlineData(false, 1)]
     // OMDb is still fresh, so no provider answers at all.
     [InlineData(true, 24)]
-    public async Task AYearChangeWithAFailedTomatoesLookupKeepsTheScoreOnlyWhenWikidataNamesTheFilm(bool knownFilm, int refreshHours)
+    // A score filled in after the lookups is in no provider answer.
+    [InlineData(true, 24, true)]
+    public async Task AYearChangeWithAFailedTomatoesLookupKeepsTheScoreOnlyWhenWikidataNamesTheFilm(bool knownFilm, int refreshHours, bool filled = false)
     {
         var originalDate = new DateOnly(2025, 11, 2);
         var correctedDate = originalDate.AddYears(1);
@@ -174,6 +176,12 @@ public sealed partial class PremiereServiceTests
         }
         await CreateService(Movie(originalDate), omdb: ItemCacheOmdb("7.1"), rottenTomatoes: tomatoes, itemEnrichmentCache: coordinator)
             .GetPremieresAsync(originalDate, originalDate, TestContext.Current.CancellationToken, filters: filters);
+        if (filled)
+        {
+            var pair = Assert.Single(store.Records);
+            var seeded = JsonSerializer.Deserialize<ItemEnrichmentRatings>(pair.Value.RatingsJson!)!;
+            store.Records[pair.Key] = pair.Value with { RatingsJson = JsonSerializer.Serialize(seeded with { TomatoesValues = null }) };
+        }
         clock.Advance(TimeSpan.FromHours(2));
         tomatoes.Successful = false;
         tomatoes.Result = RottenTomatoesScores.Empty;

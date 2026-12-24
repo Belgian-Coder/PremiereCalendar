@@ -88,7 +88,6 @@ public sealed class SimklLibraryService(
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile Snapshot? _snapshot;
-    private string? _syncedOwner;
 
     private sealed record Snapshot(SimklLibraryState State, SimklMarks Marks);
 
@@ -119,10 +118,6 @@ public sealed class SimklLibraryService(
             var settings = await ConfiguredSettingsAsync(CancellationToken.None);
             if (settings is null) return SimklMarks.Empty;
             owner = Owner(settings);
-            // A refused token must not pause the one that replaced it.
-            if (providerPolicy is not null && _syncedOwner is not null && _syncedOwner != owner)
-                await providerPolicy.ClearAccessDenialAsync(HttpClientName);
-            _syncedOwner = owner;
             var snapshot = _snapshot;
             if (snapshot is null || snapshot.State.Owner != owner) snapshot = await LoadAsync(owner, CancellationToken.None);
             var state = snapshot.State.Owner == owner ? snapshot.State : new SimklLibraryState(owner);
@@ -134,6 +129,9 @@ public sealed class SimklLibraryService(
                 : TimeSpan.FromMinutes(Math.Min(MaximumPause.TotalMinutes, 30d * Math.Pow(2, Math.Min(state.Failures - 1, 10))));
             if (state.CheckedUtc is { } checkedUtc && now >= checkedUtc && now - checkedUtc < pause) return marks;
 
+            // A token that was never tried must not wait for the pause of the one it replaced.
+            if (state.CheckedUtc is null && providerPolicy is not null)
+                await providerPolicy.ClearAccessDenialAsync(HttpClientName);
             var synced = await SyncAsync(state, settings);
             var next = synced is null
                 ? state with { CheckedUtc = now, Failures = state.Failures + 1 }
@@ -147,7 +145,7 @@ public sealed class SimklLibraryService(
         catch (Exception exception)
         {
             logger.LogWarning(exception, "The SIMKL list could not be synced.");
-            return _snapshot is { } kept && kept.State.Owner == owner ? kept.Marks : SimklMarks.Empty;
+            return _snapshot is { } kept && (owner is null || kept.State.Owner == owner) ? kept.Marks : SimklMarks.Empty;
         }
         finally
         {

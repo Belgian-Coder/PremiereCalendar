@@ -90,9 +90,9 @@ public sealed class SettingsForm
     public bool RadarrChoicesNeedCheck => !SecretHostBinding.SameBaseUrl(Values.Radarr.BaseUrl, _radarrChoicesUrl);
 
     /// <summary>True when the saved address is replaced by another one. Ask before the save completes.</summary>
-    public bool SonarrAddressChanged => Moved(_stored.Sonarr.BaseUrl, Values.Sonarr.BaseUrl,
+    public bool SonarrAddressChanged(IntegrationSettings saving) => Moved(_stored.Sonarr.BaseUrl, saving.Sonarr.BaseUrl,
         _stored.Sonarr.RootFolderPath, _stored.Sonarr.QualityProfileId);
-    public bool RadarrAddressChanged => Moved(_stored.Radarr.BaseUrl, Values.Radarr.BaseUrl,
+    public bool RadarrAddressChanged(IntegrationSettings saving) => Moved(_stored.Radarr.BaseUrl, saving.Radarr.BaseUrl,
         _stored.Radarr.RootFolderPath, _stored.Radarr.QualityProfileId);
     // A first setup has neither an address nor a choice that another server could mean differently.
     private static bool Moved(string saved, string shown, string folder, int? profile) =>

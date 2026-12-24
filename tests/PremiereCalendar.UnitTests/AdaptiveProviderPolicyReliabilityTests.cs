@@ -1075,9 +1075,11 @@ public sealed class AdaptiveProviderPolicyReliabilityTests : IAsyncLifetime
         await (await policy.AcquireAsync("account", 1, token)).CompleteAsync(ProviderExecutionResult.AccessDenied, null, token, 401);
         await Assert.ThrowsAsync<ProviderCircuitOpenException>(() => policy.AcquireAsync("account", 1, token));
 
-        await policy.ClearAccessDenialAsync("account");
+        // A restart keeps the pause, and the new key still ends it.
+        var restarted = CreatePolicy();
+        await restarted.ClearAccessDenialAsync("account");
 
-        await (await policy.AcquireAsync("account", 1, token)).CompleteAsync(ProviderExecutionResult.Success, null, token);
+        await (await restarted.AcquireAsync("account", 1, token)).CompleteAsync(ProviderExecutionResult.Success, null, token);
     }
 
     private AdaptiveProviderPolicy CreatePolicy(ProviderSchedulerOptions? schedulerOptions = null)

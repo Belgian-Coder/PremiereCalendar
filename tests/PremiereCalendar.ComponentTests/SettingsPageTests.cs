@@ -588,7 +588,7 @@ public sealed partial class SettingsPageTests : BunitContext
         component.Find("button[aria-label='Load Radarr options: quality profiles and root folders']").Click();
         component.Find("button[title='Save integration settings']").Click();
 
-        component.WaitForAssertion(() => Assert.Matches("Radarr address changed|does not offer the saved folder", component.Markup));
+        component.WaitForAssertion(() => Assert.Contains("Radarr address changed", component.Markup));
     }
 
     [Fact]

@@ -145,7 +145,7 @@ public partial class Settings
             }
         }
 
-        var (sonarrMoved, radarrMoved) = (form.SonarrAddressChanged, form.RadarrAddressChanged);
+        var (sonarrMoved, radarrMoved) = (form.SonarrAddressChanged(save.Values), form.RadarrAddressChanged(save.Values));
         form.CompleteSave(save);
         _conflict = null;
         EndSimklConnectionOfAnotherClient();
@@ -161,11 +161,15 @@ public partial class Settings
 
         // Another server can give the same profile number to another profile, so a kept choice needs a look after a new address.
         var choices = Choices(form);
+        // Also an address that was changed and changed back after its options were not loaded again.
+        sonarrMoved |= form.SonarrChoicesNeedCheck && (choices.Item1.Length > 0 || choices.Item2 is not null);
+        radarrMoved |= form.RadarrChoicesNeedCheck && (choices.Item3.Length > 0 || choices.Item4 is not null);
         // Saved without loading its choices: ask the server now, so a folder of the old one does not stay.
         if (form.ChoicesNeedCheck) await LoadConfiguredOptionsAsync(form);
         var loaded = Choices(form);
-        var sonarrReplaced = (choices.Item1, choices.Item2) != (loaded.Item1, loaded.Item2);
-        var radarrReplaced = (choices.Item3, choices.Item4) != (loaded.Item3, loaded.Item4);
+        // Filling an empty choice replaces nothing.
+        var sonarrReplaced = choices.Item1.Length > 0 && choices.Item1 != loaded.Item1 || choices.Item2 is not null && choices.Item2 != loaded.Item2;
+        var radarrReplaced = choices.Item3.Length > 0 && choices.Item3 != loaded.Item3 || choices.Item4 is not null && choices.Item4 != loaded.Item4;
         if (sonarrReplaced || radarrReplaced)
             AddKeyNotice("The new server does not offer the saved folder or profile. Check them and save again.");
         var moved = new[]

@@ -278,7 +278,9 @@ public sealed class AdaptiveProviderPolicy(
     /// <summary>Ends the pause after a refused key, for when another key is used.</summary>
     internal async Task ClearAccessDenialAsync(string provider)
     {
-        if (!_states.TryGetValue(provider, out var state)) return;
+        var state = _states.GetOrAdd(provider, key => new ProviderRuntimeState(key, 1));
+        // The pause can be from before a restart.
+        await state.EnsureLoadedAsync(store, CancellationToken.None);
         lock (state.Gate)
         {
             if (state.AccessDenialStatusCode is null) return;
