@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;
@@ -56,6 +57,35 @@ public sealed class ItemCacheMaintenanceIntegrationTests : IDisposable
         Assert.Equal(8.8, ratings.ImdbScore);
         Assert.Equal(metadataClock, record.MetadataFetchedUtc);
         Assert.Equal(priorRatings ? ratingClock : DateTimeOffset.MinValue, record.RatingsFetchedUtc);
+    }
+
+    [Fact]
+    public async Task RepairIdsFillsATitleThatMissesOnlyTheWikidataId()
+    {
+        var start = new DateOnly(2026, 11, 2);
+        var item = new PremiereItem { CanonicalId = "movie:42", TmdbId = 42, MediaType = PremiereMediaType.Movie,
+            Type = PremiereItemType.MovieFirstRelease, Title = "Movie", PremiereDate = start, ImdbId = "tt0000042" };
+        var cache = new FileCalendarCache(Microsoft.Extensions.Options.Options.Create(
+            new CalendarCacheOptions { Enabled = true, Directory = "cache" }), new Environment(_root), NullLogger<FileCalendarCache>.Instance);
+        await cache.SetWeekAsync(start, start.AddDays(6), "default", [item], TestContext.Current.CancellationToken);
+        var maintenance = new CalendarDataMaintenanceService(new WeekStore(start), cache,
+            new ScoreBackfillService(null, new Scores(), new RatingMapper(), null, NullLogger<ScoreBackfillService>.Instance),
+            new MissingExternalIdRepairService(DispatchProxy.Create<ITmdbClient, WikidataTmdb>(), NullLogger<MissingExternalIdRepairService>.Instance),
+            NullLogger<CalendarDataMaintenanceService>.Instance);
+
+        var result = await maintenance.RepairRecentExternalIdsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.ChangedCount);
+        var saved = await cache.GetWeekSnapshotAsync(start, start.AddDays(6), "default", TestContext.Current.CancellationToken);
+        Assert.Equal("Q42", Assert.Single(saved!.Items).WikidataId);
+    }
+
+    public class WikidataTmdb : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+            => targetMethod!.Name == nameof(ITmdbClient.GetMovieDetailsAsync)
+                ? Task.FromResult<TmdbDetailsWithExtras?>(new() { ExternalIds = new TmdbExternalIds { WikidataId = "Q42" } })
+                : throw new NotSupportedException(targetMethod.Name);
     }
 
     public void Dispose()

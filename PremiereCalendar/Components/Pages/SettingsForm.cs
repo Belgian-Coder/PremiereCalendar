@@ -155,7 +155,7 @@ public sealed class SettingsForm
     public void TypeSecret(SecretField field, string? value)
     {
         var cleared = _secrets.GetValueOrDefault(field) is { Cleared: true };
-        if (!string.IsNullOrWhiteSpace(value)) _secrets[field] = new SecretEdit(value, cleared);
+        if (IntegrationSettingsStore.CleanCredential(value ?? "").Length > 0) _secrets[field] = new SecretEdit(value, cleared);
         else if (cleared) _secrets[field] = new SecretEdit(null, true);
         else if (!_secrets.Remove(field)) return;
         MarkChanged();
@@ -181,7 +181,7 @@ public sealed class SettingsForm
 
     /// <summary>The value a save or a connection test uses: the typed one, otherwise the stored one.</summary>
     public string EffectiveSecret(SecretField field) =>
-        Draft(field)?.Trim() ?? (OwnerChanged(field) ? "" : ShownSecret(field).Trim());
+        IntegrationSettingsStore.CleanCredential(Draft(field) ?? (OwnerChanged(field) ? "" : ShownSecret(field)));
 
     // ---- Saving ----
 

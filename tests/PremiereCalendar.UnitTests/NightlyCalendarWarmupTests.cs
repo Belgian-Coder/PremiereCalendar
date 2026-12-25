@@ -115,6 +115,21 @@ public sealed class NightlyCalendarWarmupTests
         Assert.Contains("\"Failed\":2", fixture.Store.Values[NightlyCalendarWarmupPlanner.StateKey]);
     }
 
+    [Theory]
+    [InlineData("{\"NightDate\":\"2026-11")]
+    [InlineData("not json")]
+    [InlineData("{\"NightDate\":\"2026-11-02\",\"RefreshNotBeforeUtc\":\"2026-11-02T01:00:00+00:00\",\"Jobs\":null,\"Coverage\":null}")]
+    public async Task ADamagedPlanIsReplacedByANewOne(string damaged)
+    {
+        var fixture = new Fixture();
+        fixture.Store.Values[NightlyCalendarWarmupPlanner.StateKey] = damaged;
+
+        var result = (await fixture.Planner().RunOnceAsync(TestContext.Current.CancellationToken))!;
+
+        Assert.Equal(result.Total, result.Pending);
+        Assert.Contains("job-1", fixture.Store.Values[NightlyCalendarWarmupPlanner.StateKey]);
+    }
+
     [Fact]
     public async Task InterruptedHandleWriteAttachesToAlreadyQueuedLeafAfterRestart()
     {

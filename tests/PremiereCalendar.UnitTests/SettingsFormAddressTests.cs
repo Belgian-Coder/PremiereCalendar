@@ -46,6 +46,27 @@ public sealed class SettingsFormAddressTests
     }
 
     [Fact]
+    public void ATypedKeyIsTestedAndSavedWithoutInvisibleCharacters()
+    {
+        var form = Form();
+
+        form.TypeSecret(SecretField.SonarrApiKey, "\uFEFFabc\u200B def\r\n");
+
+        Assert.Equal("abcdef", form.EffectiveSecret(SecretField.SonarrApiKey));
+    }
+
+    [Fact]
+    public void AKeyOfOnlyInvisibleCharactersKeepsTheStoredKey()
+    {
+        var form = new SettingsForm(new IntegrationSettings { Sonarr = new SonarrIntegrationSettings { ApiKey = "stored" } });
+
+        form.TypeSecret(SecretField.SonarrApiKey, "\u200B\uFEFF");
+
+        Assert.Equal("stored", form.EffectiveSecret(SecretField.SonarrApiKey));
+        Assert.False(form.HasUnsavedChanges);
+    }
+
+    [Fact]
     public void TheSameAddressKeepsATypedFolderAndAnUnknownProfile()
     {
         var form = Form();
