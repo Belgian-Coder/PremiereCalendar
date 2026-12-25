@@ -43,6 +43,7 @@ services:
       ArtifactsPath: /build
       NUGET_PACKAGES: /root/.nuget/packages
       DOTNET_CLI_HOME: /build/.sdk-cache/dotnet
+      DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "false"
       DOTNET_GENERATE_ASPNET_CERTIFICATE: "false"
       NUGET_PLUGINS_CACHE_PATH: /build/.sdk-cache/nuget-plugins
       PC_SDK_CACHE_OWNER: ${PREMIERECALENDAR_BUILD_VOLUME:?Use eng/wsl-docker.ps1 for the worktree build identity}

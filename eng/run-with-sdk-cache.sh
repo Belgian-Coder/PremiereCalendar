@@ -29,6 +29,6 @@ mkdir -p "$cache/dotnet" "$cache/nuget-plugins"
 export DOTNET_CLI_HOME="$cache/dotnet" NUGET_PLUGINS_CACHE_PATH="$cache/nuget-plugins"
 # SDK first-use state is local to this build lane. Never prompt for credentials
 # or install an HTTPS development certificate when entering a fresh CLI home.
-export DOTNET_GENERATE_ASPNET_CERTIFICATE=false NUGET_EXE_NO_PROMPT=true NuGetInteractive=false
+export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false DOTNET_GENERATE_ASPNET_CERTIFICATE=false NUGET_EXE_NO_PROMPT=true NuGetInteractive=false
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true
 exec "$@"

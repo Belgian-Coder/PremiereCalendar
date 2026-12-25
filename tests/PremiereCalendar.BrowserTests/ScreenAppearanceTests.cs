@@ -28,13 +28,20 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         })()
         """;
 
+    private const string SmallFieldLetters = """
+        [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]), select, textarea')]
+            .filter(field => field.getBoundingClientRect().width > 0 && parseFloat(getComputedStyle(field).fontSize) < 16)
+            .map(field => `${field.getAttribute('aria-label') ?? field.outerHTML.slice(0, 80)} (${getComputedStyle(field).fontSize})`)
+        """;
+
     [Fact]
     public async Task Main_screens_are_readable_and_fit_the_window()
     {
-        // The four variants are independent pages, so they run together: one after another they take two minutes.
+        // The variants are independent pages, so they run together: one after another they take two minutes.
         var problems = await Task.WhenAll(
             InspectScreensAsync("desktop", ColorScheme.Dark), InspectScreensAsync("desktop", ColorScheme.Light),
-            InspectScreensAsync("phone", ColorScheme.Dark), InspectScreensAsync("phone", ColorScheme.Light));
+            InspectScreensAsync("phone", ColorScheme.Dark), InspectScreensAsync("phone", ColorScheme.Light),
+            InspectScreensAsync("landscape", ColorScheme.Light));
         var all = problems.SelectMany(variant => variant).ToList();
         Assert.True(all.Count == 0, string.Join(Environment.NewLine, all));
     }
@@ -91,14 +98,15 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
         }
     }
 
-    private Task<IBrowser> LaunchAsync(string device) => (device == "phone" ? Playwright.Webkit : Playwright.Chromium).LaunchAsync();
+    private Task<IBrowser> LaunchAsync(string device) => (device == "desktop" ? Playwright.Chromium : Playwright.Webkit).LaunchAsync();
 
     private static Task<IBrowserContext> NewContextAsync(IBrowser browser, string device, ColorScheme theme)
     {
-        var phone = device == "phone";
+        var phone = device != "desktop";
+        var (width, height) = device switch { "phone" => (440, 956), "landscape" => (956, 440), _ => (1080, 1920) };
         return browser.NewContextAsync(new()
         {
-            ViewportSize = phone ? new() { Width = 440, Height = 956 } : new() { Width = 1080, Height = 1920 },
+            ViewportSize = new() { Width = width, Height = height },
             DeviceScaleFactor = phone ? 3 : 1,
             HasTouch = phone,
             ColorScheme = theme,
@@ -163,6 +171,9 @@ public sealed class ScreenAppearanceTests(BrowserAppFixture application, ITestOu
                 element.scrollHeight > element.clientHeight + 1 && parseFloat(getComputedStyle(element).paddingBottom) > 0).length
             """);
         if (clipped > 0) problems.Add($"{device} {theme} {screen}: {clipped} descriptions show part of a cut-off line.");
+        // iOS zooms in when a tapped field has letters below 16 pixels.
+        if (device != "desktop")
+            problems.AddRange((await page.EvaluateAsync<string[]>(SmallFieldLetters)).Select(field => $"{device} {theme} {screen}: iOS would zoom in on {field}"));
         if (device == "phone" && screen is ("all" or "settings"))
             problems.AddRange((await page.EvaluateAsync<string[]>(SmallTouchTargets)).Select(target => $"{device} {theme} {screen}: too small to tap: {target}"));
         // Every card uses the same markup, so the scan covers the first ones only; all of them take four times as long.
