@@ -609,6 +609,17 @@
                                           data-testid="simkl-auth-status">@SimklStatusText</span>
                                 </div>
 
+                                @if (HasSimklAccessToken && _simklSync is { } simklSync)
+                                {
+                                    <small class="settings-help" data-testid="simkl-sync">
+                                        @if (simklSync.Failed)
+                                        {
+                                            @:The last sync with SIMKL failed, so the marks on titles can be old. It is tried again later by itself. If it keeps failing, click Reconnect SIMKL.
+                                        }
+                                        @(simklSync.LastSyncedUtc is { } synced ? $"Last successful sync: {FormatLocalTimestamp(synced)}." : "No successful sync yet.")
+                                    </small>
+                                }
+
                                 <button class="tool-button primary-action settings-secondary" type="button" aria-label="@SimklConnectButtonText" @onclick="ConnectSimklAsync" disabled="@IsBusy">
                                     @(_isRequestingSimklPin ? "Starting SIMKL..." : SimklConnectButtonText)
                                 </button>

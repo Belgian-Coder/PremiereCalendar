@@ -81,7 +81,10 @@ public sealed class SimklLibraryServiceTests
     public async Task AFailedOrUnknownAnswerKeepsTheStoredListAndWaitsLonger(string? answer)
     {
         var test = new Setup();
+        Assert.Null(await test.Service.ReadStatusAsync(TestContext.Current.CancellationToken));
         await test.Service.RefreshAsync();
+        var good = test.Clock.GetUtcNow();
+        Assert.Equal(new(false, good), await test.Service.ReadStatusAsync(TestContext.Current.CancellationToken));
         test.Clock.Advance(TimeSpan.FromHours(1));
         test.Answers["/sync/activities"] = Activities("2026-02-01T00:00:00Z");
         test.Answers["/sync/all-items/"] = answer;
@@ -89,6 +92,7 @@ public sealed class SimklLibraryServiceTests
         var marks = await test.Service.RefreshAsync();
         Assert.Equal("Plan to watch", marks.For(Item(PremiereMediaType.Movie, 100)));
         Assert.Contains("2026-01-01", test.Store.Value);
+        Assert.Equal(new(true, good), await test.Service.ReadStatusAsync(TestContext.Current.CancellationToken));
 
         test.Paths.Clear();
         test.Clock.Advance(TimeSpan.FromMinutes(29));
