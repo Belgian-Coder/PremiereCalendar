@@ -10,7 +10,7 @@ namespace PremiereCalendar.UnitTests;
 public sealed class ArrIntegrationServiceTests
 {
     [Fact]
-    public async Task GetLibraryAsync_ReadsEachLibraryOnceAndAgainAfterAnAddOrAFewMinutes()
+    public async Task GetTitlesAsync_ReadsEachLibraryOnceAndAgainAfterAnAddOrAFewMinutes()
     {
         var reads = new List<string>();
         var down = false;
@@ -36,39 +36,48 @@ public sealed class ArrIntegrationServiceTests
         static PremiereItem Item(PremiereMediaType type, int tmdb, int? tvdb = null, string? imdb = null) =>
             new() { CanonicalId = "x", MediaType = type, TmdbId = tmdb, TvdbId = tvdb, ImdbId = imdb, Title = "T", PremiereDate = new DateOnly(2026, 5, 1) };
 
-        var library = await Service().GetLibraryAsync();
+        async Task<ArrLibrary> ReadAsync(bool fresh = false) => new(
+            await Service().GetTitlesAsync(ArrIntegrationTarget.Radarr, fresh),
+            await Service().GetTitlesAsync(ArrIntegrationTarget.Sonarr, fresh));
+
+        var library = await ReadAsync();
 
         Assert.True(library.Contains(Item(PremiereMediaType.Movie, 550)));
         Assert.True(library.Contains(Item(PremiereMediaType.Movie, 0, imdb: "TT0137523")));
         Assert.True(library.Contains(Item(PremiereMediaType.Series, 1396, tvdb: 81189)));
         Assert.False(library.Contains(Item(PremiereMediaType.Series, 550)));
         Assert.False(library.Contains(Item(PremiereMediaType.Movie, 0)));
-        Assert.Equal(library, await Service().GetLibraryAsync());
+        Assert.Equal(library, await ReadAsync());
         Assert.Equal(2, reads.Count);
+
+        // The Refresh of the page reads both again, so a title removed on the server can be added again.
+        await ReadAsync(fresh: true);
+        Assert.Equal(4, reads.Count);
 
         // An add changes the library of that server only.
         await Service().AddAsync(Item(PremiereMediaType.Movie, 550), TestContext.Current.CancellationToken);
         reads.Clear();
-        await Service().GetLibraryAsync();
+        await ReadAsync();
         Assert.Equal(["radarr.test/api/v3/movie"], reads);
 
         // An unreachable server keeps the last list, and is not asked again at once.
         down = true;
         clock.Now += TimeSpan.FromMinutes(6);
         reads.Clear();
-        Assert.True((await Service().GetLibraryAsync()).Contains(Item(PremiereMediaType.Movie, 550)));
-        await Service().GetLibraryAsync();
+        Assert.True((await ReadAsync()).Contains(Item(PremiereMediaType.Movie, 550)));
+        await ReadAsync();
         Assert.Equal(2, reads.Count);
     }
 
     [Fact]
-    public async Task GetLibraryAsync_AsksNothingWhenTheIntegrationsAreOff()
+    public async Task GetTitlesAsync_AsksNothingWhenTheIntegrationsAreOff()
     {
         var handler = new FakeHttpMessageHandler(_ => throw new InvalidOperationException("No request expected."));
         var service = new ArrIntegrationService(new HttpClient(handler),
             new FakeIntegrationSettingsStore(new IntegrationSettings()), NullLogger<ArrIntegrationService>.Instance);
 
-        Assert.Equal(ArrLibrary.Empty, await service.GetLibraryAsync());
+        Assert.Same(ArrTitles.Empty, await service.GetTitlesAsync(ArrIntegrationTarget.Radarr, fresh: true));
+        Assert.Same(ArrTitles.Empty, await service.GetTitlesAsync(ArrIntegrationTarget.Sonarr, fresh: false));
     }
 
     private sealed class SteppedClock : TimeProvider

@@ -51,14 +51,13 @@ public sealed class ArrIntegrationService : IArrIntegrationService
         }
     }
 
-    public async Task<ArrLibrary> GetLibraryAsync()
+    public async Task<ArrTitles> GetTitlesAsync(ArrIntegrationTarget target, bool fresh)
     {
         var settings = await _settingsStore.GetAsync(CancellationToken.None);
-        var movies = TitlesAsync(ArrIntegrationTarget.Radarr, settings.Radarr.Enabled,
-            settings.Radarr.BaseUrl, settings.Radarr.ApiKey, "api/v3/movie");
-        var series = TitlesAsync(ArrIntegrationTarget.Sonarr, settings.Sonarr.Enabled,
-            settings.Sonarr.BaseUrl, settings.Sonarr.ApiKey, "api/v3/series");
-        return new ArrLibrary(await movies, await series);
+        if (fresh) _library.Expire(target);
+        return target == ArrIntegrationTarget.Radarr
+            ? await TitlesAsync(target, settings.Radarr.Enabled, settings.Radarr.BaseUrl, settings.Radarr.ApiKey, "api/v3/movie")
+            : await TitlesAsync(target, settings.Sonarr.Enabled, settings.Sonarr.BaseUrl, settings.Sonarr.ApiKey, "api/v3/series");
     }
 
     private Task<ArrTitles> TitlesAsync(ArrIntegrationTarget target, bool enabled, string baseUrl, string apiKey, string path)

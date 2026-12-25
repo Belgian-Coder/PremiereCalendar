@@ -973,12 +973,16 @@ public partial class Calendar
         }
     }
 
-    private async Task UpdateArrLibraryAsync()
+    // One call per server, so that a slow one does not hold back the marks of the other.
+    private async Task UpdateArrLibraryAsync(ArrIntegrationTarget target, bool fresh)
     {
         var token = _disposeCancellation.Token;
         try
         {
-            var library = await ArrIntegrationService.GetLibraryAsync().WaitAsync(token);
+            var titles = await ArrIntegrationService.GetTitlesAsync(target, fresh).WaitAsync(token);
+            var library = target == ArrIntegrationTarget.Radarr
+                ? _arrLibrary with { Movies = titles }
+                : _arrLibrary with { Series = titles };
             if (_isDisposed || library == _arrLibrary) return;
             _arrLibrary = library;
             await InvokeAsync(StateHasChanged);
@@ -1054,7 +1058,8 @@ public partial class Calendar
 
         // Not awaited: the calendar never waits for SIMKL, Sonarr or Radarr.
         _ = UpdateSimklMarksAsync();
-        _ = UpdateArrLibraryAsync();
+        _ = UpdateArrLibraryAsync(ArrIntegrationTarget.Radarr, forceRefresh);
+        _ = UpdateArrLibraryAsync(ArrIntegrationTarget.Sonarr, forceRefresh);
 
         var foregroundLoad = CalendarLoadCoordinator.BeginForegroundLoad();
         var previousCancellation = _loadCancellation;

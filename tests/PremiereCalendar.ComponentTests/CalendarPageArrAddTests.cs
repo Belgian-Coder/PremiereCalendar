@@ -77,8 +77,8 @@ public sealed partial class CalendarPageTests
         var button = () => component.FindAll(".arr-add-button")[0];
         Assert.Equal("Add to Radarr", button().TextContent.Trim());
 
-        // The answer arrives after the cards are on the screen, as with a slow server.
-        arr.Library.SetResult(new ArrLibrary(new ArrTitles([1], [], []), ArrTitles.Empty));
+        // The answer arrives after the cards are on the screen. Sonarr never answers, and that holds nothing back.
+        arr.Movies.SetResult(new ArrTitles([1], [], []));
 
         component.WaitForAssertion(() => Assert.Equal("In Radarr", ArrText(component, 0)));
         Assert.Equal("true", button().GetAttribute("aria-disabled"));
@@ -129,9 +129,10 @@ public sealed partial class CalendarPageTests
     private sealed class GatedArrService : IArrIntegrationService
     {
         public List<TaskCompletionSource<ArrAddResult>> Calls { get; } = [];
-        public TaskCompletionSource<ArrLibrary> Library { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<ArrTitles> Movies { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<ArrLibrary> GetLibraryAsync() => Library.Task;
+        public Task<ArrTitles> GetTitlesAsync(ArrIntegrationTarget target, bool fresh) =>
+            target == ArrIntegrationTarget.Radarr ? Movies.Task : new TaskCompletionSource<ArrTitles>().Task;
 
         public Task<ArrAddResult> AddAsync(PremiereItem item, CancellationToken cancellationToken = default)
         {
