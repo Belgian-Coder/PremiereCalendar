@@ -27,6 +27,7 @@
                 @for (var index = 0; index < 7; index++)
                 {
                     var day = WeekStart.AddDays(index);
+                    var isToday = IsToday(day);
                     <button class="@DayButtonClass(day)"
                             id="@DayButtonId(day)"
                             type="button"
@@ -35,13 +36,13 @@
                             data-day-target="@DayElementId(day)"
                             title="@DayButtonTitle(day)"
                             aria-selected="@AriaSelected(day)"
-                            aria-current="@(IsToday(day) ? "date" : null)"
+                            aria-current="@(isToday ? "date" : null)"
                             tabindex="@DayTabIndex(day)"
                             aria-controls="@ControlledPanelId(day)"
                             @onkeydown="args => OnDayKeyDown(args, day)"
                             @onclick="() => SelectDay(day)">
                         <span class="day-jump-main">
-                            <span>@(IsToday(day) ? "Today" : day.ToString("ddd", CultureInfo.CurrentCulture))</span>
+                            <span>@(isToday ? "Today" : day.ToString("ddd", CultureInfo.CurrentCulture))</span>
                             <span>@day.ToString("dd MMM", CultureInfo.CurrentCulture)</span>
                         </span>
                         <small class="day-jump-count">
@@ -83,6 +84,11 @@
 @code {
     [Parameter]
     public DateOnly WeekStart { get; set; }
+
+    [Parameter]
+    public TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    private ITimer? _midnight;
 
     [Parameter]
     public string WindowScope { get; set; } = "";
@@ -367,7 +373,22 @@
         return day == _selectedDay ? "day-jump-link active" : "day-jump-link";
     }
 
-    private static bool IsToday(DateOnly day) => day == DateOnly.FromDateTime(DateTime.Today);
+    private bool IsToday(DateOnly day) => day == DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
+
+    // A page left open overnight must not keep calling yesterday "Today".
+    private TimeSpan UntilTomorrow()
+    {
+        // Through UTC: the day of a clock change is not 24 hours long.
+        var midnight = DateTime.SpecifyKind(Clock.GetLocalNow().Date.AddDays(1), DateTimeKind.Unspecified);
+        return TimeZoneInfo.ConvertTimeToUtc(midnight, Clock.LocalTimeZone) - Clock.GetUtcNow().UtcDateTime + TimeSpan.FromSeconds(1);
+    }
+
+    protected override void OnInitialized() =>
+        _midnight = Clock.CreateTimer(_ => _ = InvokeAsync(() =>
+        {
+            _midnight?.Change(UntilTomorrow(), Timeout.InfiniteTimeSpan);
+            StateHasChanged();
+        }), null, UntilTomorrow(), Timeout.InfiniteTimeSpan);
 
     private string AriaSelected(DateOnly day)
     {
@@ -544,6 +565,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _midnight?.Dispose();
         try
         {
             await JS.InvokeVoidAsync("premiereCalendarWeek.disposeAutoDayNavigation", _selectedDayContainer);

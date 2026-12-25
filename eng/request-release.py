@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import errno
 import fnmatch
 import glob
 import hashlib
@@ -50,9 +51,12 @@ SLOWEST_HOST = "windows11-vm"
 PINNED_MODES = ("validate", "package")
 CLIENT_SOURCE = None  # set when a request starts, so an edit made while it waits cannot reach the executor
 FASTER_WAIT_SECONDS = 900
-# After a wait, a host that has not refused within this time has started the request (see dispatch_announced).
-STARTED_AFTER_SECONDS = 60
+# After a wait, the "sent" line is held back this long, so a quick busy refusal prints nothing (see dispatch_announced).
+SENT_LINE_SECONDS = 60
 MAX_JOBS = 16
+# Targets that used --jobs auto before a target could declare "autoJobs". Remove an entry
+# once that project's manifest declares it.
+LEGACY_AUTO_JOBS = {("PremiereCalendar", "nas-linux-amd64")}
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
 FAILED_TESTS_BYTES = 8192
@@ -111,6 +115,11 @@ class HostUnavailable(RequestError):
 
 class HostBusy(HostUnavailable):
     """Every build slot (or this target's lane) on the host is in use; retrying later can succeed."""
+
+
+class ConnectionLost(RequestError):
+    """No readable result, and the host may still be working or may have uploaded. This is not
+    HostUnavailable: no retry, no other host, no "notTaken"."""
 
 
 class HostLoaded(Exception):
@@ -215,7 +224,7 @@ def load_manifest(raw):
     for name, target in targets.items():
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name), "Unsafe target identifier")
         target_fields = {"host", "platform", "architecture", "commands", "artifacts", "uploadPolicy", "notes"}
-        require(isinstance(target, dict) and target_fields <= set(target) <= target_fields | {"parameters", "hosts", "packageHosts"},
+        require(isinstance(target, dict) and target_fields <= set(target) <= target_fields | {"parameters", "hosts", "packageHosts", "autoJobs"},
             f"{name}: missing/unknown target fields")
         host = target["host"]
         require(isinstance(host, str) and host in HOSTS, f"{name}: unsupported host")
@@ -232,6 +241,7 @@ def load_manifest(raw):
             require(isinstance(package_hosts, list) and package_hosts and len(set(package_hosts)) == len(package_hosts) and
                     all(isinstance(h, str) and h in listed for h in package_hosts),
                     f"{name}: packageHosts must be a unique nonempty subset of hosts")
+        require(type(target.get("autoJobs", False)) is bool, f"{name}: autoJobs must be true or false")
         require(target["uploadPolicy"] in ("existing-gates", "draft-only", "unsupported"), "Invalid uploadPolicy")
         require(isinstance(target["notes"], list) and all(isinstance(x, str) for x in target["notes"]), "notes must be strings")
         parameters = target.get("parameters", {})
@@ -418,8 +428,14 @@ def auto_candidates(target, args):
 
 
 def valid_jobs(jobs, mode):
-    # "auto" reaches the project's own command as {jobs}; that command must know the word.
     return (jobs == "auto" and mode == "validate") or (type(jobs) is int and 1 <= jobs <= MAX_JOBS)
+
+
+def require_auto_jobs_declared(manifest, name, jobs):
+    # "auto" reaches the project's own command as {jobs}; only a target whose command knows the word may get it.
+    declared = manifest["targets"][name].get("autoJobs", (manifest["project"], name) in LEGACY_AUTO_JOBS)
+    require(jobs != "auto" or declared,
+            f'--jobs auto: target {name} does not declare "autoJobs": true in eng/release-targets.json; use a number')
 
 
 def resolve_plan(root, args, host_override=None):
@@ -442,6 +458,7 @@ def resolve_plan(root, args, host_override=None):
     require(host in HOSTS and host in allowed_hosts(target), "Host is not allowed for this target (platform/architecture or hosts list)")
     native_os = HOSTS[host][1]
     require(valid_jobs(args.jobs, args.mode), f"--jobs must be in 1..{MAX_JOBS}, or auto with --mode validate")
+    require_auto_jobs_declared(manifest, args.target, args.jobs)
     require(1 <= args.timeout_seconds <= 86400, "--timeout-seconds must be in 1..86400")
     require(args.execution_context != "console" or 30 <= args.timeout_seconds <= 14400,
             "Console --timeout-seconds must be in 30..14400 (host bridge bound)")
@@ -938,6 +955,7 @@ def prune_runs(lane, root):
 
 
 def execute_commands(worktree, output, request, project_root, phases=None):
+    global EXECUTION_STARTED
     results = []
     original_root = Path(project_root).resolve()
     require(Path(worktree).resolve().is_relative_to(original_root), "Execution clone is outside the validated native project root")
@@ -964,6 +982,7 @@ def execute_commands(worktree, output, request, project_root, phases=None):
                 proc = subprocess.Popen(resolved, cwd=worktree, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, shell=False)
             except OSError as exc:
                 raise RequestError(f"Missing/unusable prerequisite executable: {resolved[0]} ({type(exc).__name__})") from exc
+            EXECUTION_STARTED = True  # from here an error is no refusal: a command may have published
             output_hash = hashlib.sha256()
             output_bytes = 0
             with proc.stdout:
@@ -983,6 +1002,8 @@ def execute_commands(worktree, output, request, project_root, phases=None):
 
 
 def remote_main():
+    global EXECUTION_STARTED
+    EXECUTION_STARTED = False
     wire = sys.stdin.buffer
     request = read_json_line(wire)
     require(isinstance(request, dict), "Invalid request")
@@ -1002,6 +1023,7 @@ def remote_main():
         require(request["sourceBranch"] == "main" or (target["uploadPolicy"] == "draft-only" and request["sourceBranch"] == "feature/ci-test"),
                 "Invalid upload source branch")
     require(valid_jobs(request["jobs"], request["mode"]), "Invalid jobs")
+    require_auto_jobs_declared(manifest, request["target"], request["jobs"])
     values, missing = resolve_parameters(target, [f"{k}={v}" for k, v in request["parameters"].items()], request["phases"], request["host"])
     require(not missing and values == request["parameters"], "Invalid/unresolved parameters")
     require(re.fullmatch(r"[0-9a-f]{40}", request["commit"]), "Invalid commit")
@@ -1111,6 +1133,19 @@ def remote_main():
             # Proven request-owned transport only; keep logs/results/output and warm workspace.
             if bundle.exists():
                 bundle.unlink()
+
+
+def remote_entry():
+    """Run remote_main on the host and turn a failure into an "error" result."""
+    try:
+        return remote_main()
+    except (RequestError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        error = {"exitCode": 2, "error": str(exc)}
+        if EXECUTION_STARTED:
+            error["started"] = True
+        sys.stdout.buffer.write(json_bytes(error) + b"\n")
+        sys.stdout.buffer.flush()
+        return 2
 
 
 def create_bundle(root, commit, path):
@@ -1321,17 +1356,22 @@ def dispatch(root, args, plan):
             proc = subprocess.Popen(transport_argv(ssh, plan["host"], command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
             started = time.monotonic()
             timer, expired = start_deadline(proc, plan["timeoutSeconds"])
+            sent = False  # True once the whole request left this client
             try:
                 try:
                     proc.stdin.write(str(len(source)).encode() + b"\n" + source + json_bytes(request) + b"\n")
                     with bundle.open("rb") as stream:
                         shutil.copyfileobj(stream, proc.stdin)
                     proc.stdin.close()
+                    sent = True
                     if getattr(args, "request_sent", None):
                         args.request_sent()
-                except BrokenPipeError:
+                except OSError as exc:
                     # Host preflight can refuse before consuming the source frame.
-                    with contextlib.suppress(BrokenPipeError):
+                    # Windows can report that broken pipe as EINVAL.
+                    if not isinstance(exc, BrokenPipeError) and exc.errno != errno.EINVAL:
+                        raise
+                    with contextlib.suppress(OSError):
                         proc.stdin.close()
                 try:
                     result = read_json_line(proc.stdout, MAX_RESULT)
@@ -1340,13 +1380,26 @@ def dispatch(root, args, plan):
                         # The host bridge stops a job 10 seconds before the limit. Another host would hang as well.
                         raise RequestError(f"The job was stopped on {plan['host']}: it reached its time limit of "
                                            f"{plan['timeoutSeconds'] // 60} minutes. It was not started on another host.") from exc
-                    # No result frame: SSH failed or the host bridge stopped before starting.
+                    # No result frame: SSH failed or the host bridge stopped.
                     # Name the exit code; stderr may hold access material and is never echoed.
                     try:
-                        status = f"exit code {proc.wait(timeout=5)}"
+                        code = proc.wait(timeout=5)
                     except subprocess.TimeoutExpired:
-                        status = "still running"
-                    raise HostUnavailable(f"{HOSTS[plan['host']][0]}: no result frame ({exc}; transport {status})") from exc
+                        code = None
+                    status = "still running" if code is None else f"exit code {code}"
+                    detail = f"no result frame ({exc}; transport {status})"
+                    # A bridge refusal is only stderr text and exit 125, so after a full request only a
+                    # lost SSH connection (255, or still running) or an upload counts as possibly running.
+                    if sent and (plan["mode"] == "upload" or code in (None, 255)):
+                        what = ("ended without a result; the upload may have run" if plan["mode"] == "upload"
+                                else "connection lost; the build may still be running")
+                        raise ConnectionLost(f"{HOSTS[plan['host']][0]}: {what} ({detail}). "
+                                             "It was not started on another host; check that host before you retry.") from exc
+                    raise HostUnavailable(f"{HOSTS[plan['host']][0]}: {detail}") from exc
+                if isinstance(result, dict) and "error" in result and result.get("started"):
+                    raise RequestError(f"{HOSTS[plan['host']][0]}: failed after its commands started: {result['error']}. "
+                                       + ("The upload may have run. " if plan["mode"] == "upload" else "")
+                                       + "It was not started on another host.")
                 if isinstance(result, dict) and "error" in result:
                     # Refused before any command ran (busy lock, bridge refusal, prerequisite).
                     message = "Remote refusal: " + str(result["error"])
@@ -1481,15 +1534,16 @@ def queued(run_once, args, label):
 
 
 def dispatch_announced(root, args, plan):
-    """Dispatch; when the request waited first, print one "started" line once the host took it.
+    """Dispatch; when the request waited first, print one "sent" line naming the host.
 
-    A bridge sends nothing back before the end, except a quick refusal (busy). So the host took
-    the request when it did not refuse within STARTED_AFTER_SECONDS after it had everything,
-    or when a result came."""
+    A bridge sends nothing back before the end, except a refusal. So nothing proves that the host
+    started the request, and it may still refuse after this line. The line comes SENT_LINE_SECONDS
+    after the host had everything, or with a result if that is earlier. When the host turns the
+    request down after that line, a "notTaken" line withdraws it."""
     since = getattr(args, "waiting_since", None)
     if since is None:
         return dispatch(root, args, plan)
-    line = json.dumps({"started": HOSTS[plan["host"]][0], "afterSeconds": round(time.monotonic() - since)}) + "\n"
+    line = json.dumps({"sent": HOSTS[plan["host"]][0], "afterSeconds": round(time.monotonic() - since)}) + "\n"
     announced = threading.Event()
 
     def announce():
@@ -1497,16 +1551,22 @@ def dispatch_announced(root, args, plan):
         sys.stderr.write(line)
         sys.stderr.flush()
 
-    timer = threading.Timer(STARTED_AFTER_SECONDS, announce)
+    timer = threading.Timer(SENT_LINE_SECONDS, announce)
     timer.daemon = True
     args.request_sent = timer.start  # dispatch calls it; preparing and sending the source does not count
     try:
-        result = dispatch(root, args, plan)
-    finally:
-        args.request_sent = None
-        timer.cancel()
-        if timer.ident is not None:
-            timer.join()
+        try:
+            result = dispatch(root, args, plan)
+        finally:
+            args.request_sent = None
+            timer.cancel()
+            if timer.ident is not None:
+                timer.join()
+    except HostUnavailable:
+        if announced.is_set():
+            sys.stderr.write(json.dumps({"notTaken": HOSTS[plan["host"]][0]}) + "\n")
+            sys.stderr.flush()
+        raise
     if not announced.is_set():
         announce()
     return result
@@ -1584,7 +1644,7 @@ def main(argv=None):
     parser.add_argument("--source-branch", metavar="BRANCH",
                         help="With --commit, validate/package only: the caller already found the checkout clean at that commit on this branch ('-' = detached); build that commit even when the checkout changed since")
     parser.add_argument("--jobs", type=lambda value: value if value == "auto" else int(value), default=2, metavar="N|auto",
-                        help=f"1..{MAX_JOBS}, or auto with --mode validate: the project's own command then chooses and must accept that word")
+                        help=f"1..{MAX_JOBS}, or auto with --mode validate: only for a target that declares autoJobs")
     parser.add_argument("--output-dir")
     parser.add_argument("--ssh-config")
     parser.add_argument("--bridge-config", help="Explicit local JSON mapping Windows console hosts to protected bridge paths and SHA-256 pins")
@@ -1614,11 +1674,6 @@ def main(argv=None):
 
 
 if __name__ == "__remote__":
-    try:
-        sys.exit(remote_main())
-    except (RequestError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        sys.stdout.buffer.write(json_bytes({"exitCode": 2, "error": str(exc)}) + b"\n")
-        sys.stdout.buffer.flush()
-        sys.exit(2)
+    sys.exit(remote_entry())
 elif __name__ == "__main__":
     sys.exit(main())
