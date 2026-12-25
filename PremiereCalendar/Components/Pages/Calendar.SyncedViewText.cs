@@ -28,8 +28,8 @@ public partial class Calendar
         reader.ApplyQueryParameters(normalized);
 
         var query = QueryHelpers.ParseQuery(uri.Query);
-        var week = new[] { "week", "day" }.Any(key => query.TryGetValue(key, out var value)
-                && DateOnly.TryParseExact(value.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        var week = new[] { "week", "day" }.Any(key => TryGet(query, key, out var value)
+                && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             ? $"Week of {reader._filters.WeekStart.ToString("d MMM", CultureInfo.InvariantCulture)}"
             : "Current week";
 
@@ -55,6 +55,9 @@ public partial class Calendar
                 : filter)
             .Prepend(week));
         // A long search text must not fill the Settings page.
-        return line.Length <= MaximumViewLineLength ? line : string.Concat(line.AsSpan(0, MaximumViewLineLength), "…");
+        if (line.Length <= MaximumViewLineLength) return line;
+        // Never keep half of an emoji.
+        var cut = char.IsHighSurrogate(line[MaximumViewLineLength - 1]) ? MaximumViewLineLength - 1 : MaximumViewLineLength;
+        return string.Concat(line.AsSpan(0, cut), "…");
     }
 }

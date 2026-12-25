@@ -1716,6 +1716,7 @@ public sealed partial class SettingsPageTests : BunitContext
         "Week of 10 Aug · Movie language FR")]
     [InlineData("all", "/", "Current week, no filters")]
     [InlineData("all", "/?week=invalid", "Current week, no filters")]
+    [InlineData("all", "/?week=2026-08-03&week=2026-08-10", "Week of 10 Aug, no filters")]
     [InlineData("all", "http://[", "This view cannot be read")]
     [InlineData("all", "//other.example/movies", "This view cannot be read")]
     [InlineData("movies", "https://other.example/movies?movieLang=fr", "This view cannot be read")]
