@@ -21,6 +21,7 @@ public sealed class CalendarExportServiceTests
     [Theory]
     [InlineData(PremiereItemType.MovieFirstRelease, null, null, "SUMMARY:Show")]
     [InlineData(PremiereItemType.SeriesPremiere, 1, 1, "SUMMARY:Show (series premiere)")]
+    [InlineData(PremiereItemType.SeriesPremiere, 3, null, "SUMMARY:Show (season 3 premiere)")]
     [InlineData(PremiereItemType.SeriesEpisode, 2, 1, "SUMMARY:Show S02E01")]
     [InlineData(PremiereItemType.SeriesEpisode, null, null, "SUMMARY:Show (new episode)")]
     public void IcsNamesWhatPremieresAndWhere(PremiereItemType type, int? season, int? episode, string summary)

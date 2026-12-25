@@ -16,8 +16,9 @@ stopping this command does not stop that build; it finishes or hits its time lim
 (default 75 minutes, --limit-minutes). A build that hangs keeps other projects waiting.
 Load: when every allowed machine is over the load limit (70% CPU or under 8 GiB free),
 it first waits for one to calm down (default 30 minutes, --load-wait-minutes), then
-starts on the least loaded one anyway. After a wait, a STARTED line names the machine
-(up to a minute after the start, because only then it is sure that the machine took it).
+starts on the least loaded one anyway. After a wait, a SENT line names the machine the
+build was sent to, about a minute later. It does not prove that the build started: the
+machine may still refuse, and auto then sends it to another one.
 
 Wraps eng/request-release.py with the standard options (--host auto, console context,
 the build-release SSH config) and prints one short line per target instead of the full
@@ -95,9 +96,11 @@ def run_client(command: list[str], root: Path, name: str) -> tuple[str, str]:
                 print(f"{name:24} WAITING a faster machine is busy for a moment; waiting for it; this slow machine starts after 15 minutes only when it has room (Ctrl+C cancels, nothing started yet)", flush=True)
             if line.startswith('{"queued"'):
                 print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
-            if line.startswith('{"started"'):
-                started = json.loads(line)
-                print(f"{name:24} STARTED on {started['started']} after {started['afterSeconds']}s", flush=True)
+            if line.startswith('{"notTaken"'):
+                print(f"{name:24} NOT TAKEN by {json.loads(line)['notTaken']}; it did not take this build after all", flush=True)
+            if line.startswith('{"sent"'):
+                sent = json.loads(line)
+                print(f"{name:24} SENT to {sent['sent']} after {sent['afterSeconds']}s", flush=True)
 
     # Both pipes must be read at once: reading stderr to its end first deadlocks when
     # the result JSON is larger than the stdout pipe buffer (about 4 KB on Windows).
@@ -122,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="auto", help="auto (default) or an explicit host name")
     parser.add_argument("--parameter", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--jobs", choices=("auto",), help="validate only: let the project's own command choose how much runs at once "
-                        "(default: 2); only for a target whose command accepts auto")
+                        "(default: 2); only for a target that declares autoJobs")
     args = parser.parse_args(argv)
     if args.jobs and args.mode != "validate":
         parser.error("--jobs auto works only with validate")
