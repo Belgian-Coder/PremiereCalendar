@@ -55,7 +55,7 @@ mkdir -p $(ConvertTo-ShellQuoted $staging)
 trap 'rm -rf $(ConvertTo-ShellQuoted $staging)' EXIT
 tar -xf $(ConvertTo-ShellQuoted $wslArchive) -C $(ConvertTo-ShellQuoted $staging)
 docker run --rm --name $container --read-only --tmpfs /tmp:rw,size=1536m -v $(ConvertTo-ShellQuoted $staging):/src:rw -v $(ConvertTo-ShellQuoted $packageCache.Name):/nuget-packages:rw \
-  -e DOTNET_CLI_HOME=/tmp/dotnet-home -e NUGET_PACKAGES=/nuget-packages -e NUGET_SCRATCH=/nuget-packages/.scratch -e NUGET_HTTP_CACHE_PATH=/tmp/nuget-http-cache -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e ArtifactsPath=/tmp/PremiereCalendar.Build \
+  -e DOTNET_CLI_HOME=/tmp/dotnet-home -e DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false -e NUGET_PACKAGES=/nuget-packages -e NUGET_SCRATCH=/nuget-packages/.scratch -e NUGET_HTTP_CACHE_PATH=/tmp/nuget-http-cache -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e ArtifactsPath=/tmp/PremiereCalendar.Build \
   --entrypoint sh $($cfg.sdkImage) -ec 'dotnet restore /src/PremiereCalendar/PremiereCalendar.csproj && dotnet list /src/PremiereCalendar/PremiereCalendar.csproj package --vulnerable --include-transitive --no-restore' > $(ConvertTo-ShellQuoted $wslLog) 2>&1
 "@
 $exit = Invoke-LocalShell $script

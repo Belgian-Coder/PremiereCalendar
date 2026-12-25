@@ -49,6 +49,13 @@ $env:PC_HARNESS_LANE = $null
 # 2b. The macOS/Linux lane is NATIVE feedback only: never WSL/Docker, never part of a release, never claimed as acceptance.
 . (Join-Path $root 'eng/Harness.Common.ps1')
 Assert-Policy ((Resolve-HarnessHostLane 'Auto' $false) -eq 'Native' -and (Resolve-HarnessHostLane 'Auto' $true) -eq 'Wsl') 'The host lane decision changed: Windows must use WSL, other hosts the native lane.'
+# A dotnet home of its own makes the first run add its tools folder to the PATH of the computer.
+foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $root 'eng') -Recurse -File -Include '*.ps1', '*.sh') + @(Get-Item -LiteralPath (Join-Path $root 'compose.dev.yaml'))) {
+    $content = Get-Content -LiteralPath $file.FullName -Raw
+    if ($content -match 'DOTNET_CLI_HOME\s*[=:]') {
+        Assert-Policy ($content -match 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH\s*[=:]\s*[''"]?false') "$($file.Name) sets DOTNET_CLI_HOME and may add a folder to the user PATH."
+    }
+}
 $nativePlan = & (Join-Path $root 'eng/Test-WithPostgres.ps1') -Lane Native -Project Unit -Plan
 Assert-Policy ($nativePlan.Lane -eq 'native' -and $nativePlan.Acceptance -match 'feedback only' -and $nativePlan.Acceptance -match 'container builder') 'The native lane no longer states that it is feedback only.'
 Assert-Policy ($null -eq $nativePlan.PSObject.Properties['WslDistribution'] -and $null -eq $nativePlan.PSObject.Properties['DevImage']) 'The native lane plan reports WSL/Docker resources.'
