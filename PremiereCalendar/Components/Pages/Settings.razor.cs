@@ -34,6 +34,8 @@ public partial class Settings
     private bool _isCheckingSimklPin;
     private SimklConnection? _simklConnection;
     private string? _simklAuthorizationStatus;
+    // Of the saved account; read again whenever this page stores another token.
+    private SimklSyncStatus? _simklSync;
     private string? _loadError;
     private string? _tmdbReturnUrl;
     private readonly CancellationTokenSource _disposeCancellation = new();
@@ -149,6 +151,7 @@ public partial class Settings
         form.CompleteSave(save);
         _conflict = null;
         EndSimklConnectionOfAnotherClient();
+        await LoadSimklSyncAsync();
         foreach (var notice in save.Notices)
         {
             AddKeyNotice(notice);
@@ -222,6 +225,7 @@ public partial class Settings
         if (loaded is not null)
         {
             if (!HasMissingTmdbToken()) _showTmdbRequiredNotice = false;
+            await LoadSimklSyncAsync();
             await FocusSaveButtonAsync();
             await LoadConfiguredOptionsAsync(loaded);
         }
@@ -383,7 +387,8 @@ public partial class Settings
                 return _simklAuthorizationStatus;
             }
 
-            return HasSimklAccessToken ? "Connected" : "Not connected";
+            if (!HasSimklAccessToken) return "Not connected";
+            return _simklSync is { Failed: true } ? "Sync failed" : "Connected";
         }
     }
 
@@ -401,7 +406,8 @@ public partial class Settings
                 return "idle";
             }
 
-            return HasSimklAccessToken ? "connected" : "idle";
+            if (!HasSimklAccessToken) return "idle";
+            return _simklSync is { Failed: true } ? "pending" : "connected";
         }
     }
 
@@ -570,6 +576,7 @@ public partial class Settings
     {
         try
         {
+            await LoadSimklSyncAsync();
             // Off the page's thread: walking the cache files is slow on a NAS disk.
             _cacheSummary = await Task.Run(() => CacheInspector.GetSummary(_disposeCancellation.Token), _disposeCancellation.Token);
             _jobEvents = await BackgroundJobTimeline.GetRecentAsync(_disposeCancellation.Token);
@@ -665,6 +672,13 @@ public partial class Settings
 
         return form;
     }, "Import failed");
+
+    private async Task LoadSimklSyncAsync()
+    {
+        // Not cancelled with the page: a save that is under way goes on after it closes.
+        if (ServiceProvider.GetService<ISimklLibrary>() is { } library)
+            _simklSync = await library.ReadStatusAsync(CancellationToken.None);
+    }
 
     private static string JobStatusClass(BackgroundJobStatus status)
     {
@@ -1238,6 +1252,7 @@ public partial class Settings
             }
 
             EndSimklConnection(connection, null);
+            await LoadSimklSyncAsync();
             ShowToast(ToastKind.Success, "SIMKL connected", "Access token was saved locally.");
         }
         finally
