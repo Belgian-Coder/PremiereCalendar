@@ -449,7 +449,7 @@
     {
         ArrAddState.Adding => "Adding...",
         ArrAddState.Added => $"In {ArrName}",
-        _ => MissesTvdbId && !DetailsPending ? "No TVDB number yet" : $"Add to {ArrName}"
+        _ => MissesTvdbId && !DetailsPending ? "Sonarr can't add this yet" : $"Add to {ArrName}"
     };
 
     // Sonarr finds a series by its number at TheTVDB only, so adding without it would always fail.
