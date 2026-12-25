@@ -353,7 +353,7 @@ if ($hostLane -eq 'Native') {
     Write-Host "PC_TEST_BUDGET cpus=$([Environment]::ProcessorCount) runnerCpus=$runBudget maxThreads=$(if ($MaxThreads -eq 'auto') { $runBudget } else { $MaxThreads }) buildMaxCpuCount=$buildBudget timeoutSeconds=$TimeoutSeconds"
     $nativeEnvironment = @{
         ArtifactsPath = $nativeBuildDirectory; NUGET_PACKAGES = $nativeStorage.PackageDirectory; DOTNET_ROOT = $nativeDotnet.Root
-        DOTNET_NOLOGO = '1'; DOTNET_CLI_TELEMETRY_OPTOUT = '1'; DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'; DOTNET_CLI_HOME = (Join-Path $nativeBuildDirectory '.sdk-cache/dotnet')
+        DOTNET_NOLOGO = '1'; DOTNET_CLI_TELEMETRY_OPTOUT = '1'; DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'; DOTNET_CLI_HOME = (Join-Path $nativeBuildDirectory '.sdk-cache/dotnet'); DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
     }
     [void] (New-Item -ItemType Directory -Path $nativeStorage.PackageDirectory -Force)
     $remainingSeconds = { [Math]::Max(1, [int][Math]::Floor($TimeoutSeconds - $nativeClock.Elapsed.TotalSeconds)) }
@@ -673,7 +673,7 @@ server_id=`$(docker run --pull=never -d --name '$server' --label premierecalenda
 runner_attempted=1
 runner_id=`$(docker create --pull=never --name '$runnerName' --label premierecalendar.test=$runId --network '$network' --cpus=$cpusWord -e PC_BUDGET=`$pc_budget $srcMounts \
   -v $(ConvertTo-BashLiteral $wslPackages):/root/.nuget/packages $buildMount -w /src \
-  -e DOTNET_CLI_HOME=/build/.sdk-cache/dotnet -e DOTNET_GENERATE_ASPNET_CERTIFICATE=false -e NUGET_PLUGINS_CACHE_PATH=/build/.sdk-cache/nuget-plugins -e PC_SDK_CACHE_OWNER=$(ConvertTo-BashLiteral $sdkCacheOwner) -e ArtifactsPath=/build -e NUGET_PACKAGES=/root/.nuget/packages -e NUGET_SCRATCH=/root/.nuget/packages/.scratch -e NUGET_HTTP_CACHE_PATH=/root/.nuget/packages/.http-cache -e DOTNET_NOLOGO=1 -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+  -e DOTNET_CLI_HOME=/build/.sdk-cache/dotnet -e DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false -e DOTNET_GENERATE_ASPNET_CERTIFICATE=false -e NUGET_PLUGINS_CACHE_PATH=/build/.sdk-cache/nuget-plugins -e PC_SDK_CACHE_OWNER=$(ConvertTo-BashLiteral $sdkCacheOwner) -e ArtifactsPath=/build -e NUGET_PACKAGES=/root/.nuget/packages -e NUGET_SCRATCH=/root/.nuget/packages/.scratch -e NUGET_HTTP_CACHE_PATH=/root/.nuget/packages/.http-cache -e DOTNET_NOLOGO=1 -e DOTNET_CLI_TELEMETRY_OPTOUT=1 \
   -e PREMIERECALENDAR_TEST_POSTGRES='Host=$server;Port=5432;Database=postgres;Username=premierecalendar;Timeout=60;Command Timeout=120' \
   -e PREMIERECALENDAR_TEST_POSTGRES_PASSWORD_FILE=/tmp/pc-test-postgres-password \
   -e PC_TEST_PASSWORD -e PC_INNER_SCRIPT='$innerEncoded' "`$dev_image" sh /src/eng/run-with-sdk-cache.sh sh -c 'echo "`$PC_INNER_SCRIPT" | base64 -d | sh -s')

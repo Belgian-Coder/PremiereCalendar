@@ -107,7 +107,7 @@ $commands = @{
     sync = 'printf "Development source verified at %s\n" "$pc_src"'
     down = "$compose down"
     build = "$compose build"
-    check = "docker run --rm --pull=never --cpus=$cpusWord -v __SRC__:/src -v __BUILD__:/build -v __PACKAGES__:/root/.nuget/packages -w /src -e DOTNET_CLI_HOME=/build/.sdk-cache/dotnet -e DOTNET_GENERATE_ASPNET_CERTIFICATE=false -e NUGET_PLUGINS_CACHE_PATH=/build/.sdk-cache/nuget-plugins -e PC_SDK_CACHE_OWNER=__BUILD__ -e ArtifactsPath=/build -e NUGET_PACKAGES=/root/.nuget/packages -e NUGET_SCRATCH=/root/.nuget/packages/.scratch -e NUGET_HTTP_CACHE_PATH=/root/.nuget/packages/.http-cache `"`$dev_image`" sh /src/eng/run-with-sdk-cache.sh dotnet build $projectPath -c Release --nologo -maxcpucount:$buildCpusWord$runtimeArgument"
+    check = "docker run --rm --pull=never --cpus=$cpusWord -v __SRC__:/src -v __BUILD__:/build -v __PACKAGES__:/root/.nuget/packages -w /src -e DOTNET_CLI_HOME=/build/.sdk-cache/dotnet -e DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false -e DOTNET_GENERATE_ASPNET_CERTIFICATE=false -e NUGET_PLUGINS_CACHE_PATH=/build/.sdk-cache/nuget-plugins -e PC_SDK_CACHE_OWNER=__BUILD__ -e ArtifactsPath=/build -e NUGET_PACKAGES=/root/.nuget/packages -e NUGET_SCRATCH=/root/.nuget/packages/.scratch -e NUGET_HTTP_CACHE_PATH=/root/.nuget/packages/.http-cache `"`$dev_image`" sh /src/eng/run-with-sdk-cache.sh dotnet build $projectPath -c Release --nologo -maxcpucount:$buildCpusWord$runtimeArgument"
     logs = "$compose logs --tail=200 app database"
     reset = "$compose down --volumes --remove-orphans"
 }

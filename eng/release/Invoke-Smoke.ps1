@@ -62,7 +62,7 @@ $null = New-Item -ItemType Directory -Path $probeRoot
 $null = New-Item -ItemType Directory -Path (Join-Path $probeRoot 'src'), (Join-Path $probeRoot 'out')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'timezone-probe\Program.cs'), (Join-Path $PSScriptRoot 'timezone-probe\TimezoneProbe.csproj') -Destination (Join-Path $probeRoot 'src')
 $null = Invoke-LocalDocker run --rm --name $probeBuild -v "$(ConvertTo-WslPath (Join-Path $probeRoot 'src')):/probe-src:ro" -v "$(ConvertTo-WslPath (Join-Path $probeRoot 'out')):/out" `
-    --tmpfs '/tmp:rw,size=512m' -e DOTNET_CLI_HOME=/tmp/dotnet-home -e DOTNET_CLI_TELEMETRY_OPTOUT=1 --entrypoint sh $cfg.sdkImage `
+    --tmpfs '/tmp:rw,size=512m' -e DOTNET_CLI_HOME=/tmp/dotnet-home -e DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false -e DOTNET_CLI_TELEMETRY_OPTOUT=1 --entrypoint sh $cfg.sdkImage `
     -ec 'cp -r /probe-src /tmp/probe && dotnet publish /tmp/probe -c Release -p:UseAppHost=false -o /out'
 if (-not (Test-Path -LiteralPath (Join-Path $probeRoot 'out\TimezoneProbe.dll'))) { throw 'The time-zone probe was not built.' }
 
