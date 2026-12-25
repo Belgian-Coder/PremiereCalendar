@@ -122,7 +122,7 @@ public sealed class SimklLibraryService(
             if (settings is null) return null;
             var owner = Owner(settings);
             var state = (_snapshot ?? await LoadAsync(owner, cancellationToken)).State;
-            return state.Owner == owner && state.CheckedUtc is not null ? new(state.Failures > 0, state.SyncedUtc) : null;
+            return state.Owner == owner && state.CheckedUtc is not null ? new(state.Failures > 0, LastSynced(state)) : null;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -130,6 +130,10 @@ public sealed class SimklLibraryService(
             return null;
         }
     }
+
+    // A state saved before SyncedUtc existed: without failures, the last check was the last good sync.
+    private static DateTimeOffset? LastSynced(SimklLibraryState state) =>
+        state.SyncedUtc ?? (state.Failures == 0 ? state.CheckedUtc : null);
 
     public async Task<SimklMarks> RefreshAsync()
     {
@@ -157,7 +161,7 @@ public sealed class SimklLibraryService(
                 await providerPolicy.ClearAccessDenialAsync(HttpClientName);
             var synced = await SyncAsync(state, settings);
             var next = synced is null
-                ? state with { CheckedUtc = now, Failures = state.Failures + 1 }
+                ? state with { CheckedUtc = now, Failures = state.Failures + 1, SyncedUtc = LastSynced(state) }
                 : synced with { CheckedUtc = now, Failures = 0, SyncedUtc = now };
             if (synced is not null && !(synced.Entries ?? []).SequenceEqual(state.Entries ?? []))
                 marks = new SimklMarks(synced.Entries ?? []);

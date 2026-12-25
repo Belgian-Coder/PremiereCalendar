@@ -119,6 +119,7 @@ public sealed class NightlyCalendarWarmupTests
     [InlineData("{\"NightDate\":\"2026-11")]
     [InlineData("not json")]
     [InlineData("{\"NightDate\":\"2026-11-02\",\"RefreshNotBeforeUtc\":\"2026-11-02T01:00:00+00:00\",\"Jobs\":null,\"Coverage\":null}")]
+    [InlineData("{\"NightDate\":\"2026-11-02\",\"RefreshNotBeforeUtc\":\"2026-11-02T01:00:00+00:00\",\"Jobs\":{\"x\":null},\"Coverage\":null}")]
     public async Task ADamagedPlanIsReplacedByANewOne(string damaged)
     {
         var fixture = new Fixture();

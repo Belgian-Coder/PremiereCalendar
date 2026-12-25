@@ -4002,3 +4002,9 @@ html[data-theme="dark"] .unverified-day-separator small {
         font-size: 16px !important;
     }
 }
+
+.backup-file input {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}

@@ -616,7 +616,7 @@
                                         {
                                             @:The last sync with SIMKL failed, so the marks on titles can be old. It is tried again later by itself. If it keeps failing, click Reconnect SIMKL.
                                         }
-                                        @(simklSync.LastSyncedUtc is { } synced ? $"Last successful sync: {FormatLocalTimestamp(synced)}." : "No successful sync yet.")
+                                        @(simklSync.LastSyncedUtc is { } synced ? $"Last successful sync: {FormatLocalTimestamp(synced)}." : "No successful sync recorded.")
                                     </small>
                                 }
 

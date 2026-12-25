@@ -8,19 +8,28 @@ namespace PremiereCalendar.Components.Pages;
 
 public partial class Calendar
 {
+    private const int MaximumViewLineLength = 160;
+
     /// <summary>
     /// One readable line for a synced calendar address, for example "Week of 10 Aug · language EN, NL".
     /// Reads the address with the calendar's own parser, so both always understand it the same way.
     /// </summary>
     internal static string DescribeSyncedView(NavigationManager navigation, string relativeUrl)
     {
-        var uri = navigation.ToAbsoluteUri(relativeUrl);
+        // A stored row is shown only when the calendar would follow it.
+        if (!ViewSyncUrlPolicy.TryNormalize(relativeUrl, out var normalized) || normalized is null)
+        {
+            return "This view cannot be read";
+        }
+
+        var uri = navigation.ToAbsoluteUri(normalized);
         // Never rendered: only holds the state the parser fills.
         var reader = new Calendar { Navigation = navigation, _pageMode = CalendarQueryCodec.ResolvePageMode(uri) };
-        reader.ApplyQueryParameters(relativeUrl);
+        reader.ApplyQueryParameters(normalized);
 
         var query = QueryHelpers.ParseQuery(uri.Query);
-        var week = query.ContainsKey("week") || query.ContainsKey("day")
+        var week = new[] { "week", "day" }.Any(key => query.TryGetValue(key, out var value)
+                && DateOnly.TryParseExact(value.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             ? $"Week of {reader._filters.WeekStart.ToString("d MMM", CultureInfo.InvariantCulture)}"
             : "Current week";
 
@@ -40,10 +49,12 @@ public partial class Calendar
             CalendarPageMode.Series => "Series ",
             _ => null
         };
-        return string.Join(" · ", filters
+        var line = string.Join(" · ", filters
             .Select(filter => mediaPrefix is not null && filter.StartsWith(mediaPrefix, StringComparison.Ordinal)
                 ? filter[mediaPrefix.Length..]
                 : filter)
             .Prepend(week));
+        // A long search text must not fill the Settings page.
+        return line.Length <= MaximumViewLineLength ? line : string.Concat(line.AsSpan(0, MaximumViewLineLength), "…");
     }
 }

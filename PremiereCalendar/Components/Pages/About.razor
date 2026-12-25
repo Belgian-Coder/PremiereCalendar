@@ -48,7 +48,7 @@
         {
             _settings = await SettingsStore.GetAsync();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             Logger.LogWarning(ex, "Could not read the settings for the source status on the About page.");
             _statusUnavailable = true;

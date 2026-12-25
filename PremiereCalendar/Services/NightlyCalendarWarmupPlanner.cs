@@ -111,7 +111,7 @@ public sealed class NightlyCalendarWarmupPlanner(
         try
         {
             var plan = JsonSerializer.Deserialize<NightPlan>(serialized);
-            if (plan is { Jobs: not null }) return plan;
+            if (plan is { Jobs: not null } && plan.Jobs.Values.All(job => !string.IsNullOrWhiteSpace(job))) return plan;
             logger.LogWarning("The stored nightly calendar plan is incomplete. A new plan is made.");
         }
         catch (JsonException ex)

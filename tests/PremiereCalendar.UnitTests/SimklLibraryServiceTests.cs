@@ -73,6 +73,23 @@ public sealed class SimklLibraryServiceTests
         Assert.Equal("Watching", marks.For(Item(PremiereMediaType.Series, 100)));
     }
 
+    [Fact]
+    public async Task AStateSavedBeforeTheSyncTimeExistedStillShowsTheLastGoodSync()
+    {
+        var test = new Setup();
+        await test.Service.RefreshAsync();
+        var good = test.Clock.GetUtcNow();
+        test.Store.Value = System.Text.RegularExpressions.Regex.Replace(test.Store.Value, ",\"SyncedUtc\":\"[^\"]*\"", "");
+        Assert.DoesNotContain("SyncedUtc", test.Store.Value);
+        var restarted = test.Restart();
+
+        Assert.Equal(new(false, good), await restarted.ReadStatusAsync(TestContext.Current.CancellationToken));
+        test.Clock.Advance(TimeSpan.FromHours(1));
+        test.Answers["/sync/activities"] = null;
+        await restarted.RefreshAsync();
+        Assert.Equal(new(true, good), await restarted.ReadStatusAsync(TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("""{"items":[{"id":1}]}""")]
@@ -163,6 +180,9 @@ public sealed class SimklLibraryServiceTests
 
     private sealed class Setup : IHttpClientFactory, IIntegrationSettingsStore
     {
+        public SimklLibraryService Restart() => new(this, this, Store, Microsoft.Extensions.Options.Options.Create(new SimklOptions()), Clock,
+            NullLogger<SimklLibraryService>.Instance);
+
         public readonly Dictionary<string, string?> Answers = new()
         {
             ["/sync/activities"] = Activities("2026-01-01T00:00:00Z"),

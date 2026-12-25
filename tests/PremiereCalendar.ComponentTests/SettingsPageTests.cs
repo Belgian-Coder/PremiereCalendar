@@ -1715,6 +1715,10 @@ public sealed partial class SettingsPageTests : BunitContext
     [InlineData("all", "/?week=2026-08-10&seriesLang=all&movieLang=fr&movieRuntimeMin=0",
         "Week of 10 Aug · Movie language FR")]
     [InlineData("all", "/", "Current week, no filters")]
+    [InlineData("all", "/?week=invalid", "Current week, no filters")]
+    [InlineData("all", "http://[", "This view cannot be read")]
+    [InlineData("all", "//other.example/movies", "This view cannot be read")]
+    [InlineData("movies", "https://other.example/movies?movieLang=fr", "This view cannot be read")]
     public void SettingsPage_DescribesASyncedViewInsteadOfItsAddress(string route, string url, string expected)
     {
         _viewSyncService.Overview = new ViewSyncOverview(
