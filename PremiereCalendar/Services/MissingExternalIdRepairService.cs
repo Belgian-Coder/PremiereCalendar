@@ -23,11 +23,12 @@ public sealed class MissingExternalIdRepairService
     public async Task<BackfillResult> RepairItemsAsync(
         IReadOnlyList<PremiereItem> items,
         CancellationToken cancellationToken,
-        bool forceRefresh = false)
+        bool forceRefresh = false,
+        bool includeWikidataId = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var groups = GroupItemsNeedingRepair(items);
+        var groups = GroupItemsNeedingRepair(items, includeWikidataId);
         var fetchedDetails = await RunBoundedAsync(
             groups,
             async (group, token) => await FetchDetailsAsync(group, token, forceRefresh),
@@ -45,7 +46,7 @@ public sealed class MissingExternalIdRepairService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var updated = ShouldRepair(item)
+            var updated = ShouldRepair(item, includeWikidataId)
                 && detailsByKey.TryGetValue(new MediaKey(item.MediaType, item.TmdbId), out var details)
                 ? ApplyExternalIds(item, details?.ExternalIds)
                 : item;
@@ -78,13 +79,13 @@ public sealed class MissingExternalIdRepairService
         }
     }
 
-    private static IReadOnlyList<RepairGroup> GroupItemsNeedingRepair(IReadOnlyList<PremiereItem> items)
+    private static IReadOnlyList<RepairGroup> GroupItemsNeedingRepair(IReadOnlyList<PremiereItem> items, bool includeWikidataId)
     {
         var seen = new HashSet<MediaKey>();
         var groups = new List<RepairGroup>();
         foreach (var item in items)
         {
-            if (!ShouldRepair(item))
+            if (!ShouldRepair(item, includeWikidataId))
             {
                 continue;
             }
@@ -99,10 +100,12 @@ public sealed class MissingExternalIdRepairService
         return groups;
     }
 
-    private static bool ShouldRepair(PremiereItem item)
+    // Many titles have no Wikidata ID at all, so only the Repair IDs button asks for it, not every refresh.
+    private static bool ShouldRepair(PremiereItem item, bool includeWikidataId)
     {
         return item.TmdbId > 0
             && (string.IsNullOrWhiteSpace(item.ImdbId)
+                || includeWikidataId && string.IsNullOrWhiteSpace(item.WikidataId)
                 || item.MediaType == PremiereMediaType.Series && item.TvdbId is null or <= 0);
     }
 

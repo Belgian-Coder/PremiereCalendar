@@ -52,7 +52,7 @@ public sealed class NightlyCalendarWarmupPlanner(
         try
         {
             var serialized = await stateStore.GetValueAsync(StateKey, cancellationToken);
-            var plan = serialized is null ? null : JsonSerializer.Deserialize<NightPlan>(serialized);
+            var plan = serialized is null ? null : ReadPlan(serialized);
             var windows = BuildWindows(nightDate, cutoff);
             if (plan is null || plan.NightDate != nightDate || plan.RefreshNotBeforeUtc != cutoff)
             {
@@ -103,6 +103,23 @@ public sealed class NightlyCalendarWarmupPlanner(
             return coverage;
         }
         finally { _gate.Release(); }
+    }
+
+    // A damaged plan counts as no plan. The scheduler keeps one job per window, so a new plan queues nothing twice.
+    private NightPlan? ReadPlan(string serialized)
+    {
+        try
+        {
+            var plan = JsonSerializer.Deserialize<NightPlan>(serialized);
+            if (plan is { Jobs: not null }) return plan;
+            logger.LogWarning("The stored nightly calendar plan is incomplete. A new plan is made.");
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(ex, "The stored nightly calendar plan is damaged. A new plan is made.");
+        }
+
+        return null;
     }
 
     private Task SaveAsync(NightPlan plan, CancellationToken cancellationToken)

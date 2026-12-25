@@ -78,6 +78,21 @@ public sealed class IntegrationSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task APastedKeyWithInvisibleCharactersIsStoredWithoutThem()
+    {
+        var store = new IntegrationSettingsStore(_database.Options);
+        var token = TestContext.Current.CancellationToken;
+        var settings = await store.GetAsync(token);
+        settings.Sources.Tmdb.BearerToken = "\uFEFFabc\u200Bdef";
+        settings.Radarr.ApiKey = "rad\u2060arr\u200D";
+        await store.SaveAsync(settings, token);
+
+        var read = await new IntegrationSettingsStore(_database.Options).GetAsync(token);
+
+        Assert.Equal(["abcdef", "radarr"], new[] { read.Sources.Tmdb.BearerToken, read.Radarr.ApiKey });
+    }
+
+    [Fact]
     public async Task ASavedFormMatchesWhatTheStoreReturns()
     {
         // Otherwise the Settings page would name parts as changed that nobody changed.

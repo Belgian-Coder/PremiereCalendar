@@ -38,7 +38,7 @@ public sealed class CalendarDataMaintenanceService
     public Task<BackfillResult> RepairRecentExternalIdsAsync(CancellationToken cancellationToken)
     {
         return MaintainRecentWeeksAsync(
-            (items, token) => _missingExternalIdRepairService.RepairItemsAsync(items, token, forceRefresh: true),
+            (items, token) => _missingExternalIdRepairService.RepairItemsAsync(items, token, forceRefresh: true, includeWikidataId: true),
             CalendarCacheMaintenanceKind.ExternalIds,
             cancellationToken);
     }

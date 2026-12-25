@@ -235,23 +235,25 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore
         };
     }
 
-    // No key or token holds a space or line break. A pasted one must never reach an HTTP header:
-    // .NET puts the whole value in the text of the error, and so in the log.
+    // No key or token holds a space, line break or invisible character such as U+200B or U+FEFF. A pasted one must
+    // never reach an HTTP header: .NET puts the whole value in the text of the error, and so in the log.
+    internal static string CleanCredential(string value) => string.Concat(value.Where(c =>
+        !char.IsWhiteSpace(c) && !char.IsControl(c) && char.GetUnicodeCategory(c) != UnicodeCategory.Format));
+
     private static void CleanCredentials(IntegrationSettings settings)
     {
-        static string Clean(string value) => string.Concat(value.Where(c => !char.IsWhiteSpace(c) && !char.IsControl(c)));
-        settings.Sonarr.ApiKey = Clean(settings.Sonarr.ApiKey);
-        settings.Radarr.ApiKey = Clean(settings.Radarr.ApiKey);
+        settings.Sonarr.ApiKey = CleanCredential(settings.Sonarr.ApiKey);
+        settings.Radarr.ApiKey = CleanCredential(settings.Radarr.ApiKey);
         var sources = settings.Sources;
-        sources.Tmdb.BearerToken = Clean(sources.Tmdb.BearerToken);
-        sources.Trakt.ClientId = Clean(sources.Trakt.ClientId);
-        sources.Omdb.ApiKey = Clean(sources.Omdb.ApiKey);
-        sources.Fanart.ApiKey = Clean(sources.Fanart.ApiKey);
-        sources.TheTvdb.ApiKey = Clean(sources.TheTvdb.ApiKey);
-        sources.Watchmode.ApiKey = Clean(sources.Watchmode.ApiKey);
-        sources.Simkl.ClientId = Clean(sources.Simkl.ClientId);
-        sources.Simkl.ClientSecret = Clean(sources.Simkl.ClientSecret);
-        sources.Simkl.AccessToken = Clean(sources.Simkl.AccessToken);
+        sources.Tmdb.BearerToken = CleanCredential(sources.Tmdb.BearerToken);
+        sources.Trakt.ClientId = CleanCredential(sources.Trakt.ClientId);
+        sources.Omdb.ApiKey = CleanCredential(sources.Omdb.ApiKey);
+        sources.Fanart.ApiKey = CleanCredential(sources.Fanart.ApiKey);
+        sources.TheTvdb.ApiKey = CleanCredential(sources.TheTvdb.ApiKey);
+        sources.Watchmode.ApiKey = CleanCredential(sources.Watchmode.ApiKey);
+        sources.Simkl.ClientId = CleanCredential(sources.Simkl.ClientId);
+        sources.Simkl.ClientSecret = CleanCredential(sources.Simkl.ClientSecret);
+        sources.Simkl.AccessToken = CleanCredential(sources.Simkl.AccessToken);
     }
 
     private static IReadOnlyList<KeyValuePair<string, string>> FlattenSettings(IntegrationSettings settings)

@@ -1,5 +1,6 @@
 @page "/about"
 @inject IIntegrationSettingsStore SettingsStore
+@inject ILogger<About> Logger
 
 <PageTitle>About</PageTitle>
 
@@ -17,25 +18,41 @@
 
     <section class="source-status-panel" aria-labelledby="source-status-heading">
         <h2 id="source-status-heading">Source status</h2>
-        <div class="source-status-grid">
-            @foreach (var source in Sources())
-            {
-                <div class="source-status-item">
-                    <span>@source.Name</span>
-                    <strong class="@StatusClass(source.IsActive)">@StatusText(source.IsActive)</strong>
-                    <small>@source.Note</small>
-                </div>
-            }
-        </div>
+        @if (_statusUnavailable)
+        {
+            <p role="status">Source status is not available right now.</p>
+        }
+        else
+        {
+            <div class="source-status-grid">
+                @foreach (var source in Sources())
+                {
+                    <div class="source-status-item">
+                        <span>@source.Name</span>
+                        <strong class="@StatusClass(source.IsActive)">@StatusText(source.IsActive)</strong>
+                        <small>@source.Note</small>
+                    </div>
+                }
+            </div>
+        }
     </section>
 </div>
 
 @code {
     private IntegrationSettings _settings = new();
+    private bool _statusUnavailable;
 
     protected override async Task OnInitializedAsync()
     {
-        _settings = await SettingsStore.GetAsync();
+        try
+        {
+            _settings = await SettingsStore.GetAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Could not read the settings for the source status on the About page.");
+            _statusUnavailable = true;
+        }
     }
 
     private IEnumerable<SourceStatus> Sources()
