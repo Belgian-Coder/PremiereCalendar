@@ -16,7 +16,8 @@ stopping this command does not stop that build; it finishes or hits its time lim
 (default 75 minutes, --limit-minutes). A build that hangs keeps other projects waiting.
 Load: when every allowed machine is over the load limit (70% CPU or under 8 GiB free),
 it first waits for one to calm down (default 30 minutes, --load-wait-minutes), then
-starts on the least loaded one anyway.
+starts on the least loaded one anyway. After a wait, a STARTED line names the machine
+(up to a minute after the start, because only then it is sure that the machine took it).
 
 Wraps eng/request-release.py with the standard options (--host auto, console context,
 the build-release SSH config) and prints one short line per target instead of the full
@@ -94,6 +95,9 @@ def run_client(command: list[str], root: Path, name: str) -> tuple[str, str]:
                 print(f"{name:24} WAITING a faster machine is busy for a moment; waiting for it; this slow machine starts after 15 minutes only when it has room (Ctrl+C cancels, nothing started yet)", flush=True)
             if line.startswith('{"queued"'):
                 print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
+            if line.startswith('{"started"'):
+                started = json.loads(line)
+                print(f"{name:24} STARTED on {started['started']} after {started['afterSeconds']}s", flush=True)
 
     # Both pipes must be read at once: reading stderr to its end first deadlocks when
     # the result JSON is larger than the stdout pipe buffer (about 4 KB on Windows).
@@ -117,7 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", help="release version for targets that declare a version parameter")
     parser.add_argument("--host", default="auto", help="auto (default) or an explicit host name")
     parser.add_argument("--parameter", action="append", default=[], metavar="NAME=VALUE")
+    parser.add_argument("--jobs", choices=("auto",), help="validate only: let the project's own command choose how much runs at once "
+                        "(default: 2); only for a target whose command accepts auto")
     args = parser.parse_args(argv)
+    if args.jobs and args.mode != "validate":
+        parser.error("--jobs auto works only with validate")
 
     root = git_root()
     if args.mode in ("runs", "cancel"):
@@ -160,6 +168,8 @@ def run_targets(args: argparse.Namespace, root: Path, data: dict, targets: list[
                    "--host", args.host, "--execution-context", "console", "--timeout-seconds", str(args.limit_minutes * 60),
                    "--queue-seconds", str(max(0, args.queue_minutes) * 60),
                    "--load-wait-seconds", str(max(0, args.load_wait_minutes) * 60)]
+        if args.jobs:
+            command += ["--jobs", args.jobs]
         command += source
         if SSH_CONFIG.is_file():
             command += ["--ssh-config", str(SSH_CONFIG)]

@@ -9,9 +9,9 @@ WINDOWS11-VM) and a later release reuses that package output on the same machine
 Inputs come from environment variables set by .github/workflows/build.yml:
   CI_TARGET      target name or "all" (default all)
   CI_MODE        validate | package | upload | release (default release)
-                 release = upload where the target supports it, else package; an
-                 upload that needs a value this run does not have is skipped,
-                 because the project's own release command publishes it
+                 release = upload where the target supports it, else package; on a
+                 tag, a target that needs a value this run does not have is skipped,
+                 because the project's own release command builds and publishes it
   CI_VERSION     optional version; a tag push (GITHUB_REF_TYPE=tag) supplies it
   CI_PARAMETERS  optional extra NAME=VALUE pairs separated by ';'
   GITHUB_TOKEN   read-only token of the run; a tag whose release is already
@@ -135,12 +135,16 @@ def main():
         if not commands.get(step):
             summary(f"| {name} | {step} | - | - | skipped (not supported) |")
             continue
-        if is_tag and mode == "release" and step == "upload":
+        if is_tag and mode == "release":
             named = {p.partition("=")[0] for p in extra}
             given = named | ({"version"} if version else set())
             missing = missing_values(target, step, given)
-            # Skip only for upload values. A misspelled name or a missing package value must still fail.
-            if missing and named <= set(target.get("parameters", {})) and not missing_values(target, "package", given):
+            if step == "package":
+                # A default for some hosts can still be enough here; the client decides.
+                missing = [name for name in missing if not target["parameters"][name].get("hostDefaults")]
+            # A misspelled name must still fail, and so must an upload without a package value.
+            if missing and named <= set(target.get("parameters", {})) and (
+                    step == "package" or not missing_values(target, "package", given)):
                 summary(f"| {name} | {step} | - | - | skipped (needs {', '.join(missing)}; use the project's own release command) |")
                 continue
         argv = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", step, "--host", "auto",

@@ -50,6 +50,8 @@ SLOWEST_HOST = "windows11-vm"
 PINNED_MODES = ("validate", "package")
 CLIENT_SOURCE = None  # set when a request starts, so an edit made while it waits cannot reach the executor
 FASTER_WAIT_SECONDS = 900
+# After a wait, a host that has not refused within this time has started the request (see dispatch_announced).
+STARTED_AFTER_SECONDS = 60
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
@@ -415,6 +417,11 @@ def auto_candidates(target, args):
     return candidates
 
 
+def valid_jobs(jobs, mode):
+    # "auto" reaches the project's own command as {jobs}; that command must know the word.
+    return (jobs == "auto" and mode == "validate") or (type(jobs) is int and 1 <= jobs <= MAX_JOBS)
+
+
 def resolve_plan(root, args, host_override=None):
     commit_arg = args.commit or "HEAD"
     require(args.commit is None or re.fullmatch(r"[0-9a-fA-F]{40}", args.commit), "--commit requires an exact full 40-character Git SHA")
@@ -434,7 +441,7 @@ def resolve_plan(root, args, host_override=None):
         host = host_override or args.host or target["host"]
     require(host in HOSTS and host in allowed_hosts(target), "Host is not allowed for this target (platform/architecture or hosts list)")
     native_os = HOSTS[host][1]
-    require(1 <= args.jobs <= MAX_JOBS, f"--jobs must be in 1..{MAX_JOBS}")
+    require(valid_jobs(args.jobs, args.mode), f"--jobs must be in 1..{MAX_JOBS}, or auto with --mode validate")
     require(1 <= args.timeout_seconds <= 86400, "--timeout-seconds must be in 1..86400")
     require(args.execution_context != "console" or 30 <= args.timeout_seconds <= 14400,
             "Console --timeout-seconds must be in 30..14400 (host bridge bound)")
@@ -994,7 +1001,7 @@ def remote_main():
         require(target["uploadPolicy"] in ("existing-gates", "draft-only"), "Unsupported upload")
         require(request["sourceBranch"] == "main" or (target["uploadPolicy"] == "draft-only" and request["sourceBranch"] == "feature/ci-test"),
                 "Invalid upload source branch")
-    require(type(request["jobs"]) is int and 1 <= request["jobs"] <= MAX_JOBS, "Invalid jobs")
+    require(valid_jobs(request["jobs"], request["mode"]), "Invalid jobs")
     values, missing = resolve_parameters(target, [f"{k}={v}" for k, v in request["parameters"].items()], request["phases"], request["host"])
     require(not missing and values == request["parameters"], "Invalid/unresolved parameters")
     require(re.fullmatch(r"[0-9a-f]{40}", request["commit"]), "Invalid commit")
@@ -1320,6 +1327,8 @@ def dispatch(root, args, plan):
                     with bundle.open("rb") as stream:
                         shutil.copyfileobj(stream, proc.stdin)
                     proc.stdin.close()
+                    if getattr(args, "request_sent", None):
+                        args.request_sent()
                 except BrokenPipeError:
                     # Host preflight can refuse before consuming the source frame.
                     with contextlib.suppress(BrokenPipeError):
@@ -1440,6 +1449,7 @@ def queued(run_once, args, label):
         faster_deadline = min(faster_deadline, deadline)
     announced = load_announced = faster_announced = False
     while True:
+        args.waiting_since = start if announced or load_announced or faster_announced else None
         try:
             return run_once()
         except FasterHostBusy as exc:
@@ -1468,6 +1478,38 @@ def queued(run_once, args, label):
                 print(json.dumps({"queued": label, "reason": str(exc), "pollSeconds": QUEUE_POLL_SECONDS}), file=sys.stderr)
                 announced = True
             time.sleep(QUEUE_POLL_SECONDS)
+
+
+def dispatch_announced(root, args, plan):
+    """Dispatch; when the request waited first, print one "started" line once the host took it.
+
+    A bridge sends nothing back before the end, except a quick refusal (busy). So the host took
+    the request when it did not refuse within STARTED_AFTER_SECONDS after it had everything,
+    or when a result came."""
+    since = getattr(args, "waiting_since", None)
+    if since is None:
+        return dispatch(root, args, plan)
+    line = json.dumps({"started": HOSTS[plan["host"]][0], "afterSeconds": round(time.monotonic() - since)}) + "\n"
+    announced = threading.Event()
+
+    def announce():
+        announced.set()
+        sys.stderr.write(line)
+        sys.stderr.flush()
+
+    timer = threading.Timer(STARTED_AFTER_SECONDS, announce)
+    timer.daemon = True
+    args.request_sent = timer.start  # dispatch calls it; preparing and sending the source does not count
+    try:
+        result = dispatch(root, args, plan)
+    finally:
+        args.request_sent = None
+        timer.cancel()
+        if timer.ident is not None:
+            timer.join()
+    if not announced.is_set():
+        announce()
+    return result
 
 
 def dispatch_auto(root, args, plan):
@@ -1503,7 +1545,7 @@ def dispatch_auto_once(root, args, plan):
                                  slowest_overloaded=overloaded(loads[host]))
         host_plan = resolve_plan(root, args, host_override=host)
         try:
-            result = dispatch(root, args, host_plan)
+            result = dispatch_announced(root, args, host_plan)
         except HostUnavailable as exc:
             status = "busy" if isinstance(exc, HostBusy) else "unavailable"
             attempts.append({"host": host, "status": status, "reason": str(exc), "load": loads[host]})
@@ -1523,7 +1565,7 @@ def dispatch_fixed_once(root, args, plan):
         load = host_load(plan["host"], args.ssh_config)
         if overloaded(load):
             raise HostLoaded(f"{plan['host']} is over the load limit: " + json.dumps(load))
-    return dispatch(root, args, plan)
+    return dispatch_announced(root, args, plan)
 
 
 def main(argv=None):
@@ -1541,7 +1583,8 @@ def main(argv=None):
     parser.add_argument("--commit")
     parser.add_argument("--source-branch", metavar="BRANCH",
                         help="With --commit, validate/package only: the caller already found the checkout clean at that commit on this branch ('-' = detached); build that commit even when the checkout changed since")
-    parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--jobs", type=lambda value: value if value == "auto" else int(value), default=2, metavar="N|auto",
+                        help=f"1..{MAX_JOBS}, or auto with --mode validate: the project's own command then chooses and must accept that word")
     parser.add_argument("--output-dir")
     parser.add_argument("--ssh-config")
     parser.add_argument("--bridge-config", help="Explicit local JSON mapping Windows console hosts to protected bridge paths and SHA-256 pins")
