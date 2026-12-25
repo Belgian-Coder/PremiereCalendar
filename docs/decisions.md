@@ -43,5 +43,5 @@ Look again: when a saved app behaves differently from Safari on a real iPhone.
 ## Cards read the Sonarr and Radarr library as a whole (2026-12-25)
 
 Decided: one library request per server, kept in memory for five minutes; the page never waits for it.
-Why: one request per card would be slow. Rejected: storing the list in the database. So a removed title can show as present until a load after those five minutes, or `Refresh sources`.
+Why: one request per card would be slow. Rejected: storing the list in the database. So a removed title can show as present until a load after those five minutes, or `Refresh sources`. A title added from the open page stays marked there until the page is opened again.
 Look again: when a library is so large that the read is slow on the server.
