@@ -78,6 +78,60 @@ public sealed class CalendarWeekTests : BunitContext
     }
 
     [Fact]
+    public void CalendarWeek_TodayMovesOnAtMidnightOnAnOpenPage()
+    {
+        var clock = new MidnightClock(new DateTimeOffset(2026, 5, 4, 23, 59, 0, TimeSpan.Zero));
+        var component = Render<CalendarWeek>(parameters => parameters
+            .Add(x => x.WeekStart, new DateOnly(2026, 5, 4))
+            .Add(x => x.Clock, clock)
+            .Add(x => x.Items, Array.Empty<PremiereItem>()));
+        string Marked() => component.Find("[data-day-button][aria-current='date']").GetAttribute("data-day-target")!;
+        Assert.Equal("premiere-day-20260504", Marked());
+
+        clock.Advance(clock.Due);
+
+        component.WaitForAssertion(() => Assert.Equal("premiere-day-20260505", Marked()));
+    }
+
+    private sealed class MidnightClock(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+        private TimerCallback? _callback;
+
+        public TimeSpan Due { get; private set; }
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _callback = callback;
+            Due = dueTime;
+            return new Timer(this);
+        }
+
+        public void Advance(TimeSpan by)
+        {
+            _now += by;
+            _callback!(null);
+        }
+
+        private sealed class Timer(MidnightClock clock) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                clock.Due = dueTime;
+                return true;
+            }
+
+            public void Dispose() { }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
     public void CalendarWeek_GroupsPremieresIntoMatchingDay()
     {
         var items = new[]

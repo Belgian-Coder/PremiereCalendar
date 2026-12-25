@@ -356,7 +356,7 @@ Re-validates every gate and the installed evidence, requires the committed relea
    gh release create v<version> -R Belgian-Coder/PremiereCalendar --target <build commit> --title v<version> --notes-file D:\Projects\PremiereCalendar\docs\releases\<version>.md
    ```
 
-   Do not push the tag by itself first: the tag starts `build.yml`, which skips a tag that already has a published release and otherwise fails, because it does not know the installed baseline parameters.
+   Do not push the tag by itself first: the tag starts `build.yml`, which skips a tag that already has a published release and otherwise builds nothing, because it does not know the installed baseline parameters.
 2. Update the canonical NAS infrastructure documents. This is a separate, explicitly approved step; read the `AGENTS.md` files in `\\NAS\Data\Backups\Infrastructure` first (no deletions, no secrets, no evidence bundles there). Copy `D:\Projects\PremiereCalendar\eng\release\nas-docs\values.example.json` into `<bundle>.private\nas-docs\values.json`, fill it from the real evidence (pending values keep `readyToApply` false), then:
 
 ```powershell

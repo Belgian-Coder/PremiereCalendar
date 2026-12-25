@@ -184,7 +184,7 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
 - **Release.** Follow `docs/Releasing.md`. Its last step publishes a GitHub
   release, which creates the tag `v<version>`; the tag run of `build.yml` then
   skips. Never push the tag by itself: the run cannot know the installed
-  baseline and fails. Tagging and pushing are covered by Standing approval;
+  baseline and builds nothing. Tagging and pushing are covered by Standing approval;
   every existing release gate still applies.
 - **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/PremiereCalendar -f target=all -f mode=package -f version=<x.y.z>`.
   Never use GitHub-hosted runners or add other workflows.

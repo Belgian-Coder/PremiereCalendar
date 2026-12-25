@@ -73,6 +73,9 @@ public static class CalendarExportService
     // A phone calendar shows only the name, so it says what premieres.
     private static string EventName(PremiereItem item) => item.Type switch
     {
+        // An unmatched release can be a later season that is new in this calendar.
+        PremiereItemType.SeriesPremiere when item.SeasonNumber > 1
+            => string.Create(CultureInfo.InvariantCulture, $"{item.Title} (season {item.SeasonNumber} premiere)"),
         PremiereItemType.SeriesPremiere => $"{item.Title} (series premiere)",
         PremiereItemType.SeriesEpisode when item.SeasonNumber is > 0 && item.EpisodeNumber is > 0
             => string.Create(CultureInfo.InvariantCulture, $"{item.Title} S{item.SeasonNumber:00}E{item.EpisodeNumber:00}"),
