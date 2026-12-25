@@ -10,6 +10,74 @@ namespace PremiereCalendar.UnitTests;
 public sealed class ArrIntegrationServiceTests
 {
     [Fact]
+    public async Task GetLibraryAsync_ReadsEachLibraryOnceAndAgainAfterAnAddOrAFewMinutes()
+    {
+        var reads = new List<string>();
+        var down = false;
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            lock (reads) reads.Add(request.RequestUri!.Host + request.RequestUri.PathAndQuery);
+            if (down) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway));
+            return Task.FromResult(request.RequestUri.PathAndQuery switch
+            {
+                "/api/v3/movie" => Json("""[{"tmdbId":550,"imdbId":"tt0137523"}]"""),
+                "/api/v3/series" => Json("""[{"tvdbId":81189,"tmdbId":0}]"""),
+                _ => Json("[]")
+            });
+        });
+        var clock = new SteppedClock();
+        var cache = new ArrLibraryCache(clock);
+        var store = new FakeIntegrationSettingsStore(new IntegrationSettings
+        {
+            Radarr = new RadarrIntegrationSettings { Enabled = true, BaseUrl = "http://radarr.test", ApiKey = "r" },
+            Sonarr = new SonarrIntegrationSettings { Enabled = true, BaseUrl = "http://sonarr.test", ApiKey = "s" }
+        });
+        ArrIntegrationService Service() => new(new HttpClient(handler), store, NullLogger<ArrIntegrationService>.Instance, cache);
+        static PremiereItem Item(PremiereMediaType type, int tmdb, int? tvdb = null, string? imdb = null) =>
+            new() { CanonicalId = "x", MediaType = type, TmdbId = tmdb, TvdbId = tvdb, ImdbId = imdb, Title = "T", PremiereDate = new DateOnly(2026, 5, 1) };
+
+        var library = await Service().GetLibraryAsync();
+
+        Assert.True(library.Contains(Item(PremiereMediaType.Movie, 550)));
+        Assert.True(library.Contains(Item(PremiereMediaType.Movie, 0, imdb: "TT0137523")));
+        Assert.True(library.Contains(Item(PremiereMediaType.Series, 1396, tvdb: 81189)));
+        Assert.False(library.Contains(Item(PremiereMediaType.Series, 550)));
+        Assert.False(library.Contains(Item(PremiereMediaType.Movie, 0)));
+        Assert.Equal(library, await Service().GetLibraryAsync());
+        Assert.Equal(2, reads.Count);
+
+        // An add changes the library of that server only.
+        await Service().AddAsync(Item(PremiereMediaType.Movie, 550), TestContext.Current.CancellationToken);
+        reads.Clear();
+        await Service().GetLibraryAsync();
+        Assert.Equal(["radarr.test/api/v3/movie"], reads);
+
+        // An unreachable server keeps the last list, and is not asked again at once.
+        down = true;
+        clock.Now += TimeSpan.FromMinutes(6);
+        reads.Clear();
+        Assert.True((await Service().GetLibraryAsync()).Contains(Item(PremiereMediaType.Movie, 550)));
+        await Service().GetLibraryAsync();
+        Assert.Equal(2, reads.Count);
+    }
+
+    [Fact]
+    public async Task GetLibraryAsync_AsksNothingWhenTheIntegrationsAreOff()
+    {
+        var handler = new FakeHttpMessageHandler(_ => throw new InvalidOperationException("No request expected."));
+        var service = new ArrIntegrationService(new HttpClient(handler),
+            new FakeIntegrationSettingsStore(new IntegrationSettings()), NullLogger<ArrIntegrationService>.Instance);
+
+        Assert.Equal(ArrLibrary.Empty, await service.GetLibraryAsync());
+    }
+
+    private sealed class SteppedClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
     public async Task AddAsync_PostsRadarrMovieUsingTmdbIdAndStoredParameters()
     {
         JsonNode? postedPayload = null;

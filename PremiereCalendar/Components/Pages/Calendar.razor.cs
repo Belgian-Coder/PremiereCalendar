@@ -27,6 +27,7 @@ public partial class Calendar
     private bool _groupedLoadProgressCacheLoadingState;
     // Replaced on every change, so the week board sees it.
     private ImmutableDictionary<string, ArrAddState> _arrAddStates = ImmutableDictionary<string, ArrAddState>.Empty;
+    private ArrLibrary _arrLibrary = ArrLibrary.Empty;
     private readonly List<ToastMessage> _toasts = [];
     private IReadOnlyList<CacheFreshnessEntry> _cacheFreshness = [];
     // True while the retained freshness entries still describe the previous scope.
@@ -972,6 +973,23 @@ public partial class Calendar
         }
     }
 
+    private async Task UpdateArrLibraryAsync()
+    {
+        var token = _disposeCancellation.Token;
+        try
+        {
+            var library = await ArrIntegrationService.GetLibraryAsync().WaitAsync(token);
+            if (_isDisposed || library == _arrLibrary) return;
+            _arrLibrary = library;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The Sonarr and Radarr marks could not be shown.");
+        }
+    }
+
     private async Task UpdateSimklMarksAsync()
     {
         if (PageServices.GetService<ISimklLibrary>() is not { } library) return;
@@ -1034,8 +1052,9 @@ public partial class Calendar
             return;
         }
 
-        // Not awaited: the calendar never waits for SIMKL.
+        // Not awaited: the calendar never waits for SIMKL, Sonarr or Radarr.
         _ = UpdateSimklMarksAsync();
+        _ = UpdateArrLibraryAsync();
 
         var foregroundLoad = CalendarLoadCoordinator.BeginForegroundLoad();
         var previousCancellation = _loadCancellation;

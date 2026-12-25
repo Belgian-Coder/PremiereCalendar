@@ -69,6 +69,24 @@ public sealed partial class CalendarPageTests
         Assert.NotEqual(Key(PremiereMediaType.Series, "tv:7"), Key(PremiereMediaType.Movie, "movie:7"));
     }
 
+    [Fact]
+    public async Task ATitleThatRadarrAlreadyHasSaysSoWithoutAClick()
+    {
+        var arr = new GatedArrService();
+        var component = RenderTwoMovies(arr);
+        var button = () => component.FindAll(".arr-add-button")[0];
+        Assert.Equal("Add to Radarr", button().TextContent.Trim());
+
+        // The answer arrives after the cards are on the screen, as with a slow server.
+        arr.Library.SetResult(new ArrLibrary(new ArrTitles([1], [], []), ArrTitles.Empty));
+
+        component.WaitForAssertion(() => Assert.Equal("In Radarr", ArrText(component, 0)));
+        Assert.Equal("true", button().GetAttribute("aria-disabled"));
+        await button().ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        Assert.Empty(arr.Calls);
+        Assert.Equal("Add to Radarr", ArrText(component, 1));
+    }
+
     private static string ArrText(IRenderedComponent<PremiereCalendar.Components.Pages.Calendar> component, int index) =>
         component.FindAll(".arr-add-button")[index].TextContent.Trim();
 
@@ -111,6 +129,9 @@ public sealed partial class CalendarPageTests
     private sealed class GatedArrService : IArrIntegrationService
     {
         public List<TaskCompletionSource<ArrAddResult>> Calls { get; } = [];
+        public TaskCompletionSource<ArrLibrary> Library { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ArrLibrary> GetLibraryAsync() => Library.Task;
 
         public Task<ArrAddResult> AddAsync(PremiereItem item, CancellationToken cancellationToken = default)
         {

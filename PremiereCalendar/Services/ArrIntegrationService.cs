@@ -12,12 +12,15 @@ public sealed class ArrIntegrationService : IArrIntegrationService
     private readonly HttpClient _httpClient;
     private readonly IIntegrationSettingsStore _settingsStore;
     private readonly ILogger<ArrIntegrationService> _logger;
+    private readonly ArrLibraryCache _library;
 
     public ArrIntegrationService(
         HttpClient httpClient,
         IIntegrationSettingsStore settingsStore,
-        ILogger<ArrIntegrationService> logger)
+        ILogger<ArrIntegrationService> logger,
+        ArrLibraryCache? library = null)
     {
+        _library = library ?? new ArrLibraryCache(TimeProvider.System);
         _httpClient = httpClient;
         _settingsStore = settingsStore;
         _logger = logger;
@@ -42,6 +45,46 @@ public sealed class ArrIntegrationService : IArrIntegrationService
             return new ArrAddResult(false, false, target, item.Title,
                 $"{name} did not answer in time. Check in {name} whether {item.Title} was added.");
         }
+        finally
+        {
+            _library.Expire(movie ? ArrIntegrationTarget.Radarr : ArrIntegrationTarget.Sonarr);
+        }
+    }
+
+    public async Task<ArrLibrary> GetLibraryAsync()
+    {
+        var settings = await _settingsStore.GetAsync(CancellationToken.None);
+        var movies = TitlesAsync(ArrIntegrationTarget.Radarr, settings.Radarr.Enabled,
+            settings.Radarr.BaseUrl, settings.Radarr.ApiKey, "api/v3/movie");
+        var series = TitlesAsync(ArrIntegrationTarget.Sonarr, settings.Sonarr.Enabled,
+            settings.Sonarr.BaseUrl, settings.Sonarr.ApiKey, "api/v3/series");
+        return new ArrLibrary(await movies, await series);
+    }
+
+    private Task<ArrTitles> TitlesAsync(ArrIntegrationTarget target, bool enabled, string baseUrl, string apiKey, string path)
+    {
+        if (!enabled || string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(apiKey))
+        {
+            return Task.FromResult(ArrTitles.Empty);
+        }
+
+        return _library.GetAsync(target, (baseUrl.Trim(), apiKey.Trim()), async () =>
+        {
+            try
+            {
+                var titles = await GetJsonAsync<List<ArrTitleDto>>(baseUrl, apiKey, path, CancellationToken.None) ?? [];
+                return new ArrTitles(
+                    titles.Select(title => title.TmdbId ?? 0),
+                    titles.Select(title => title.TvdbId ?? 0),
+                    titles.Select(title => title.ImdbId ?? ""));
+            }
+            catch (Exception ex)
+            {
+                // The marks are an extra: without them every card keeps its add button.
+                _logger.LogWarning(ex, "The {Service} library could not be read.", target);
+                return null;
+            }
+        });
     }
 
     internal TimeSpan AddTimeLimit { get; set; } = TimeSpan.FromSeconds(45);
@@ -649,4 +692,6 @@ public sealed class ArrIntegrationService : IArrIntegrationService
     private sealed record RadarrMovieLookupDto(int Id, int TmdbId, string Title);
 
     private sealed record SonarrSeriesLookupDto(int Id, int TvdbId, string Title);
+
+    private sealed record ArrTitleDto(int? TmdbId, int? TvdbId, string? ImdbId);
 }

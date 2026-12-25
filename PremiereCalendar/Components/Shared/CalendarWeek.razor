@@ -70,6 +70,7 @@
                      OnAddToArr="OnAddToArr"
                      ArrAddStates="ArrAddStates"
                      SimklMarks="SimklMarks"
+                     ArrLibrary="ArrLibrary"
                      IsUpdating="IsUpdating"
                      IsEnriching="IsEnriching"
                      IsStillLoading="IsStillLoading"
@@ -114,6 +115,9 @@
 
     [Parameter]
     public SimklMarks SimklMarks { get; set; } = SimklMarks.Empty;
+
+    [Parameter]
+    public ArrLibrary ArrLibrary { get; set; } = ArrLibrary.Empty;
 
     [Parameter]
     public bool IsUpdating { get; set; }
