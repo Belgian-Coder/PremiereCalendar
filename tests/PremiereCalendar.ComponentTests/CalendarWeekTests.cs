@@ -59,6 +59,25 @@ public sealed class CalendarWeekTests : BunitContext
     }
 
     [Fact]
+    public void CalendarWeek_TodaysTabSaysTodayAlsoWhenAnotherDayIsChosen()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var weekStart = CalendarFilters.StartOfWeek(today);
+        var other = today == weekStart ? weekStart.AddDays(1) : weekStart;
+
+        var component = Render<CalendarWeek>(parameters => parameters
+            .Add(x => x.WeekStart, weekStart)
+            .Add(x => x.SelectedDay, other)
+            .Add(x => x.Items, Array.Empty<PremiereItem>()));
+
+        var marked = Assert.Single(component.FindAll("[data-day-button][aria-current='date']"));
+        Assert.Equal($"premiere-day-{today:yyyyMMdd}", marked.GetAttribute("data-day-target"));
+        Assert.Equal("false", marked.GetAttribute("aria-selected"));
+        Assert.Equal("Today", marked.QuerySelector(".day-jump-main span")!.TextContent);
+        Assert.Single(component.FindAll(".day-jump-main span"), span => span.TextContent == "Today");
+    }
+
+    [Fact]
     public void CalendarWeek_GroupsPremieresIntoMatchingDay()
     {
         var items = new[]

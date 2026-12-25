@@ -35,12 +35,13 @@
                             data-day-target="@DayElementId(day)"
                             title="@DayButtonTitle(day)"
                             aria-selected="@AriaSelected(day)"
+                            aria-current="@(IsToday(day) ? "date" : null)"
                             tabindex="@DayTabIndex(day)"
                             aria-controls="@ControlledPanelId(day)"
                             @onkeydown="args => OnDayKeyDown(args, day)"
                             @onclick="() => SelectDay(day)">
                         <span class="day-jump-main">
-                            <span>@day.ToString("ddd", CultureInfo.CurrentCulture)</span>
+                            <span>@(IsToday(day) ? "Today" : day.ToString("ddd", CultureInfo.CurrentCulture))</span>
                             <span>@day.ToString("dd MMM", CultureInfo.CurrentCulture)</span>
                         </span>
                         <small class="day-jump-count">
@@ -365,6 +366,8 @@
     {
         return day == _selectedDay ? "day-jump-link active" : "day-jump-link";
     }
+
+    private static bool IsToday(DateOnly day) => day == DateOnly.FromDateTime(DateTime.Today);
 
     private string AriaSelected(DateOnly day)
     {
