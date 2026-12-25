@@ -1,11 +1,33 @@
 using Bunit;
 using PremiereCalendar.Components.Shared;
 using PremiereCalendar.Models;
+using PremiereCalendar.Services;
 
 namespace PremiereCalendar.ComponentTests;
 
 public sealed class PremiereCardTests : BunitContext
 {
+    [Fact]
+    public void CalendarDayHandsEachCardItsOwnSimklStatus()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var listed = new PremiereItem { CanonicalId = "movie:5", Title = "Listed", MediaType = PremiereMediaType.Movie, TmdbId = 5, PremiereDate = new(2026, 5, 1) };
+        var other = new PremiereItem { CanonicalId = "movie:6", Title = "Other", MediaType = PremiereMediaType.Movie, TmdbId = 6, PremiereDate = new(2026, 5, 1) };
+        var unverified = new PremiereItem { CanonicalId = "movie:7", Title = "Unverified", MediaType = PremiereMediaType.Movie, TmdbId = 7, PremiereDate = new(2026, 5, 1), VerificationState = PremiereVerificationState.Unverified };
+        var marks = new SimklMarks([
+            new SimklEntry("movies", 1, 5, null, true, "plantowatch"),
+            new SimklEntry("movies", 2, 7, null, true, "watching")]);
+
+        var component = Render<CalendarDay>(parameters => parameters
+            .Add(x => x.Day, new DateOnly(2026, 5, 1))
+            .Add(x => x.Items, [listed, other, unverified])
+            .Add(x => x.SimklMarks, marks));
+
+        Assert.Equal(
+            ["SIMKL: Plan to watch", "SIMKL: Watching"],
+            component.FindAll(".simkl-badge").Select(badge => badge.TextContent));
+    }
+
     [Fact]
     public void TheSimklStatusAppearsWhenItArrivesAfterTheFirstRender()
     {
