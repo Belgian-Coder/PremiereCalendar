@@ -16,7 +16,12 @@ public interface ISimklLibrary
 
     /// <summary>Syncs when due and returns the current marks: the same instance while nothing changed.</summary>
     Task<SimklMarks> RefreshAsync();
+
+    /// <summary>How the syncs of the saved account went, or null before the first try. Never throws except on cancellation.</summary>
+    Task<SimklSyncStatus?> ReadStatusAsync(CancellationToken cancellationToken);
 }
+
+public sealed record SimklSyncStatus(bool Failed, DateTimeOffset? LastSyncedUtc);
 
 /// <summary>Which titles are on the user's SIMKL list. Immutable: a changed list is a new instance.</summary>
 public sealed class SimklMarks
@@ -70,7 +75,8 @@ internal sealed record SimklLibraryState(
     int Failures = 0,
     string? ActivitiesAll = null,
     string? Removed = null,
-    SimklEntry[]? Entries = null);
+    SimklEntry[]? Entries = null,
+    DateTimeOffset? SyncedUtc = null);
 
 public sealed class SimklLibraryService(
     IHttpClientFactory clients,
@@ -108,6 +114,23 @@ public sealed class SimklLibraryService(
         }
     }
 
+    public async Task<SimklSyncStatus?> ReadStatusAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var settings = await ConfiguredSettingsAsync(cancellationToken);
+            if (settings is null) return null;
+            var owner = Owner(settings);
+            var state = (_snapshot ?? await LoadAsync(owner, cancellationToken)).State;
+            return state.Owner == owner && state.CheckedUtc is not null ? new(state.Failures > 0, state.SyncedUtc) : null;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The SIMKL sync status could not be read.");
+            return null;
+        }
+    }
+
     public async Task<SimklMarks> RefreshAsync()
     {
         // Shared by every open page, so no page's cancellation ends it; the HTTP client has the deadline.
@@ -135,7 +158,7 @@ public sealed class SimklLibraryService(
             var synced = await SyncAsync(state, settings);
             var next = synced is null
                 ? state with { CheckedUtc = now, Failures = state.Failures + 1 }
-                : synced with { CheckedUtc = now, Failures = 0 };
+                : synced with { CheckedUtc = now, Failures = 0, SyncedUtc = now };
             if (synced is not null && !(synced.Entries ?? []).SequenceEqual(state.Entries ?? []))
                 marks = new SimklMarks(synced.Entries ?? []);
             _snapshot = new(next, marks);

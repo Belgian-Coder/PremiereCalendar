@@ -669,6 +669,58 @@ public sealed partial class SettingsPageTests : BunitContext
         });
     }
 
+    [Fact]
+    public async Task SettingsPage_ShowsAFailedSimklSyncUntilSimklIsConnectedAgain()
+    {
+        var store = RegisterStoreWithStoredSecretsAndSimkl(out _);
+        store.Settings.Sources.Simkl.MinimumActivityCheckMinutes = 0;
+        var simklAccount = new FakeSimklAccount();
+        var library = new SimklLibraryService(simklAccount, store, new InMemoryAppStateStore(),
+            Microsoft.Extensions.Options.Options.Create(new SimklOptions()), TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SimklLibraryService>.Instance);
+        Services.AddSingleton<ISimklLibrary>(library);
+        await library.RefreshAsync();
+        simklAccount.Refuses = true;
+        await library.RefreshAsync();
+
+        var component = RenderSettings();
+
+        component.WaitForAssertion(() =>
+        {
+            Assert.Equal("Sync failed", component.Find("[data-testid='simkl-auth-status']").TextContent.Trim());
+            var sync = component.Find("[data-testid='simkl-sync']").TextContent;
+            Assert.Contains("The last sync with SIMKL failed", sync);
+            Assert.Contains("Last successful sync: ", sync);
+            Assert.Contains("click Reconnect SIMKL", sync);
+        });
+
+        component.Find("button[aria-label='Reconnect SIMKL']").Click();
+        component.WaitForElement("button[aria-label='I authorized SIMKL - save token']").Click();
+
+        // The failure belongs to the old token.
+        component.WaitForAssertion(() =>
+        {
+            Assert.Equal("returned-token", store.Settings.Sources.Simkl.AccessToken);
+            Assert.Equal("Connected", component.Find("[data-testid='simkl-auth-status']").TextContent.Trim());
+            Assert.Empty(component.FindAll("[data-testid='simkl-sync']"));
+        });
+    }
+
+    private sealed class FakeSimklAccount : HttpMessageHandler, IHttpClientFactory
+    {
+        public bool Refuses { get; set; }
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false) { BaseAddress = new Uri("https://api.simkl.com/") };
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(Refuses
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized)
+                : new HttpResponseMessage
+                {
+                    Content = new StringContent(request.RequestUri!.AbsolutePath == "/sync/activities" ? """{"all":"2026-05-01"}""" : "{}")
+                });
+    }
+
     private FakeIntegrationSettingsStore RegisterStoreWithStoredSecretsAndSimkl(out FakeSimklClient simkl)
     {
         var store = new FakeIntegrationSettingsStore { Settings = SettingsWithStoredSecrets() };
