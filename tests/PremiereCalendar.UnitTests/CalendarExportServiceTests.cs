@@ -18,6 +18,20 @@ public sealed class CalendarExportServiceTests
         Assert.Contains("DESCRIPTION:line 1\\nline 2", ics);
     }
 
+    [Theory]
+    [InlineData(PremiereItemType.MovieFirstRelease, null, null, "SUMMARY:Show")]
+    [InlineData(PremiereItemType.SeriesPremiere, 1, 1, "SUMMARY:Show (series premiere)")]
+    [InlineData(PremiereItemType.SeriesEpisode, 2, 1, "SUMMARY:Show S02E01")]
+    [InlineData(PremiereItemType.SeriesEpisode, null, null, "SUMMARY:Show (new episode)")]
+    public void IcsNamesWhatPremieresAndWhere(PremiereItemType type, int? season, int? episode, string summary)
+    {
+        var item = Item("Show") with { Type = type, SeasonNumber = season, EpisodeNumber = episode, SourceNames = ["Netflix", "HBO"] };
+        var ics = CalendarExportService.ToIcs([item]);
+
+        Assert.Contains(summary + "\r\n", ics);
+        Assert.Contains("DESCRIPTION:Source: Netflix\\, HBO\\nline 1", ics);
+    }
+
     [Fact]
     public void IcsBreaksLongLinesWithoutCuttingALetter()
     {

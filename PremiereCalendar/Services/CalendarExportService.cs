@@ -24,7 +24,7 @@ public static class CalendarExportService
                 .Append(stamp.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)).Append("\r\nDTSTART;VALUE=DATE:")
                 .Append(item.PremiereDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture)).Append("\r\nDTEND;VALUE=DATE:")
                 .Append(item.PremiereDate.AddDays(1).ToString("yyyyMMdd", CultureInfo.InvariantCulture)).Append("\r\nSUMMARY:")
-                .Append(IcsEscape(item.Title)).Append("\r\nDESCRIPTION:").Append(IcsEscape(Description(item))).Append("\r\nEND:VEVENT\r\n");
+                .Append(IcsEscape(EventName(item))).Append("\r\nDESCRIPTION:").Append(IcsEscape(Description(item))).Append("\r\nEND:VEVENT\r\n");
         }
         return FoldLines(sb.Append("END:VCALENDAR\r\n").ToString());
     }
@@ -70,7 +70,22 @@ public static class CalendarExportService
         return result.ToString();
     }
 
-    private static string Description(PremiereItem item) => string.Join("\n", new[] { item.Overview, item.TmdbUrl ?? item.ExternalUrl }.Where(static x => !string.IsNullOrWhiteSpace(x)));
+    // A phone calendar shows only the name, so it says what premieres.
+    private static string EventName(PremiereItem item) => item.Type switch
+    {
+        PremiereItemType.SeriesPremiere => $"{item.Title} (series premiere)",
+        PremiereItemType.SeriesEpisode when item.SeasonNumber is > 0 && item.EpisodeNumber is > 0
+            => string.Create(CultureInfo.InvariantCulture, $"{item.Title} S{item.SeasonNumber:00}E{item.EpisodeNumber:00}"),
+        PremiereItemType.SeriesEpisode => $"{item.Title} (new episode)",
+        _ => item.Title
+    };
+
+    private static string Description(PremiereItem item) => string.Join("\n", new[]
+    {
+        item.SourceNames.Length > 0 ? $"Source: {string.Join(", ", item.SourceNames)}" : null,
+        item.Overview,
+        item.TmdbUrl ?? item.ExternalUrl
+    }.Where(static x => !string.IsNullOrWhiteSpace(x)));
     private static string Csv(string value)
     {
         var safeValue = NeutralizeFormulas(value);
