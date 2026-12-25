@@ -379,7 +379,7 @@ public sealed class PremiereCardTests : BunitContext
             .Add(x => x.OnAddToArr, _ => { clicks++; }));
 
         var button = component.Find(".arr-add-button.sonarr");
-        Assert.Equal("No TVDB number yet", button.TextContent.Trim());
+        Assert.Equal("Sonarr can't add this yet", button.TextContent.Trim());
         Assert.Equal("true", button.GetAttribute("aria-disabled"));
         button.Click();
         Assert.Equal(0, clicks);
