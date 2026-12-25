@@ -378,8 +378,9 @@
     // A page left open overnight must not keep calling yesterday "Today".
     private TimeSpan UntilTomorrow()
     {
-        var now = Clock.GetLocalNow().DateTime;
-        return now.Date.AddDays(1) - now + TimeSpan.FromSeconds(1);
+        // Through UTC: the day of a clock change is not 24 hours long.
+        var midnight = DateTime.SpecifyKind(Clock.GetLocalNow().Date.AddDays(1), DateTimeKind.Unspecified);
+        return TimeZoneInfo.ConvertTimeToUtc(midnight, Clock.LocalTimeZone) - Clock.GetUtcNow().UtcDateTime + TimeSpan.FromSeconds(1);
     }
 
     protected override void OnInitialized() =>

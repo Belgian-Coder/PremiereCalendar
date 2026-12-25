@@ -93,14 +93,27 @@ public sealed class CalendarWeekTests : BunitContext
         component.WaitForAssertion(() => Assert.Equal("premiere-day-20260505", Marked()));
     }
 
-    private sealed class MidnightClock(DateTimeOffset start) : TimeProvider
+    [Fact]
+    public void CalendarWeek_WaitsTheShorterDayOfTheSpringClockChange()
+    {
+        var clock = new MidnightClock(new DateTimeOffset(2027, 3, 28, 0, 0, 0, TimeSpan.FromHours(1)),
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Brussels"));
+        Render<CalendarWeek>(parameters => parameters
+            .Add(x => x.WeekStart, new DateOnly(2027, 3, 22))
+            .Add(x => x.Clock, clock)
+            .Add(x => x.Items, Array.Empty<PremiereItem>()));
+
+        Assert.Equal(TimeSpan.FromHours(23) + TimeSpan.FromSeconds(1), clock.Due);
+    }
+
+    private sealed class MidnightClock(DateTimeOffset start, TimeZoneInfo? zone = null) : TimeProvider
     {
         private DateTimeOffset _now = start;
         private TimerCallback? _callback;
 
         public TimeSpan Due { get; private set; }
 
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+        public override TimeZoneInfo LocalTimeZone => zone ?? TimeZoneInfo.Utc;
 
         public override DateTimeOffset GetUtcNow() => _now;
 
