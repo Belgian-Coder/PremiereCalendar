@@ -1623,11 +1623,11 @@ public sealed partial class SettingsPageTests : BunitContext
         {
             var routes = component.Find("[aria-label='Latest synced calendar routes']");
             Assert.Contains("All", routes.TextContent);
-            Assert.Contains("/?week=2026-05-04&day=2026-05-04", routes.TextContent);
+            Assert.Contains("Week of 4 May, no filters", routes.TextContent);
             Assert.Contains("Movies", routes.TextContent);
-            Assert.Contains("/movies?week=2026-05-11&day=2026-05-12", routes.TextContent);
+            Assert.Contains("Week of 11 May, no filters", routes.TextContent);
             Assert.Contains("Series", routes.TextContent);
-            Assert.Contains("/series?week=2026-05-04&day=2026-05-05", routes.TextContent);
+            Assert.DoesNotContain("?week=", routes.TextContent);
         });
     }
 
@@ -1698,12 +1698,41 @@ public sealed partial class SettingsPageTests : BunitContext
             Assert.Contains("Office PC", livingRoomCard.TextContent);
             Assert.Contains("me", livingRoomCard.TextContent);
             Assert.Contains("Kitchen tablet", livingRoomCard.TextContent);
-            Assert.Contains("/?week=2026-05-04&day=2026-05-04", livingRoomCard.TextContent);
-            Assert.Contains("/series?week=2026-05-04&day=2026-05-05", livingRoomCard.TextContent);
+            Assert.Contains("Week of 4 May, no filters", livingRoomCard.TextContent);
+            Assert.DoesNotContain("?week=", groups.TextContent);
             Assert.Contains("Bedroom", groups.TextContent);
             Assert.Contains("Bedroom TV", bedroomCard.TextContent);
-            Assert.Contains("/movies?week=2026-05-11&day=2026-05-12", bedroomCard.TextContent);
+            Assert.Contains("Week of 11 May, no filters", bedroomCard.TextContent);
             Assert.DoesNotContain("Kitchen tablet", bedroomCard.TextContent);
+        });
+    }
+
+    [Theory]
+    [InlineData("movies", "/movies?week=2026-08-10&day=2026-08-10&movieLang=en,nl&movieRuntimeMin=45",
+        "Week of 10 Aug · language EN, NL · runtime from 45 min")]
+    [InlineData("series", "/series?week=2026-08-10&seriesLang=nl&utm_source=mail",
+        "Week of 10 Aug · language NL")]
+    [InlineData("all", "/?week=2026-08-10&seriesLang=all&movieLang=fr&movieRuntimeMin=0",
+        "Week of 10 Aug · Movie language FR")]
+    [InlineData("all", "/", "Current week, no filters")]
+    public void SettingsPage_DescribesASyncedViewInsteadOfItsAddress(string route, string url, string expected)
+    {
+        _viewSyncService.Overview = new ViewSyncOverview(
+            new ViewSyncDevice("device-a", "Office PC", true, "group-a", DateTimeOffset.Parse("2026-05-10T10:00:00Z")),
+            [new ViewSyncGroup("group-a", "Living room", DateTimeOffset.Parse("2026-05-10T09:00:00Z"))],
+            [new ViewSyncDevice("device-a", "Office PC", true, "group-a", DateTimeOffset.Parse("2026-05-10T10:00:00Z"))],
+            null,
+            [new ViewSyncGroupState("group-a", route, url, 1, DateTimeOffset.Parse("2026-05-10T10:01:00Z"), "device-a", "Office PC")]);
+        UseSettingsFakes();
+
+        var component = RenderSettings();
+
+        component.WaitForAssertion(() =>
+        {
+            var line = Assert.Single(component.FindAll(".view-sync-route-row span:not(.muted)"));
+            Assert.Equal(expected, line.TextContent);
+            Assert.Contains("Groups and synced views", component.Markup);
+            Assert.Contains("By Office PC", component.Markup);
         });
     }
 

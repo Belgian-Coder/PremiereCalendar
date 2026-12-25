@@ -156,8 +156,8 @@
                             {
                                 <section class="view-sync-groups" aria-label="View sync groups">
                                     <div class="view-sync-groups-heading">
-                                        <strong>Groups and synced URLs</strong>
-                                        <small>Devices in the same group follow that group's latest calendar URLs.</small>
+                                        <strong>Groups and synced views</strong>
+                                        <small>Devices in the same group follow that group's latest calendar views.</small>
                                     </div>
                                     @foreach (var groupOverview in _viewSyncGroupOverviews)
                                     {
@@ -211,7 +211,7 @@
                                                         <strong>@route.Label</strong>
                                                         @if (route.State is { } state)
                                                         {
-                                                            <span>@state.RelativeUrl</span>
+                                                            <span>@Calendar.DescribeSyncedView(Navigation, state.RelativeUrl)</span>
                                                             <small>By @state.UpdatedByDeviceName · @FormatViewSyncLastSeen(state.UpdatedUtc)</small>
                                                         }
                                                         else
