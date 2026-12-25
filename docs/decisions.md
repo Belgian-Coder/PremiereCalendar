@@ -39,3 +39,9 @@ Rejected: clearing the choice. Look again if the servers offer stable profile na
 Decided: touch icon from the favicon drawing, web app manifest with standalone display, default iOS status bar (content stays below it).
 Why: a saved page had a screenshot as icon. Rejected: a full-screen status bar and a service worker (more layout work, no offline use for a server app).
 Look again: when a saved app behaves differently from Safari on a real iPhone.
+
+## Cards read the Sonarr and Radarr library as a whole (2026-12-25)
+
+Decided: one library request per server, kept in memory for five minutes; the page never waits for it.
+Why: one request per card would be slow. Rejected: storing the list in the database. So a removed title can show as present for five minutes.
+Look again: when a library is so large that the read is slow on the server.

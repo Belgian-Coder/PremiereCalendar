@@ -106,6 +106,8 @@ Series cards use Sonarr. Sonarr is TVDB-based, so the app uses the card's enrich
 
 Each integration has a `Tag on add` setting. The default is `import`. If the configured tag is not present in Sonarr/Radarr, the app creates it through the target app's tag API and includes that tag ID in the add payload. If the field is empty, the app does not call the tag API and sends no tag.
 
+A title that the server already has shows `In Radarr` or `In Sonarr` from the start. The app reads each library once, keeps it for five minutes, and reads it again after an add. The calendar never waits for it, and an unreachable server leaves the add button as it was.
+
 Add results are shown in a top-right toast notification and disappear automatically after three seconds. Existing Sonarr/Radarr entries are reported as already present rather than added again.
 
 ## Cache Layers
