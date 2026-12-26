@@ -110,6 +110,7 @@ See [Docker and PostgreSQL](docs/DockerAndPostgres.md) for production Compose, m
 | Open More | Press Ctrl+K, or Cmd+K on macOS |
 | Close More | Press Escape |
 | Copy the current filtered view | Open More and click Copy view link |
+| Hide a title you are not interested in | Choose Hide on its card; bring it back under More, Hidden titles |
 | Export visible premieres | Open More and choose ICS, CSV, or JSON |
 | Follow premieres in a phone calendar | Open More and choose Subscribe in calendar, or copy the calendar address (`/calendar.ics`) |
 | Fit more cards on screen | Open More and choose Use compact cards |

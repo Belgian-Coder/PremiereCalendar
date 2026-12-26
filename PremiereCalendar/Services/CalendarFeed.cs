@@ -11,7 +11,8 @@ public static class CalendarFeed
     private const int Weeks = 9;
 
     /// <summary>Returns null while the current week is not saved yet.</summary>
-    public static async Task<string?> BuildAsync(IPremiereService premieres, TimeProvider timeProvider, CancellationToken cancellationToken)
+    public static async Task<string?> BuildAsync(
+        IPremiereService premieres, IReadOnlyList<HiddenTitle> hidden, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var filters = CalendarFilters.CreateDefault();
         var firstWeek = CalendarFilters.StartOfWeek(DateOnly.FromDateTime(timeProvider.GetLocalNow().DateTime));
@@ -29,7 +30,9 @@ public static class CalendarFeed
         }
 
         // One event for each title or episode: a calendar app drops or doubles events that share an identifier.
+        var hiddenKeys = hidden.Select(title => title.Key).ToHashSet(StringComparer.Ordinal);
         var events = items
+            .Where(item => !hiddenKeys.Contains(HiddenTitleService.KeyFor(item)))
             .OrderBy(item => item.PremiereDate)
             .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
             .DistinctBy(item => string.IsNullOrWhiteSpace(item.CanonicalId) ? $"{item.MediaType}:{item.TmdbId}:{item.PremiereDate:yyyyMMdd}" : item.CanonicalId);

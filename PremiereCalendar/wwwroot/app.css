@@ -288,6 +288,50 @@ html[data-density="comfortable"] .premiere-card {
     font-weight: 700;
 }
 
+.links .card-hide {
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.links .card-hide:hover {
+    border-color: var(--teal);
+    color: var(--teal-strong);
+}
+
+.command-palette-hidden {
+    grid-column: 1 / -1;
+}
+
+.command-palette-hidden > summary {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+
+.command-palette-hidden > summary::after {
+    content: "\25BE";
+    margin-left: auto;
+}
+
+.command-palette-hidden .preset-list li {
+    justify-content: space-between;
+    align-items: center;
+    padding-left: 0.55rem;
+}
+
+.hidden-title-name {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
 a.command-palette-item {
     display: flex;
     align-items: center;

@@ -54,6 +54,21 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task ImportingAnOlderBackupKeepsTheTitlesHiddenHere()
+    {
+        var store = new FakeStateStore();
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), store, TimeProvider.System);
+        await store.SetValueAsync("Calendar.Other", "x", CancellationToken.None);
+        var older = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        const string hidden = "[{\"key\":\"movie:1\",\"name\":\"Unwanted\"}]";
+        await store.SetValueAsync(HiddenTitleService.StorageKey, hidden, CancellationToken.None);
+
+        await service.ImportAsync(older, CancellationToken.None);
+
+        Assert.Equal(hidden, await store.GetValueAsync(HiddenTitleService.StorageKey, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ARedactedExportLeavesOutAPasswordInAnAddress()
     {
         var settings = SettingsWithSecrets();

@@ -144,6 +144,11 @@
             }
 
             <a href="@BuildYouTubeTrailerSearchUrl(Item.Title)" target="_blank" rel="noopener noreferrer">YouTube search</a>
+
+            @if (OnHide.HasDelegate)
+            {
+                <button type="button" class="card-hide" title="@($"Hide {Item.Title} from the calendar")" @onclick="() => OnHide.InvokeAsync(Item)">Hide</button>
+            }
         </div>
 
         <details class="card-details" data-details-loaded="@_isDetailsLoaded.ToString().ToLowerInvariant()">
@@ -351,6 +356,9 @@
 
     [Parameter]
     public EventCallback<PremiereItem> OnAddToArr { get; set; }
+
+    [Parameter]
+    public EventCallback<PremiereItem> OnHide { get; set; }
 
     [Parameter]
     public ArrAddState ArrState { get; set; }

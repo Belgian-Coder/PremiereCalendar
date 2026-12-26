@@ -70,6 +70,7 @@
                      LoadBatchSize="ItemsPerDayBatch"
                      IntegrationSettings="IntegrationSettings"
                      OnAddToArr="OnAddToArr"
+                     OnHide="OnHide"
                      ArrAddStates="ArrAddStates"
                      SimklMarks="SimklMarks"
                      ArrLibrary="ArrLibrary"
@@ -116,6 +117,9 @@
 
     [Parameter]
     public EventCallback<PremiereItem> OnAddToArr { get; set; }
+
+    [Parameter]
+    public EventCallback<PremiereItem> OnHide { get; set; }
 
     [Parameter]
     public IReadOnlyDictionary<string, ArrAddState> ArrAddStates { get; set; } = ImmutableDictionary<string, ArrAddState>.Empty;

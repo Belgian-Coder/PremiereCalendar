@@ -16,6 +16,7 @@
 @inject IViewSyncService ViewSyncService
 @inject ICalendarCacheMaintenance CalendarCacheMaintenance
 @inject CalendarPresetService CalendarPresetService
+@inject HiddenTitleService HiddenTitleService
 @inject CalendarVisitChangeService CalendarVisitChangeService
 @inject Microsoft.Extensions.Options.IOptions<PremiereCalendar.Options.CalendarLoadOptions> CalendarLoadOptions
 @inject NavigationManager Navigation
@@ -130,6 +131,21 @@
                         </button>
                     </div>
                 </div>
+                @if (_hiddenTitles.Count > 0)
+                {
+                    <details class="command-palette-hidden">
+                        <summary class="command-palette-item">Hidden titles (@_hiddenTitles.Count)</summary>
+                        <ul class="preset-list">
+                            @foreach (var title in _hiddenTitles)
+                            {
+                                <li @key="title.Key">
+                                    <span class="hidden-title-name">@title.Name</span>
+                                    <button type="button" class="command-palette-item" aria-label="@($"Show {title.Name} again")" @onclick="() => ShowTitleAgainAsync(title)">Show again</button>
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                }
                 <button type="button" class="command-palette-item palette-in-toolbar" @onclick="QuickRefreshFromCommandPaletteAsync">Update week</button>
                 <button type="button" class="command-palette-item" @onclick="FullRefreshFromCommandPaletteAsync">Refresh sources</button>
                 @if (HasQueryProgressEntries())
@@ -355,6 +371,7 @@
                       OnAdjacentCalendarDayRequested="NavigateToCalendarDayAsync"
                       IntegrationSettings="_integrationSettings"
                       OnAddToArr="AddToArrAsync"
+                      OnHide="HideTitleAsync"
                       ArrAddStates="_arrAddStates"
                       ArrLibrary="_arrLibrary"
                       SimklMarks="_simklMarks"

@@ -235,6 +235,7 @@ public sealed class CalendarPageDiagnosticsTests
             Context.Services.AddSingleton<IAppStateStore, InMemoryAppStateStore>();
             Context.Services.AddSingleton(TimeProvider.System);
             Context.Services.AddSingleton<CalendarPresetService>();
+            Context.Services.AddSingleton<HiddenTitleService>();
             Context.Services.AddSingleton<CalendarVisitChangeService>();
             Context.Services.Configure<CalendarLoadOptions>(options =>
             {

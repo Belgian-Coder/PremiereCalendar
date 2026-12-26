@@ -57,3 +57,9 @@ Look again: when the day tabs change.
 Decided: `/calendar.ics` lists the saved weeks with the default filters and never calls a provider; it answers 503 while the current week is not saved.
 Why: a phone asks unattended, and an empty answer would remove its events. Rejected: loading on request (slow, unbounded provider work) and per-person feeds (not asked).
 Look again: when the warm-up stops covering the coming weeks.
+
+## One household list of hidden titles (2026-12-26)
+
+Decided: `Hide` removes a movie or a whole series for everyone, kept in app state and listed under `More`.
+Why: the household sees the same unwanted premieres. Rejected: a list per device or browser (hides again on each device) and syncing to SIMKL (not asked).
+Look again: when someone wants their own list.

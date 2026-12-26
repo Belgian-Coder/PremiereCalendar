@@ -24,6 +24,41 @@ public sealed partial class CalendarPageTests
         parent.QuerySelectorAll("button").Single(button => button.TextContent.Trim() == text);
 
     [Fact]
+    public async Task States_AHiddenTitleStaysAwayUntilItIsShownAgain()
+    {
+        var service = new FakePremiereService
+        {
+            Items =
+            [
+                new PremiereItem
+                {
+                    CanonicalId = "movie:1", Type = PremiereItemType.MovieFirstRelease, MediaType = PremiereMediaType.Movie,
+                    TmdbId = 1, Title = "Unwanted Film", PremiereDate = new DateOnly(2026, 5, 4),
+                    OriginalLanguage = "en", RuntimeMinutes = 100
+                }
+            ]
+        };
+        var component = RenderStates(service, "/movies?week=2026-05-04");
+        component.WaitForAssertion(() => Assert.Single(component.FindAll("[data-canonical-id='movie:1']")));
+
+        component.Find("button.card-hide").Click();
+
+        component.WaitForAssertion(() => Assert.Empty(component.FindAll("[data-canonical-id='movie:1']")));
+        var titles = Services.GetRequiredService<HiddenTitleService>();
+        Assert.Equal("Unwanted Film", Assert.Single(await titles.GetAsync(CancellationToken.None)).Name);
+        // A new visit of the page reads the saved list, so the title stays away.
+        var again = Render<PremiereCalendar.Components.Pages.Calendar>();
+        again.WaitForAssertion(() => Assert.Empty(again.FindAll("[data-canonical-id='movie:1']")));
+
+        again.Find("button[data-command-palette-toggle]").Click();
+        again.WaitForAssertion(() => again.Find("button[aria-label='Show Unwanted Film again']"));
+        again.Find("button[aria-label='Show Unwanted Film again']").Click();
+
+        again.WaitForAssertion(() => Assert.Single(again.FindAll("[data-canonical-id='movie:1']")));
+        Assert.Empty(await titles.GetAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public void States_FilteredEmptyDayOffersTheFilters()
     {
         var component = RenderStates(new FakePremiereService { Items = [] }, FilteredUrl);

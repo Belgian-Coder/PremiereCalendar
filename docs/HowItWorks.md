@@ -185,6 +185,8 @@ The top-bar lightbulb toggles light and dark themes. The selected theme is store
 
 The More panel also stores the comfortable/compact card choice in browser local storage as `premiere-calendar:density`. Compact mode keeps the title, metadata, primary score, sources, and links visible while collapsing descriptions, genre chips, enrichment, and provenance for faster desktop scanning.
 
+`Hide` on a card keeps a movie, or a whole series, out of the week, the exports and `/calendar.ics`. The household shares one list (app state `Calendar.HiddenTitles`, part of the settings backup); `More`, `Hidden titles` shows it and brings titles back. Nothing is sent to SIMKL or another service.
+
 Copy view link uses the current canonical route and query. ICS, CSV, and JSON exports are generated from the page's already-filtered `_visibleItems` collection and downloaded by the browser; no external provider calls or cache refreshes occur during export.
 
 `/calendar.ics` is the address a phone calendar subscribes to. It lists this week and the next eight, with the default filters, from saved weeks only: a request never calls a provider. While the current week is not saved it answers 503, so the phone keeps the events it has. There are no accounts: anyone who can open the app can read it.

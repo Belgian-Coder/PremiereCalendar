@@ -99,6 +99,7 @@
                               ImageCacheVersion="@ImageCacheVersion"
                               IntegrationSettings="IntegrationSettings"
                               OnAddToArr="OnAddToArr"
+                              OnHide="OnHide"
                               ArrState="ArrStateFor(item)"
                               SimklStatus="@SimklMarks.For(item)" />
             }
@@ -122,6 +123,7 @@
                                       ImageCacheVersion="@ImageCacheVersion"
                                       IntegrationSettings="IntegrationSettings"
                                       OnAddToArr="OnAddToArr"
+                                      OnHide="OnHide"
                                       ArrState="ArrStateFor(item)"
                                       SimklStatus="@SimklMarks.For(item)" />
                     }
@@ -183,6 +185,9 @@
 
     [Parameter]
     public EventCallback<PremiereItem> OnAddToArr { get; set; }
+
+    [Parameter]
+    public EventCallback<PremiereItem> OnHide { get; set; }
 
     [Parameter]
     public IReadOnlyDictionary<string, ArrAddState> ArrAddStates { get; set; } = ImmutableDictionary<string, ArrAddState>.Empty;

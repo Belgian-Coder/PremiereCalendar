@@ -18,6 +18,8 @@ public partial class Calendar
     private FilterCatalog _filterCatalog = new();
     private IReadOnlyList<PremiereItem> _items = [];
     private IReadOnlyList<PremiereItem> _visibleItems = [];
+    private IReadOnlyList<HiddenTitle> _hiddenTitles = [];
+    private HashSet<string> _hiddenKeys = [];
     private bool _preserveStreamedItemOrder;
     private IntegrationSettings _integrationSettings = new();
     private readonly List<LoadProgressEntry> _loadProgress = [];
@@ -217,6 +219,7 @@ public partial class Calendar
         _locationMode = _pageMode = ResolvePageMode();
         ApplyQueryParameters();
         ApplyPageMode();
+        await LoadHiddenTitlesAsync();
         RecalculateVisibleItems();
         Navigation.LocationChanged += OnLocationChanged;
         ViewSyncService.StateChanged += OnViewSyncStateChanged;
@@ -2024,6 +2027,7 @@ public partial class Calendar
         bool retainMissingItems = false)
     {
         var items = SourceProgressFilteredItems();
+        if (_hiddenKeys.Count > 0) items = items.Where(item => !IsHidden(item)).ToArray();
         var nextItems = PremiereFilter.Apply(items, _filters);
         _preserveStreamedItemOrder = preserveCurrentOrder;
         if (!preserveCurrentOrder || _visibleItems.Count == 0)
@@ -2075,7 +2079,7 @@ public partial class Calendar
                     reconciled.Add(updatedItem);
                 }
             }
-            else if (retainMissingItems)
+            else if (retainMissingItems && !IsHidden(visibleItem))
             {
                 // Provider progress is not guaranteed to be a cumulative snapshot. Once a card has
                 // been shown during this load, retain it so a temporary omission cannot blank or
@@ -2477,8 +2481,13 @@ public partial class Calendar
     {
         _isCommandPaletteOpen = !_isCommandPaletteOpen;
         _deletedPreset = null;
-        // Another device can have saved or deleted presets since this page read them.
-        if (_isCommandPaletteOpen) await LoadPresetsAsync();
+        // Another device can have saved or deleted presets, or hidden titles, since this page read them.
+        if (_isCommandPaletteOpen)
+        {
+            await LoadPresetsAsync();
+            await LoadHiddenTitlesAsync();
+            RecalculateVisibleItems(preserveCurrentOrder: true, retainMissingItems: _isLoading);
+        }
     }
 
     private void CloseCommandPalette()
@@ -2690,6 +2699,52 @@ public partial class Calendar
         {
             _filterPresets = [];
         }
+    }
+
+    private bool IsHidden(PremiereItem item) => _hiddenKeys.Contains(HiddenTitleService.KeyFor(item));
+
+    private async Task LoadHiddenTitlesAsync()
+    {
+        try
+        {
+            UseHiddenTitles(await HiddenTitleService.GetAsync(_disposeCancellation.Token));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The calendar still works; hidden titles show until the list can be read again.
+            Logger.LogWarning(ex, "The hidden titles could not be read.");
+        }
+    }
+
+    private void UseHiddenTitles(IReadOnlyList<HiddenTitle> titles)
+    {
+        _hiddenTitles = titles;
+        _hiddenKeys = titles.Select(title => title.Key).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private Task HideTitleAsync(PremiereItem item) => ChangeHiddenTitlesAsync(
+        () => HiddenTitleService.HideAsync(item, _disposeCancellation.Token),
+        $"{item.Title} is hidden", "Bring it back under More, Hidden titles.");
+
+    private Task ShowTitleAgainAsync(HiddenTitle title) => ChangeHiddenTitlesAsync(
+        () => HiddenTitleService.ShowAsync(title.Key, _disposeCancellation.Token),
+        $"{title.Name} is shown again", "It is back in the weeks where it premieres.");
+
+    private async Task ChangeHiddenTitlesAsync(Func<Task<IReadOnlyList<HiddenTitle>>> change, string done, string hint)
+    {
+        try
+        {
+            UseHiddenTitles(await change());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "The hidden titles could not be saved.");
+            ShowToast(ToastKind.Error, "Not saved", "The list of hidden titles could not be saved.");
+            return;
+        }
+
+        RecalculateVisibleItems(preserveCurrentOrder: true, retainMissingItems: _isLoading);
+        ShowToast(ToastKind.Success, done, hint);
     }
 
     private async Task SavePresetAsync()

@@ -88,6 +88,7 @@ public static class FeatureServiceExtensions
         services.AddSingleton<WeekDiagnosticsService>();
         services.AddSingleton<SourceHealthService>();
         services.AddSingleton<CalendarPresetService>();
+        services.AddSingleton<HiddenTitleService>();
         services.AddSingleton<CalendarVisitChangeService>();
         services.AddSingleton<SettingsBackupService>();
         services.AddSingleton<ISingleFlightCoordinator, SingleFlightCoordinator>();

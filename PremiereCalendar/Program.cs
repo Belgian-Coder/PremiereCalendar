@@ -139,10 +139,11 @@ app.MapGet("/health/version", (DatabaseRecoveryState databaseState, PremiereTele
 // The address a phone calendar subscribes to. It only reads saved weeks, so a request never calls a source.
 app.MapGet(
     CalendarFeed.Path,
-    async Task<IResult> (IPremiereService premieres, TimeProvider timeProvider, HttpContext httpContext, CancellationToken cancellationToken) =>
+    async Task<IResult> (IPremiereService premieres, HiddenTitleService hiddenTitles, TimeProvider timeProvider,
+        HttpContext httpContext, CancellationToken cancellationToken) =>
     {
         httpContext.Response.Headers.CacheControl = "no-store";
-        var ics = await CalendarFeed.BuildAsync(premieres, timeProvider, cancellationToken);
+        var ics = await CalendarFeed.BuildAsync(premieres, await hiddenTitles.GetAsync(cancellationToken), timeProvider, cancellationToken);
         if (ics is null)
         {
             // An empty calendar would remove every event from the phone; an error keeps what it has.

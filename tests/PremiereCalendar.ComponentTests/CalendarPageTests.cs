@@ -46,6 +46,7 @@ public sealed partial class CalendarPageTests : BunitContext
         Services.AddSingleton<IAppStateStore>(_appStateStore);
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<CalendarPresetService>();
+        Services.AddSingleton<HiddenTitleService>();
         Services.AddSingleton<CalendarVisitChangeService>();
         Services.Configure<CalendarLoadOptions>(_ => { });
     }

@@ -104,6 +104,11 @@ public sealed class SettingsBackupService
             importedState[CalendarPresetService.StorageKey] = CalendarPresetService.Write(named);
         }
 
+        if (importedState.TryGetValue(HiddenTitleService.StorageKey, out var hiddenText) && HiddenTitleService.Read(hiddenText) is null)
+        {
+            throw new InvalidOperationException("The hidden titles in the backup cannot be read. Nothing was imported.");
+        }
+
         // A redacted backup carries blank secrets, and a full one may still leave some blank. Neither may erase
         // the secrets that are stored today; only a non-blank secret from an envelope that includes secrets replaces one.
         var notices = new List<string>();
@@ -148,6 +153,15 @@ public sealed class SettingsBackupService
                     {
                         await _stateStore.SetValueAsync("Unreadable." + CalendarPresetService.StorageKey, stored, cancellationToken);
                         notices.Add("The filter presets saved here could not be read. A copy of them was kept in the database.");
+                    }
+
+                    // A title hidden here stays hidden, also when the file is older than that.
+                    if (await _stateStore.GetValueAsync(HiddenTitleService.StorageKey, cancellationToken) is { } savedHidden
+                        && HiddenTitleService.Read(savedHidden) is { } hiddenHere)
+                    {
+                        var fromFile = HiddenTitleService.Read(importedState.GetValueOrDefault(HiddenTitleService.StorageKey)) ?? [];
+                        importedState[HiddenTitleService.StorageKey] = HiddenTitleService.Write(
+                            fromFile.Concat(hiddenHere).DistinctBy(title => title.Key));
                     }
 
                     // Older files carry the record of what was seen. The one kept here stays as it is.
