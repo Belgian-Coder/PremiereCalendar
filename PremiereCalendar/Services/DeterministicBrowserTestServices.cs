@@ -18,6 +18,10 @@ internal sealed class DeterministicBrowserPremiereService : IPremiereService
             ProgressText: "Deterministic provider fixture complete.", ElapsedMilliseconds: 1);
     }
 
+    public Task<IReadOnlyList<PremiereItem>?> GetSavedPremieresAsync(
+        DateOnly start, DateOnly end, CalendarFilters filters, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<PremiereItem>?>(CreateItems(start, end));
+
     public Task<IReadOnlyList<PremiereItem>> GetPremieresAsync(
         DateOnly start, DateOnly end, CancellationToken cancellationToken, bool forceRefresh = false,
         IProgress<PremiereLoadProgress>? progress = null, CalendarFilters? filters = null)

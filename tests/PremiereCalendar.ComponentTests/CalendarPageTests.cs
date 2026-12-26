@@ -2368,6 +2368,9 @@ public sealed partial class CalendarPageTests : BunitContext
             Assert.Contains("This week", palette.TextContent);
             Assert.Contains("Settings", palette.TextContent);
             Assert.Contains("Saved filter presets", palette.TextContent);
+            Assert.Equal("webcal://localhost/calendar.ics", palette.QuerySelector(".command-palette-feed a")!.GetAttribute("href"));
+            Assert.Equal("http://localhost/calendar.ics",
+                palette.QuerySelector(".command-palette-feed button")!.GetAttribute("data-copy-text"));
         });
     }
 

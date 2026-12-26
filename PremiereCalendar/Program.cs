@@ -136,6 +136,23 @@ app.MapGet("/health/version", (DatabaseRecoveryState databaseState, PremiereTele
         recovery = DatabaseRecoveryState.OperatorGuidance
     }
 }));
+// The address a phone calendar subscribes to. It only reads saved weeks, so a request never calls a source.
+app.MapGet(
+    CalendarFeed.Path,
+    async Task<IResult> (IPremiereService premieres, TimeProvider timeProvider, HttpContext httpContext, CancellationToken cancellationToken) =>
+    {
+        httpContext.Response.Headers.CacheControl = "no-store";
+        var ics = await CalendarFeed.BuildAsync(premieres, timeProvider, cancellationToken);
+        if (ics is null)
+        {
+            // An empty calendar would remove every event from the phone; an error keeps what it has.
+            httpContext.Response.Headers.RetryAfter = "3600";
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        return Results.Text(ics, "text/calendar; charset=utf-8");
+    })
+    .WithMetadata(new SkipStatusCodePagesMetadata());
 app.MapGet(
     "/cached-image",
     async Task<IResult> (

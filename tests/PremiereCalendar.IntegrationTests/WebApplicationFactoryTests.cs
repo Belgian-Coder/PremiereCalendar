@@ -1,3 +1,4 @@
+using PremiereCalendar.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -179,6 +180,54 @@ public sealed class WebApplicationFactoryTests(WebApplicationFactoryTests.HostFi
 
         Assert.Equal(System.Net.HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("https://image.tmdb.org/t/p/w342/poster.jpg", response.Headers.Location?.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task CalendarFeed_KeepsThePhoneCalendarWhenNothingIsSaved()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/calendar.ics", TestContext.Current.CancellationToken);
+
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task CalendarFeed_ServesTheSavedPremieresAsACalendar()
+    {
+        using var host = CreateFactory();
+        using var factory = host.WithWebHostBuilder(builder => Microsoft.AspNetCore.TestHost.WebHostBuilderExtensions.ConfigureTestServices(
+            builder, services => services.AddScoped<IPremiereService, OneSavedPremiere>()));
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/calendar.ics", TestContext.Current.CancellationToken);
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/calendar", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("BEGIN:VEVENT", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    private sealed class OneSavedPremiere : IPremiereService
+    {
+        public Task<IReadOnlyList<PremiereItem>?> GetSavedPremieresAsync(
+            DateOnly start, DateOnly end, CalendarFilters filters, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<PremiereItem>?>(
+            [
+                new PremiereItem
+                {
+                    CanonicalId = "movie:1", Type = PremiereItemType.MovieFirstRelease, MediaType = PremiereMediaType.Movie,
+                    TmdbId = 1, Title = "Saved Premiere", PremiereDate = start
+                }
+            ]);
+
+        public IAsyncEnumerable<PremiereLoadProgress> StreamPremieresAsync(DateOnly start, DateOnly end, bool forceRefresh = false,
+            CalendarFilters? filters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<PremiereItem>> GetPremieresAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken,
+            bool forceRefresh = false, IProgress<PremiereLoadProgress>? progress = null, CalendarFilters? filters = null)
+            => throw new NotSupportedException();
     }
 
     private WebApplicationFactory<Program> CreateFactory(IReadOnlyDictionary<string, string?>? overrides = null)

@@ -111,6 +111,7 @@ See [Docker and PostgreSQL](docs/DockerAndPostgres.md) for production Compose, m
 | Close More | Press Escape |
 | Copy the current filtered view | Open More and click Copy view link |
 | Export visible premieres | Open More and choose ICS, CSV, or JSON |
+| Follow premieres in a phone calendar | Open More and choose Subscribe in calendar, or copy the calendar address (`/calendar.ics`) |
 | Fit more cards on screen | Open More and choose Use compact cards |
 | Change filters | Click the filter button; a small badge shows how many filters are active |
 | Review active mobile filters | Open the filter button; the compact review is at the top of the pane |

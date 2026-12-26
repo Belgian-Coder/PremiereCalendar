@@ -17,6 +17,11 @@ public interface IPremiereService
         CancellationToken cancellationToken = default)
         => StreamPremieresAsync(start, end, true, filters, cancellationToken);
 
+    // The saved result for a week, without asking any source; null when nothing is saved.
+    Task<IReadOnlyList<PremiereItem>?> GetSavedPremieresAsync(
+        DateOnly start, DateOnly end, CalendarFilters filters, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<PremiereItem>?>(null);
+
     Task<IReadOnlyList<PremiereItem>> GetPremieresAsync(
         DateOnly start,
         DateOnly end,

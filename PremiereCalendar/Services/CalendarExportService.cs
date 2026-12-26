@@ -11,12 +11,19 @@ public static class CalendarExportService
     public static string ToIcs(
         IEnumerable<PremiereItem> items,
         string calendarName = "Premiere Calendar",
-        DateTimeOffset? generatedAtUtc = null)
+        DateTimeOffset? generatedAtUtc = null,
+        TimeSpan? refreshInterval = null)
     {
         ArgumentNullException.ThrowIfNull(items);
         var stamp = (generatedAtUtc ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var sb = new StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nPRODID:-//PremiereCalendar//Export//EN\r\n");
         sb.Append("X-WR-CALNAME:").Append(IcsEscape(calendarName)).Append("\r\n");
+        if (refreshInterval is { } interval)
+        {
+            // How often a subscribed calendar should ask again.
+            var duration = string.Create(CultureInfo.InvariantCulture, $"PT{(int)interval.TotalHours}H");
+            sb.Append("REFRESH-INTERVAL;VALUE=DURATION:").Append(duration).Append("\r\nX-PUBLISHED-TTL:").Append(duration).Append("\r\n");
+        }
         foreach (var item in items)
         {
             var uid = string.IsNullOrWhiteSpace(item.CanonicalId) ? $"{item.MediaType}:{item.TmdbId}:{item.PremiereDate:yyyyMMdd}" : item.CanonicalId;

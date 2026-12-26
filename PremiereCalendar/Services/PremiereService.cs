@@ -86,6 +86,15 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         _itemEnrichmentCache = itemEnrichmentCache is { Enabled: true } ? itemEnrichmentCache : null;
     }
 
+    public async Task<IReadOnlyList<PremiereItem>?> GetSavedPremieresAsync(
+        DateOnly start, DateOnly end, CalendarFilters filters, CancellationToken cancellationToken)
+    {
+        await using var session = _itemEnrichmentCache is null ? null : await _itemEnrichmentCache.CreateSessionAsync(cancellationToken);
+        using var scope = UseItemCacheSession(session);
+        var snapshot = await ReadCalendarCacheAsync(start, end, filters, cancellationToken);
+        return snapshot.Items is { } items ? ApplyRequestedFilters(items, filters) : null;
+    }
+
     public async Task<IReadOnlyList<PremiereItem>> GetPremieresAsync(
         DateOnly start,
         DateOnly end,

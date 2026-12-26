@@ -376,6 +376,24 @@ public partial class Calendar
         }
     }
 
+    private string CalendarFeedUrl => Navigation.ToAbsoluteUri(CalendarFeed.Path.TrimStart('/')).AbsoluteUri;
+
+    // A webcal address opens the calendar app's subscribe question; the server sends it on to https.
+    private string CalendarFeedSubscribeUrl => "webcal" + CalendarFeedUrl[CalendarFeedUrl.IndexOf(':')..];
+
+    private async Task CopyCalendarFeedUrlAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("premiereCalendarActions.copyText", CalendarFeedUrl);
+            ShowToast(ToastKind.Success, "Calendar address copied", "Add it as a subscribed calendar on your phone. If the app is only reachable at home, save it on the phone, not in iCloud.");
+        }
+        catch (JSException ex)
+        {
+            ShowToast(ToastKind.Error, "Copy failed", ex.Message);
+        }
+    }
+
     private async Task ExportVisibleItemsAsync(string format)
     {
         var normalizedFormat = format.ToLowerInvariant();

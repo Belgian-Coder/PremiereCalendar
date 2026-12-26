@@ -176,6 +176,40 @@ public sealed class PremiereServiceIntegrationTests
         Assert.DoesNotContain(tmdbHandler.Requests, request => QueryString.Parse(request.Uri).ContainsKey("with_original_language"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetSavedPremieresAsync_ReadsTheSavedWeekWithoutAskingASource(bool saved)
+    {
+        var tmdbHandler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("No source may be asked."));
+        var omdbHandler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("No source may be asked."));
+        var tvmazeHandler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("No source may be asked."));
+        var cache = new FakeCalendarCache
+        {
+            CachedItems = saved
+                ?
+                [
+                    new PremiereItem
+                    {
+                        CanonicalId = "movie:1", Type = PremiereItemType.MovieFirstRelease, MediaType = PremiereMediaType.Movie,
+                        TmdbId = 1, Title = "Saved Premiere", PremiereDate = new DateOnly(2026, 5, 4),
+                        OriginalLanguage = "en", RuntimeMinutes = 100
+                    }
+                ]
+                : null
+        };
+        using var provider = CreateProvider(tmdbHandler, omdbHandler, tvmazeHandler, cache);
+        var service = provider.GetRequiredService<IPremiereService>();
+
+        var items = await service.GetSavedPremieresAsync(
+            new DateOnly(2026, 5, 4), new DateOnly(2026, 5, 10), CalendarFilters.CreateDefault(), CancellationToken.None);
+
+        if (saved) Assert.Equal("Saved Premiere", Assert.Single(items!).Title);
+        else Assert.Null(items);
+        Assert.Empty(tmdbHandler.Requests);
+        Assert.Empty(tvmazeHandler.Requests);
+    }
+
     [Fact]
     public async Task GetPremieresAsync_UsesWeekCacheWhenAvailable()
     {

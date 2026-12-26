@@ -51,3 +51,9 @@ Look again: when a library is so large that the read is slow on the server.
 Decided: the weekday on today's tab reads "Today", also when another day is chosen; the date stays.
 Why: nothing showed which day is today after choosing another. Rejected: a dot or a colour (unexplained, more styling).
 Look again: when the day tabs change.
+
+## The phone calendar feed reads saved weeks only (2026-12-26)
+
+Decided: `/calendar.ics` lists the saved weeks with the default filters and never calls a provider; it answers 503 while the current week is not saved.
+Why: a phone asks unattended, and an empty answer would remove its events. Rejected: loading on request (slow, unbounded provider work) and per-person feeds (not asked).
+Look again: when the warm-up stops covering the coming weeks.
