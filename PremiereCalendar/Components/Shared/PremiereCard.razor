@@ -59,8 +59,14 @@
         <div class="meta" aria-label="Premiere metadata">
             <span>@Item.PremiereDate.ToString("dd MMM yyyy", CultureInfo.CurrentCulture)</span>
             <span>@DateSourceLabel</span>
-            <span>@FormatCountries(Item.OriginCountries)</span>
-            <span>@FormatRuntime(Item.RuntimeMinutes)</span>
+            @if (Item.OriginCountries.Length > 0)
+            {
+                <span>@string.Join(", ", Item.OriginCountries)</span>
+            }
+            @if (Item.RuntimeMinutes is > 0)
+            {
+                <span>@Item.RuntimeMinutes min</span>
+            }
         </div>
 
         <div class="item-facts" aria-label="Item facts">
@@ -68,25 +74,29 @@
             <span class="language-value">@FormatLanguage(Item.OriginalLanguage)</span>
         </div>
 
-        <div class="provider-sources" aria-label="Provider and channel sources">
-            <span class="provider-source-label">Source</span>
-            @if (Item.SourceNames.Length == 0)
-            {
-                <span class="provider-source-empty">No source listed</span>
-            }
-            else
-            {
-                @foreach (var source in VisibleSourceNames)
+        @* A finished card with no source leaves the line out; while details load it stays reserved. *@
+        @if (Item.SourceNames.Length > 0 || DetailsPending)
+        {
+            <div class="provider-sources" aria-label="Provider and channel sources">
+                <span class="provider-source-label">Source</span>
+                @if (Item.SourceNames.Length == 0)
                 {
-                    <span>@source</span>
+                    <span class="provider-source-empty">Sources pending</span>
                 }
+                else
+                {
+                    @foreach (var source in VisibleSourceNames)
+                    {
+                        <span>@source</span>
+                    }
 
-                @if (HiddenSourceCount > 0)
-                {
-                    <span title="@AllSourceNamesTitle">+@HiddenSourceCount more</span>
+                    @if (HiddenSourceCount > 0)
+                    {
+                        <span title="@AllSourceNamesTitle">+@HiddenSourceCount more</span>
+                    }
                 }
-            }
-        </div>
+            </div>
+        }
 
         @if (!HasVisibleScores)
         {
@@ -573,16 +583,6 @@
 
         var languageCode = normalizedLanguage.ToUpperInvariant();
         return languageName is null ? languageCode : $"{languageName} ({languageCode})";
-    }
-
-    private static string FormatCountries(IReadOnlyList<string> countries)
-    {
-        return countries.Count == 0 ? "country n/a" : string.Join(", ", countries);
-    }
-
-    private static string FormatRuntime(int? runtimeMinutes)
-    {
-        return runtimeMinutes is > 0 ? $"{runtimeMinutes} min" : "runtime n/a";
     }
 
     private static string FormatDateSource(PremiereDateSourceKind sourceKind)

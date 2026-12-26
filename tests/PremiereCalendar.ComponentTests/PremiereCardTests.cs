@@ -138,6 +138,31 @@ public sealed class PremiereCardTests : BunitContext
         Assert.Contains("n/a", component.Markup);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PremiereCard_LeavesUnknownFactsOut(bool detailsPending)
+    {
+        var item = new PremiereItem
+        {
+            CanonicalId = "tv:101",
+            Type = PremiereItemType.SeriesPremiere,
+            MediaType = PremiereMediaType.Series,
+            TmdbId = 101,
+            Title = "Bare Launch",
+            PremiereDate = new DateOnly(2026, 5, 4)
+        };
+
+        var component = Render<PremiereCard>(parameters => parameters
+            .Add(x => x.Item, item)
+            .Add(x => x.DetailsPending, detailsPending));
+
+        Assert.DoesNotContain("runtime n/a", component.Markup);
+        Assert.DoesNotContain("country n/a", component.Markup);
+        Assert.DoesNotContain("No source listed", component.Markup);
+        Assert.Equal(detailsPending, component.Markup.Contains("Sources pending"));
+    }
+
     [Fact]
     public void PremiereCard_BuildsVersionedCachedImageUrl()
     {
