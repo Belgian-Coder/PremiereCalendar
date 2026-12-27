@@ -547,9 +547,17 @@ class TestWslDockerAndTestWithPostgres(unittest.TestCase):
                 wsl_docker.WslDockerOptions(action="test", project="Unit", filter_value="ViewSync"),
                 root=repo,
                 git_runner=_fake_git_for_repo(repo),
+                env={"PC_HARNESS_LANE": "Wsl"},
             )
             self.assertIsNotNone(test_plan.test_plan)
             self.assertEqual(test_plan.payload["Projects"], ["UnitTests"])
+            with self.assertRaises(ValueError):
+                wsl_docker.plan_wsl_docker(
+                    wsl_docker.WslDockerOptions(action="test", project="Unit", filter_value="ViewSync"),
+                    root=repo,
+                    git_runner=_fake_git_for_repo(repo),
+                    env={"PC_HARNESS_LANE": "Native"},
+                )
 
     def test_test_with_postgres_plans_and_fake_runners(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
