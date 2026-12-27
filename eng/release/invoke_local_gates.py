@@ -874,6 +874,16 @@ def apply_local_gates(
                 break
             n += 1
         rc.write_new_json(timing_path, timings)
+        if failed is not None or fatal is not None:
+            print(
+                "Evidence present after the stop (nothing was retried; a failed step that wrote evidence needs a new bundle):",
+                file=sys.stderr,
+            )
+            for s in plan.steps:
+                ev = classify_step_evidence(plan.gates_dir, s)
+                present = ", ".join(p.name for p in ev["present"])
+                suffix = f" ({present})" if present else ""
+                print(f"  {s.id:<14} {ev['state']}{suffix}", file=sys.stderr)
 
     if failed is not None:
         return rc.EXIT_ERROR, timings

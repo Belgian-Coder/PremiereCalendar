@@ -200,6 +200,28 @@ def get_static_check_table() -> list[StaticCheck]:
         StaticCheck("Docs", "pwsh", "eng/Test-Docs.ps1", ("-SourceOnly",), False, 7, "", (r"\.md$", r"^docs/", r"^eng/.*\.ps1$", r"^LICENSE$")),
         StaticCheck("SourceFingerprints", "python", "tests/test_source_fingerprints.py", ("-B",), True, 38, "", (r"^eng/release/",)),
         StaticCheck("ReviewInputs", "python", "tests/test_review_inputs.py", ("-B",), True, 9, "", (r"^eng/release/",)),
+        StaticCheck(
+            "PyHarness", "python", "tests/test_harness.py", ("-B",), True, 99, "",
+            (
+                r"^eng/(wsl-docker\.ps1|Test-WithPostgres\.ps1|Harness\.Common\.ps1|Wsl\.Transport\.ps1"
+                r"|run-with-sdk-cache\.sh|release/Invoke-ReleaseTests\.ps1)$",
+                r"^(compose\.dev\.yaml|Directory\.Build\.props)$",
+                fixtures,
+            ),
+        ),
+        StaticCheck("PyHarnessProcess", "python", "tests/test_harness_process.py", ("-B",), True, 5, "timing", (common, fixtures)),
+        StaticCheck("PyReleaseTransport", "python", "tests/test_release_transport.py", ("-B",), True, 10, "timing", (common, r"^eng/release/", fixtures)),
+        StaticCheck("PyHarnessCacheRoot", "python", "tests/test_harness_cache_root.py", ("-B",), True, 111, "", (r"^eng/(Harness\.Common\.ps1|release-targets\.json|release/)",)),
+        StaticCheck("PyExistingRestoreFixture", "python", "tests/test_existing_restore_fixture.py", ("-B",), True, 28, "", (r"^eng/release/",)),
+        StaticCheck("PyReleaseDockerArguments", "python", "tests/test_release_docker_arguments.py", ("-B",), True, 3, "timing", (common, r"^eng/release/", fixtures)),
+        StaticCheck("PyValidationTools", "python", "tests/test_validation_tools.py", ("-B",), True, 30, "", (r"^eng/(Test-Docs|Test-ScriptSyntax|Python\.Common)\.ps1$", r"^eng/release/Invoke-Candidate\.ps1$")),
+        StaticCheck("PySdkCache", "python", "tests/test_sdk_cache.py", ("-B",), True, 10, "", (r"^eng/run-with-sdk-cache\.sh$",)),
+        StaticCheck("PyPerformanceLogAudit", "python", "tests/test_performance_log_audit.py", ("-B",), True, 7, "", (r"^eng/Read-CalendarPerformance\.ps1$",)),
+        StaticCheck("PyNativeLane", "python", "tests/test_native_lane.py", ("-B",), True, 15, "", (r"^eng/(Test-WithPostgres|Harness\.Common|StaticChecks\.Common|Invoke-Validation)\.ps1$", r"^global\.json$")),
+        StaticCheck("PyHarnessPolicy", "python", "tests/test_harness_policy.py", ("-B",), True, 12, "", (r"^eng/(Test-WithPostgres|wsl-docker|Harness\.Common|StaticChecks\.Common|Invoke-Validation|Invoke-StaticChecks)\.ps1$", r"^eng/release/(Invoke-ReleaseTests|Invoke-Candidate|Invoke-LocalGates)\.ps1$", r"^AGENTS\.md$", r"^compose\.dev\.yaml$")),
+        StaticCheck("PyReleaseOrchestrator", "python", "tests/test_release_orchestrator.py", ("-B",), True, 45, "", (r"^eng/release/",)),
+        StaticCheck("PyReleaseSpeed", "python", "tests/test_release_speed.py", ("-B",), True, 20, "", (r"^eng/release/", r"^Dockerfile$")),
+        StaticCheck("PyStaticChecks", "python", "tests/test_static_checks.py", ("-B",), True, 8, "", (r"^eng/(StaticChecks\.Common|Invoke-StaticChecks|Invoke-Validation|Python\.Common)\.ps1$",)),
         StaticCheck("GitDiffCheck", "git", "", ("diff", "--check", "HEAD"), False, 1, "", ()),
     ]
 

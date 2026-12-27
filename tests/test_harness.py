@@ -125,7 +125,7 @@ def _run_bash(
                 capture_output=True,
                 timeout=5,
                 check=False,
-                creationflags=CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
                 shell=False,
             )
         else:
@@ -150,7 +150,7 @@ def _init_git_repo(repo_dir: Path, *, copy_compose: bool = False) -> None:
     clean_env["GIT_TERMINAL_PROMPT"] = "0"
     kwargs: dict[str, Any] = {"env": clean_env, "shell": False, "capture_output": True, "timeout": 30}
     if CREATE_NO_WINDOW:
-        kwargs["creationflags"] = CREATE_NO_WINDOW
+        kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     for git_args in (
         ["init", "-q"],
         ["add", "-A"],
@@ -168,7 +168,7 @@ def _git_cmd(repo_dir: Path, args: list[str]) -> None:
     clean_env["GIT_TERMINAL_PROMPT"] = "0"
     kwargs: dict[str, Any] = {"env": clean_env, "shell": False, "capture_output": True, "timeout": 30}
     if CREATE_NO_WINDOW:
-        kwargs["creationflags"] = CREATE_NO_WINDOW
+        kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     res = subprocess.run(
         [git_exe, "-C", str(repo_dir), "-c", "core.autocrlf=true", "-c", "user.name=t", "-c", "user.email=t@t", *args],
         **kwargs,
@@ -260,6 +260,19 @@ class FakeWslGuest:
 class TestHarnessSyntaxAndContext(unittest.TestCase):
     """Maps to tests/Harness.Tests.ps1 lines 14-35 and 985-987."""
 
+    def setUp(self) -> None:
+        self._saved_env = {k: os.environ.get(k) for k in ("BUILD_RELEASE_PROJECT_ROOT", "PC_HARNESS_LANE")}
+        for key in self._saved_env:
+            os.environ.pop(key, None)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self) -> None:
+        for key, value in self._saved_env.items():
+            if value is not None:
+                os.environ[key] = value
+            else:
+                os.environ.pop(key, None)
+
     def test_eng_python_scripts_compile_without_pyc(self) -> None:
         # Replaces PowerShell AST parse check on eng/*.ps1 with Python compile() check.
         py_files = sorted(ENG_DIR.glob("*.py")) + [RELEASE_DIR / "invoke_release_tests.py"]
@@ -311,6 +324,19 @@ class TestHarnessSyntaxAndContext(unittest.TestCase):
 class TestHarnessPlans(unittest.TestCase):
     """Maps to tests/Harness.Tests.ps1 planSpecs matrix and rejections (lines 118-246)."""
 
+    def setUp(self) -> None:
+        self._saved_env = {k: os.environ.get(k) for k in ("BUILD_RELEASE_PROJECT_ROOT", "PC_HARNESS_LANE")}
+        for key in self._saved_env:
+            os.environ.pop(key, None)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self) -> None:
+        for key, value in self._saved_env.items():
+            if value is not None:
+                os.environ[key] = value
+            else:
+                os.environ.pop(key, None)
+
     def test_all_21_plan_specs_and_no_wsl_calls(self) -> None:
         wsl_calls: list[list[str]] = []
 
@@ -321,7 +347,8 @@ class TestHarnessPlans(unittest.TestCase):
         context = hc.get_harness_context(REPO_ROOT)
         primary_context = hc.get_harness_context(context.primary_root)
         mirror_name = hc.get_harness_storage(context).source_mirror
-        wsl_env = {**os.environ, "PC_HARNESS_LANE": "Wsl"}
+        wsl_env = {k: v for k, v in os.environ.items() if k != "BUILD_RELEASE_PROJECT_ROOT"}
+        wsl_env["PC_HARNESS_LANE"] = "Wsl"
 
         with (
             mock.patch.object(wt, "invoke_wsl_client", forbid_wsl),
@@ -684,6 +711,10 @@ class TestHarnessTransportAndGeneratedBash(unittest.TestCase):
     """Maps to tests/Harness.Tests.ps1 lines 247-690 (intercepted WSL, bash, cache, secrets)."""
 
     def setUp(self) -> None:
+        self._saved_env = {k: os.environ.get(k) for k in ("BUILD_RELEASE_PROJECT_ROOT", "PC_HARNESS_LANE")}
+        for key in self._saved_env:
+            os.environ.pop(key, None)
+        self.addCleanup(self._restore_env)
         self.temp_base = Path(tempfile.gettempdir())
         self.sandbox = Path(tempfile.mkdtemp(prefix="pc-harness-"))
         self.repo = self.sandbox / "repo"
@@ -691,7 +722,15 @@ class TestHarnessTransportAndGeneratedBash(unittest.TestCase):
         self.wsl_root = _to_mock_wsl_path(self.repo)
         self.guest = FakeWslGuest()
         self.bash = _resolve_bash()
-        self.env = {**os.environ, "PC_HARNESS_LANE": "Wsl"}
+        self.env = {k: v for k, v in os.environ.items() if k != "BUILD_RELEASE_PROJECT_ROOT"}
+        self.env["PC_HARNESS_LANE"] = "Wsl"
+
+    def _restore_env(self) -> None:
+        for key, value in self._saved_env.items():
+            if value is not None:
+                os.environ[key] = value
+            else:
+                os.environ.pop(key, None)
 
     def tearDown(self) -> None:
         _cleanup_temp_dir(self.sandbox, self.temp_base)
@@ -1267,6 +1306,11 @@ exit 0
                 loop_sb = Path(tempfile.mkdtemp(dir=self.sandbox, prefix="reuse-loop-"))
                 linux_loop = _to_msys_path(loop_sb)
                 loop_text = loop_match.group(0).replace(f"{self.wsl_root}/artifacts/mirror/", f"{linux_loop}/")
+                run_dir_match = re.search(r"'([^']+/run-[^'/]+)/reuse\.txt'", loop_match.group(0))
+                self.assertIsNotNone(run_dir_match)
+                assert run_dir_match is not None
+                run_subdir = loop_sb / Path(run_dir_match.group(1)).name
+                run_subdir.mkdir(parents=True, exist_ok=True)
                 for img in (state["image"], "sha256:" + ("e" * 64)):
                     rc_l, out_l, _err_l = _run_bash(
                         self.bash,
@@ -1276,6 +1320,7 @@ exit 0
                     if img == state["image"]:
                         self.assertEqual(rc_l, 60)
                         self.assertNotIn("fell-through", out_l)
+                        self.assertEqual((run_subdir / "reuse.txt").read_text(encoding="utf-8"), first_folder.name)
                     else:
                         self.assertEqual(rc_l, 0)
                         self.assertIn("fell-through", out_l)

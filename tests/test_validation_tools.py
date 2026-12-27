@@ -92,6 +92,10 @@ class ValidationToolsTests(unittest.TestCase):
     """Maps to Docs, Syntax, and Candidate sections of tests/ValidationTools.Tests.ps1."""
 
     def setUp(self) -> None:
+        self._saved_env = {k: os.environ.get(k) for k in ("BUILD_RELEASE_PROJECT_ROOT", "PC_HARNESS_LANE")}
+        for key in self._saved_env:
+            os.environ.pop(key, None)
+        self.addCleanup(self._restore_env)
         self.temp_base = Path(tempfile.gettempdir()).resolve()
         self.sandbox = Path(tempfile.mkdtemp(prefix="pc-validation-")).resolve()
         self.addCleanup(self._cleanup_sandbox)
@@ -119,6 +123,13 @@ class ValidationToolsTests(unittest.TestCase):
         self._write("AGENTS.md", "# Guidance")
         self._write("docs/Present.md", "# Existing heading")
         self._write("docs/Evidence-20261115.md", "[missing historical output](../artifacts/missing.json)")
+
+    def _restore_env(self) -> None:
+        for key, value in self._saved_env.items():
+            if value is not None:
+                os.environ[key] = value
+            else:
+                os.environ.pop(key, None)
 
     def _cleanup_sandbox(self) -> None:
         full = self.sandbox.resolve()

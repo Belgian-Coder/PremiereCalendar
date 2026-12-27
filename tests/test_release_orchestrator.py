@@ -37,7 +37,6 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +53,7 @@ import release_common as rc  # noqa: E402
 REVISION = "0123456789abcdef0123456789abcdef01234567"
 OTHER_REVISION = "fedcba9876543210fedcba9876543210fedcba98"
 CREATE_NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+CREATE_NEW_PROCESS_GROUP: int = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
 
 
 def _remove_readonly(func: Any, path: str, _exc: BaseException) -> None:
@@ -188,7 +188,8 @@ def _kill_pid(pid: int) -> None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
-            creationflags=CREATE_NO_WINDOW,
+            timeout=10,
+            creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
             check=False,
         )
     else:
@@ -398,6 +399,7 @@ class ReleaseOrchestratorTests(unittest.TestCase):
         self.assertEqual(_step_by_id(t, "smoke")["status"], "not-started")
         self.assertEqual(_step_by_id(t, "tests")["status"], "passed")
         self.assertEqual(_step_by_id(t, "build")["exitCode"], 7)
+        self.assertIn("Evidence present after the stop", r.stderr)
 
         # 4b. Slow audit finishes while smoke runs -> scans must wait for smoke and backup-compat.
         slow_audit = {
@@ -692,7 +694,7 @@ class ReleaseOrchestratorTests(unittest.TestCase):
             "shell": False,
         }
         if CREATE_NO_WINDOW:
-            kwargs["creationflags"] = CREATE_NO_WINDOW
+            kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
         env = {k: v for k, v in os.environ.items() if k != "PREMIERE_RELEASE_WSL_DISTRIBUTION"}
         proc = subprocess.run([sys.executable, "-B", "-c", driver], env=env, **kwargs)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -769,9 +771,6 @@ class ReleaseOrchestratorTests(unittest.TestCase):
             self.assertTrue(gate2.is_done)
         finally:
             gate2.dispose()
-
-        # Verify unused timestamp helper stays coherent (avoid dead import warning).
-        self.assertTrue(datetime.now(UTC).isoformat().startswith("20"))
 
 
 if __name__ == "__main__":

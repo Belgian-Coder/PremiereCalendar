@@ -44,12 +44,14 @@ for _path in (str(RELEASE_DIR), str(ENG_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+import harness_common as hc  # noqa: E402
 import release_common as rc  # noqa: E402
 import release_gates as rg  # noqa: E402
 import wsl_transport  # noqa: E402
 
 CREATE_NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-GIT_BASH_WINDOWS = Path(r"C:\Program Files\Git\bin\bash.exe")
+CREATE_NEW_PROCESS_GROUP: int = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
+GIT_BASH_WINDOWS = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
 
 
 def _remove_readonly(func: Any, path: str, _exc: BaseException) -> None:
@@ -83,7 +85,7 @@ def _run_hidden(cmd: list[str], *, env: dict[str, str] | None = None, timeout: i
         "env": env,
     }
     if CREATE_NO_WINDOW:
-        kwargs["creationflags"] = CREATE_NO_WINDOW
+        kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     return subprocess.run(cmd, **kwargs)
 
 
@@ -515,17 +517,23 @@ class ReleaseSpeedTests(unittest.TestCase):
         with self.assertRaisesRegex(rc.ReleaseError, "missing"):
             rg.assert_release_browser_results(gate, commit)
 
-        _write_json(
-            gate / "browser-tests" / "Browser.source.json",
-            {"sourceRevision": commit, "trackedClean": True, "filtered": False, "noBuild": False},
+        hc.write_browser_source(
+            gate / "browser-tests",
+            {"head": commit, "clean": True},
+            {"head": commit, "clean": True},
+            False,
+            False,
         )
         rg.assert_release_browser_results(gate, commit)
         with self.assertRaisesRegex(rc.ReleaseError, "release commit"):
             rg.assert_release_browser_results(gate, "b" * 40)
 
-        _write_json(
-            gate / "browser-tests" / "Browser.source.json",
-            {"sourceRevision": commit, "trackedClean": True, "filtered": True, "noBuild": False},
+        hc.write_browser_source(
+            gate / "browser-tests",
+            {"head": commit, "clean": True},
+            {"head": commit, "clean": True},
+            True,
+            False,
         )
         with self.assertRaisesRegex(rc.ReleaseError, "filtered"):
             rg.assert_release_browser_results(gate, commit)

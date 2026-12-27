@@ -39,20 +39,21 @@ class NativeLaneTests(unittest.TestCase):
     """Maps to sections 1-8 of tests/NativeLane.Tests.ps1."""
 
     def setUp(self) -> None:
-        self.saved_had_lane = "PC_HARNESS_LANE" in os.environ
-        self.saved_lane = os.environ.get("PC_HARNESS_LANE")
-        os.environ.pop("PC_HARNESS_LANE", None)
-        self.addCleanup(self._restore_lane)
+        self._saved_env = {k: os.environ.get(k) for k in ("BUILD_RELEASE_PROJECT_ROOT", "PC_HARNESS_LANE")}
+        for key in self._saved_env:
+            os.environ.pop(key, None)
+        self.addCleanup(self._restore_env)
 
         self.temp_base = Path(tempfile.gettempdir()).resolve()
         self.sandbox = Path(tempfile.mkdtemp(prefix="pc-native-")).resolve()
         self.addCleanup(self._cleanup_sandbox)
 
-    def _restore_lane(self) -> None:
-        if self.saved_had_lane and self.saved_lane is not None:
-            os.environ["PC_HARNESS_LANE"] = self.saved_lane
-        else:
-            os.environ.pop("PC_HARNESS_LANE", None)
+    def _restore_env(self) -> None:
+        for key, value in self._saved_env.items():
+            if value is not None:
+                os.environ[key] = value
+            else:
+                os.environ.pop(key, None)
 
     def _cleanup_sandbox(self) -> None:
         full = self.sandbox.resolve()
@@ -280,6 +281,7 @@ class NativeLaneTests(unittest.TestCase):
         calls: list[str] = []
         directory_at_stop: bool | None = None
         fail_step: str | None = None
+        last_initdb_dir: Path | None = None
 
         def stub_runner(
             file: str,
@@ -294,9 +296,11 @@ class NativeLaneTests(unittest.TestCase):
             tool = Path(file).stem
             step = f"pg_ctl-{args[0]}" if tool == "pg_ctl" else tool
             calls.append(step)
+            nonlocal directory_at_stop, last_initdb_dir
             if step == "initdb":
-                Path(args[1]).mkdir(parents=True, exist_ok=True)
-            nonlocal directory_at_stop
+                data_dir = Path(args[1])
+                last_initdb_dir = data_dir.parent
+                data_dir.mkdir(parents=True, exist_ok=True)
             if step == "pg_ctl-stop":
                 directory_at_stop = Path(args[2]).parent.exists()
             code = 1 if fail_step == step else 0
@@ -370,6 +374,7 @@ class NativeLaneTests(unittest.TestCase):
 
         # initdb failure: nothing to stop, no leftover pcpg-* folder.
         calls.clear()
+        last_initdb_dir = None
         fail_step = "initdb"
         with self.assertRaisesRegex(hc.HarnessError, "initdb failed"):
             hc.invoke_with_native_postgres(
@@ -379,7 +384,12 @@ class NativeLaneTests(unittest.TestCase):
                 command_runner=stub_runner,
             )
         self.assertEqual(calls, ["initdb"])
-        self.assertEqual(list(self.sandbox.glob("pcpg-*")), [])
+        self.assertIsNotNone(last_initdb_dir)
+        assert last_initdb_dir is not None
+        self.assertFalse(last_initdb_dir.exists())
+        effective_root = Path("/tmp") if (len(str(self.sandbox)) + 40 > 100 and Path("/tmp").is_dir()) else self.sandbox
+        if effective_root == self.sandbox:
+            self.assertEqual(list(self.sandbox.glob("pcpg-*")), [])
 
         fail_step = None
         with self.assertRaisesRegex(hc.HarnessError, "Refusing"):

@@ -43,6 +43,7 @@ import test_backup_compatibility as tbc  # noqa: E402
 import wsl_transport  # noqa: E402
 
 CREATE_NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+CREATE_NEW_PROCESS_GROUP: int = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
 IMAGE_ID = "sha256:" + ("a" * 64)
 REV = "1" * 40
 
@@ -75,7 +76,7 @@ def _native_argv_roundtrip(words: tuple[str, ...]) -> list[str]:
         "shell": False,
     }
     if CREATE_NO_WINDOW:
-        kwargs["creationflags"] = CREATE_NO_WINDOW
+        kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     proc = subprocess.run(
         [sys.executable, "-I", "-B", "-c", "import json,sys; print(json.dumps(sys.argv[1:]))", *forwarded],
         **kwargs,

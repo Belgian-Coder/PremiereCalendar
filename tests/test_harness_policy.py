@@ -27,6 +27,7 @@ import test_with_postgres as twp  # noqa: E402
 import wsl_docker  # noqa: E402
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
 SOURCE_MOUNT_RE = re.compile(r"-v\s+(?P<source>[^\s]+?):/src(?=[\s:\"'`]|$)")
 MNT_SRC_RE = re.compile(r"/mnt/[a-z]/[^\s\"']*:/src")
 DOTNET_CLI_HOME_RE = re.compile(r"DOTNET_CLI_HOME[\"']?\s*[=:]")
@@ -91,14 +92,19 @@ class HarnessPolicyTests(unittest.TestCase):
         compose_text = _read_repo("compose.dev.yaml")
         self.assertRegex(compose_text, r"\$\{PREMIERECALENDAR_SOURCE_DIR:[^}]+\}:/src:ro")
 
+        clean_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+        clean_env["GIT_OPTIONAL_LOCKS"] = "0"
+        clean_env["GIT_TERMINAL_PROMPT"] = "0"
         kwargs: dict[str, object] = {
             "capture_output": True,
             "text": True,
             "encoding": "utf-8",
+            "env": clean_env,
+            "timeout": 30,
             "shell": False,
         }
         if CREATE_NO_WINDOW:
-            kwargs["creationflags"] = CREATE_NO_WINDOW
+            kwargs["creationflags"] = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
         completed = subprocess.run(["git", "--no-optional-locks", "-C", str(REPO_ROOT), "ls-files", "-s"], **kwargs)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         tracked_links = [line for line in completed.stdout.splitlines() if line.startswith("120000 ")]

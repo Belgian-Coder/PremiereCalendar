@@ -34,28 +34,6 @@ import test_with_postgres as twp  # noqa: E402
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
 
-# Explicit mapping for the 14 Batch 3 side-by-side Python unittest modules.
-# During side-by-side migration, eng/static_checks_common.py remains aligned
-# with eng/StaticChecks.Common.ps1 (declaring the .Tests.ps1 entry points).
-# Any unmapped tests/*.Tests.ps1 or tests/test_*.py file must still be
-# declared directly in get_static_check_table().
-BATCH3_SIDE_BY_SIDE_MAP: dict[str, str] = {
-    "test_existing_restore_fixture.py": "ExistingRestoreFixture.Tests.ps1",
-    "test_harness.py": "Harness.Tests.ps1",
-    "test_harness_cache_root.py": "HarnessCacheRoot.Tests.ps1",
-    "test_harness_policy.py": "HarnessPolicy.Tests.ps1",
-    "test_harness_process.py": "HarnessProcess.Tests.ps1",
-    "test_native_lane.py": "NativeLane.Tests.ps1",
-    "test_performance_log_audit.py": "PerformanceLogAudit.Tests.ps1",
-    "test_release_docker_arguments.py": "ReleaseDockerArguments.Tests.ps1",
-    "test_release_orchestrator.py": "ReleaseOrchestrator.Tests.ps1",
-    "test_release_speed.py": "ReleaseSpeed.Tests.ps1",
-    "test_release_transport.py": "ReleaseTransport.Tests.ps1",
-    "test_sdk_cache.py": "SdkCache.Tests.ps1",
-    "test_static_checks.py": "StaticChecks.Tests.ps1",
-    "test_validation_tools.py": "ValidationTools.Tests.ps1",
-}
-
 
 def _remove_readonly(func: Callable[[str], object], path: str, _exc: BaseException) -> None:
     os.chmod(path, stat.S_IWRITE)
@@ -201,19 +179,11 @@ class StaticChecksTests(unittest.TestCase):
             if entry.name.endswith(".Tests.ps1"):
                 self.assertIn(f"tests/{entry.name}", declared, f"tests/{entry.name} missing from static check table.")
             elif entry.name.startswith("test_") and entry.name.endswith(".py"):
-                paired_ps1 = BATCH3_SIDE_BY_SIDE_MAP.get(entry.name)
-                if paired_ps1 is not None:
-                    self.assertIn(
-                        f"tests/{paired_ps1}",
-                        declared,
-                        f"Paired tests/{paired_ps1} for side-by-side tests/{entry.name} missing from table.",
-                    )
-                else:
-                    self.assertIn(
-                        f"tests/{entry.name}",
-                        declared,
-                        f"tests/{entry.name} missing from static check table.",
-                    )
+                self.assertIn(
+                    f"tests/{entry.name}",
+                    declared,
+                    f"tests/{entry.name} missing from static check table.",
+                )
 
         pwsh_path = scc.get_pwsh_executable()
         self.assertTrue(Path(pwsh_path).is_file())

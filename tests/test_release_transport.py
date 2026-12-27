@@ -30,7 +30,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 import uuid
@@ -50,6 +49,7 @@ import release_common as rc  # noqa: E402
 import wsl_transport  # noqa: E402
 
 CREATE_NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+CREATE_NEW_PROCESS_GROUP: int = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259
 
@@ -100,7 +100,8 @@ def _kill_pid(pid: int) -> None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
-            creationflags=CREATE_NO_WINDOW,
+            timeout=10,
+            creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
             check=False,
         )
     else:
@@ -434,9 +435,6 @@ class ReleaseTransportTests(unittest.TestCase):
                 sess.step_seconds = old_seconds
                 sess.step_started_monotonic = old_started
             self.assertIsNone(sess.loop_budget)
-
-        # Ensure thread helper import stays exercised cleanly.
-        self.assertIsNotNone(threading.current_thread())
 
 
 if __name__ == "__main__":
