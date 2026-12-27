@@ -604,10 +604,12 @@ def _apply_native_locked(
         ]
         if matches:
             reused = matches[0]
+            elapsed = round(time.monotonic() - started)
             print(
                 f"REUSED passing results from {reused.folder} (key {reused.key[:16]}); "
                 "nothing was built or run. Use --no-cache to run anyway."
             )
+            print(f"Total wall time: {elapsed} s. Results: {reused.folder}")
             return 0
 
     plan.results_host.mkdir(parents=True, exist_ok=True)
@@ -976,6 +978,7 @@ wait "$attach_pid"
             f"REUSED passing results from {reused.folder} (key {reused.key[:16]}); "
             "no container was started. Use --no-cache to run anyway."
         )
+        print(f"Total wall time: {round(time.monotonic() - started)} s. Results: {reused.folder}")
         return 0
     if browser_before is not None:
         hc.write_browser_source(

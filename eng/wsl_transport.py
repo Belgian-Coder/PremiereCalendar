@@ -87,7 +87,7 @@ def _read_stream_to_queue(
     decoder = codecs.getincrementaldecoder(encoding)(errors="replace")
     try:
         while True:
-            chunk = stream.read(8192)
+            chunk = stream.read1(8192) if hasattr(stream, "read1") else stream.read(8192)
             if not chunk:
                 tail = decoder.decode(b"", final=True)
                 if tail:
@@ -221,6 +221,12 @@ def invoke_wsl_client(
                 break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                while True:
+                    try:
+                        side, chunk = out_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    handle_chunk(side, chunk)
                 timed_out = True
                 break
             try:
@@ -309,8 +315,8 @@ def assert_wsl_running(
             "Could not inspect running WSL distributions within its bound. "
             "Check wsl.exe --list --running --quiet before retrying."
         )
-    names = [line.replace("\x00", "").lstrip("\ufeff").strip() for line in result.output.splitlines()]
-    if wsl_distribution not in names:
+    names = {line.replace("\x00", "").lstrip("\ufeff").strip().casefold() for line in result.output.splitlines()}
+    if wsl_distribution.casefold() not in names:
         raise WslTransportError(f"WSL distribution '{wsl_distribution}' must already be running; helpers never start it.")
 
 

@@ -308,7 +308,8 @@ def assert_canonical_path(path: Path | str, *, directory: bool = False) -> Path:
     native = raw.replace("/" if is_win else "\\", os.sep).rstrip("\\/")
     if is_win and len(native) == 2 and native[1] == ":":
         native += "\\"
-    if not _same_path(native, full):
+    canonical_mismatch = os.path.normcase(native) != os.path.normcase(full) if is_win else native != full
+    if canonical_mismatch:
         raise HarnessError("Noncanonical cache-root path refused.")
     full_path = Path(full)
     if not full_path.exists():
@@ -986,6 +987,8 @@ def find_reusable_results(
             continue
         try:
             record = json.loads(key_file.read_text(encoding="utf-8"))
+            if not isinstance(record, dict):
+                continue
             image_id = record.get("imageId")
             if (
                 record.get("schema") != 1

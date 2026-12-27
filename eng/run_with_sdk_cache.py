@@ -174,6 +174,16 @@ def apply_sdk_cache(
     kwargs: dict[str, object] = {"env": merged_env, "shell": False}
     if CREATE_NO_WINDOW:
         kwargs["creationflags"] = CREATE_NO_WINDOW
+        for name, stream in (("stdin", sys.stdin), ("stdout", sys.stdout), ("stderr", sys.stderr)):
+            if stream is None:
+                continue
+            try:
+                stream.fileno()
+                if name != "stdin":
+                    stream.flush()
+                kwargs[name] = stream
+            except (OSError, ValueError, AttributeError):
+                pass
     completed = subprocess.run(list(plan.command), **kwargs)
     return int(completed.returncode)
 
