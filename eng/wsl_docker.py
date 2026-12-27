@@ -133,6 +133,7 @@ def plan_wsl_docker(
             source_mount=options.source_mount,
             no_cache=options.no_cache,
             wsl_distribution=wsl_distro,
+            explicit_container_flags=frozenset({"--wsl-distribution", "--dev-image", "--source-mount"}),
         )
         t_plan = twp.plan_test_run(test_opts, root=repo_root, git_runner=git_runner, env=env)
         return WslDockerPlan(

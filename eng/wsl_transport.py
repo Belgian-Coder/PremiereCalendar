@@ -309,7 +309,7 @@ def assert_wsl_running(
             "Could not inspect running WSL distributions within its bound. "
             "Check wsl.exe --list --running --quiet before retrying."
         )
-    names = [line.replace("\x00", "").strip() for line in result.output.splitlines()]
+    names = [line.replace("\x00", "").lstrip("\ufeff").strip() for line in result.output.splitlines()]
     if wsl_distribution not in names:
         raise WslTransportError(f"WSL distribution '{wsl_distribution}' must already be running; helpers never start it.")
 

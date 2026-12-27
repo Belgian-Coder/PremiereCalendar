@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -15,17 +16,19 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from . import harness_common as hc
     from . import wsl_transport
 except ImportError:
     _SCRIPT_DIR = str(Path(__file__).resolve().parent)
     if _SCRIPT_DIR not in sys.path:
         sys.path.insert(0, _SCRIPT_DIR)
+    import harness_common as hc
     import wsl_transport
 
 CREATE_NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 PROJECTS: tuple[str, ...] = ("Unit", "Component", "Integration")
 IDENT_LIST_RE = re.compile(r"^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$")
-PG_IMAGE_RE = re.compile(r"image:\s*(postgres:\S+@sha256:[0-9a-f]{64})")
+PG_IMAGE_RE = re.compile(r"image:\s*(postgres:[A-Za-z0-9_.:/@-]+@sha256:[0-9a-f]{64})")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 TOTAL_POSITIVE_RE = re.compile(r"Total: ([1-9]\d*)")
 
@@ -168,6 +171,42 @@ def _default_build_runner(plan: QuickTestPlan) -> tuple[int, str]:
     return int(completed.returncode), (completed.stdout or "") + (completed.stderr or "")
 
 
+def _kill_process_tree(pid: int) -> None:
+    if os.name == "nt":
+        taskkill = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "taskkill.exe"
+        exe = str(taskkill) if taskkill.exists() else "taskkill.exe"
+        try:
+            subprocess.run(
+                [exe, "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                timeout=15,
+                creationflags=CREATE_NO_WINDOW,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            return
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
+                return
+            except OSError:
+                break
+            time.sleep(0.05)
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def _default_test_runner(plan: QuickTestPlan, server: str | None) -> tuple[int, str]:
     env = dict(os.environ)
     if server:
@@ -175,16 +214,28 @@ def _default_test_runner(plan: QuickTestPlan, server: str | None) -> tuple[int, 
     kwargs: dict[str, Any] = {
         "cwd": str(plan.root),
         "env": env,
-        "capture_output": True,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
         "text": True,
         "encoding": "utf-8",
-        "timeout": plan.timeout_seconds,
+        "errors": "replace",
         "shell": False,
     }
     if CREATE_NO_WINDOW:
         kwargs["creationflags"] = CREATE_NO_WINDOW
-    completed = subprocess.run([str(plan.program), *plan.test_arguments], **kwargs)
-    return int(completed.returncode), (completed.stdout or "") + (completed.stderr or "")
+    else:
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen([str(plan.program), *plan.test_arguments], **kwargs)
+    try:
+        stdout, stderr = proc.communicate(timeout=plan.timeout_seconds)
+    except subprocess.TimeoutExpired:
+        _kill_process_tree(proc.pid)
+        try:
+            proc.communicate(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            proc.kill()
+        raise
+    return int(proc.returncode or 0), (stdout or "") + (stderr or "")
 
 
 def apply_quick_test(
@@ -223,12 +274,13 @@ def apply_quick_test(
             container = f"pc-quick-{os.urandom(6).hex()}"
             password = os.urandom(16).hex()
             lifetime = max(900, plan.timeout_seconds + 120)
+            pg_image_lit = hc.bash_literal(plan.postgres_image)
             script = (
                 f"export POSTGRES_PASSWORD='{password}'\n"
                 f"docker run -d --rm --pull=never --name {container} --label premierecalendar.quick=1 "
                 f"--cpus=2 --memory=1g --tmpfs /var/lib/postgresql "
                 f"-e POSTGRES_PASSWORD -e POSTGRES_USER=premierecalendar -e POSTGRES_DB=postgres "
-                f"-p 127.0.0.1::5432 --entrypoint timeout '{plan.postgres_image}' {lifetime} "
+                f"-p 127.0.0.1::5432 --entrypoint timeout {pg_image_lit} {lifetime} "
                 "docker-entrypoint.sh postgres -c max_connections=300 -c fsync=off -c synchronous_commit=off "
                 "-c full_page_writes=off >/dev/null || exit 1\n"
                 "for attempt in $(seq 1 120); do\n"

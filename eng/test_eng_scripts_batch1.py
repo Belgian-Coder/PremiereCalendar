@@ -141,7 +141,7 @@ class TestWslTransport(unittest.TestCase):
 
     def test_assert_wsl_running_handles_nul_padding(self) -> None:
         def fake_runner(_start, **_kwargs):
-            return wsl_transport.WslClientResult(0, "PC-MARC-Dev\x00\r\nUbuntu-24.04\r\n", "", False, False, True, 42, True)
+            return wsl_transport.WslClientResult(0, "\ufeffPC-MARC-Dev\x00\r\nUbuntu-24.04\r\n", "", False, False, True, 42, True)
 
         wsl_transport.assert_wsl_running("PC-MARC-Dev", client_runner=fake_runner, wsl_exe="wsl.exe")
         with self.assertRaises(wsl_transport.WslTransportError):
@@ -375,10 +375,15 @@ class TestHarnessCommon(unittest.TestCase):
                 hc.remove_native_postgres_directory(temp_root / "not-pcpg", temp_root)
 
             commands: list[str] = []
+            started_ports: list[str] = []
 
             def fake_cmd(exe: str, args: list[str], **_kwargs):
                 name = Path(exe).name
                 commands.append(f"{name}:{args[0]}")
+                if name == "pg_ctl" and args[0] == "start":
+                    for arg in args:
+                        if "-c port=" in arg:
+                            started_ports.append(arg.split("-c port=", 1)[1].split()[0])
                 return hc.NativeCommandResult(0, "1\n" if name == "psql" else "", False)
 
             value = hc.invoke_with_native_postgres(
@@ -387,11 +392,18 @@ class TestHarnessCommon(unittest.TestCase):
                 temp_root=temp_root,
                 command_runner=fake_cmd,
             )
-            self.assertIn("Host=127.0.0.1;Port=", value)
-            self.assertIn("initdb:-D", commands)
-            self.assertIn("pg_ctl:start", commands)
-            self.assertIn("psql:-h", commands)
-            self.assertIn("pg_ctl:stop", commands)
+            self.assertEqual(commands, ["initdb:-D", "pg_ctl:start", "psql:-h", "pg_ctl:stop"])
+            self.assertEqual(len(started_ports), 1)
+            self.assertIn(f"Host=127.0.0.1;Port={started_ports[0]};", value)
+
+    def test_native_worktree_lock_contention_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / "artifacts" / "check.lock"
+            with twp.acquire_worktree_lock(lock_path):
+                with self.assertRaises(RuntimeError) as ctx:
+                    with twp.acquire_worktree_lock(lock_path):
+                        pass
+                self.assertIn("Another build/test check owns this worktree", str(ctx.exception))
 
 
 class TestStaticChecksAndValidation(unittest.TestCase):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import json
 import math
 import os
@@ -16,7 +17,7 @@ import re
 import shutil
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -482,7 +483,67 @@ def apply_test_run(
     )
 
 
+@contextlib.contextmanager
+def acquire_worktree_lock(lock_path: Path) -> Iterator[None]:
+    """Acquire a non-blocking exclusive per-worktree lock, failing closed on contention."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    locked = False
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise RuntimeError("Another build/test check owns this worktree. Use another worktree or wait.") from exc
+            locked = True
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError("Another build/test check owns this worktree. Use another worktree or wait.") from exc
+            locked = True
+        yield
+    finally:
+        if locked:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+        os.close(fd)
+
+
 def _apply_native(
+    plan: TestRunPlan,
+    *,
+    native_command_runner=None,
+    native_postgres_runner=None,
+    dotnet_resolver=None,
+    postgres_resolver=None,
+) -> int:
+    with acquire_worktree_lock(plan.context.root / "artifacts" / "check.lock"):
+        return _apply_native_locked(
+            plan,
+            native_command_runner=native_command_runner,
+            native_postgres_runner=native_postgres_runner,
+            dotnet_resolver=dotnet_resolver,
+            postgres_resolver=postgres_resolver,
+        )
+
+
+def _apply_native_locked(
     plan: TestRunPlan,
     *,
     native_command_runner=None,
@@ -887,17 +948,25 @@ wait "$attach_pid"
     print(f"Results folder: {plan.results_host}")
     print(f"Test run label: premierecalendar.test={run_id}; resource names: {runner_name}, {server}, {network}")
     browser_before = hc.get_checkout_state(plan.context.root) if "Browser" in plan.suites else None
-    result = run_mirrored(
-        build_script,
-        plan.context,
-        plan.storage,
-        wsl_root,
-        run_id,
-        source_mount=opts.source_mount,
-        wsl_distribution=plan.wsl_distribution,
-        remaining_seconds=lambda: math.floor(plan.timeout_seconds - (time.monotonic() - started)),
-        cleanup_grace_seconds=cleanup_grace,
-    )
+    try:
+        result = run_mirrored(
+            build_script,
+            plan.context,
+            plan.storage,
+            wsl_root,
+            run_id,
+            source_mount=opts.source_mount,
+            wsl_distribution=plan.wsl_distribution,
+            remaining_seconds=lambda: math.floor(plan.timeout_seconds - (time.monotonic() - started)),
+            cleanup_grace_seconds=cleanup_grace,
+        )
+    except Exception:
+        sys.stderr.write(
+            f"Test resources with label premierecalendar.test={run_id} may remain: "
+            f"{runner_name}, {server}, {network}. Guest cleanup is unconfirmed; "
+            "inspect exact ownership before removal.\n"
+        )
+        raise
     if result.exit_code == 60:
         matches = [c for c in cache_state["candidates"] if c.name == result.reuse_folder]
         if not matches:

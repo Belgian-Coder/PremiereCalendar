@@ -360,11 +360,16 @@ def get_primary_root(
     marker_path = assert_canonical_path(checkout / ".request-release-owner.json")
     if marker_path.is_dir():
         raise HarnessError("Transport owner marker must be a file.")
-    marker = json.loads(marker_path.read_text(encoding="utf-8"))
-    manifest_path = assert_canonical_path(checkout / "eng" / "release-targets.json")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        manifest_path = assert_canonical_path(checkout / "eng" / "release-targets.json")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise HarnessError("Invalid JSON in transport owner marker or release-targets.json.") from exc
     if (
         not isinstance(marker, dict)
+        or not isinstance(manifest, dict)
+        or not isinstance(manifest.get("targets"), dict)
         or sorted(marker.keys()) != ["owner", "project", "root", "target", "version"]
         or not isinstance(marker.get("owner"), str)
         or not isinstance(marker.get("project"), str)
@@ -375,7 +380,7 @@ def get_primary_root(
         or marker["project"] != manifest.get("project")
         or marker["root"] != str(primary)
         or not isinstance(marker.get("target"), str)
-        or marker["target"] not in manifest.get("targets", {})
+        or marker["target"] not in manifest["targets"]
     ):
         raise HarnessError("Invalid or foreign transport owner marker.")
 
@@ -585,7 +590,7 @@ def get_source_manifest(
         if not rel:
             continue
         candidate = root_path / rel.replace("/", os.sep)
-        if not candidate.exists():
+        if not candidate.is_file():
             continue
         if _is_reparse_or_symlink(candidate):
             continue
@@ -1526,8 +1531,7 @@ def invoke_with_native_postgres[T](
                     ready = True
                     break
                 time.sleep(0.1)
-            if not ready:
-                break
+            break
 
         if not ready:
             tail = ""
