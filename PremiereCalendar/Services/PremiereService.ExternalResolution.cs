@@ -337,6 +337,8 @@ public sealed partial class PremiereService
         }
 
         candidate = canonicalCandidate;
+        // The key of the unverified row. A TMDb number found below must not change it, or a hidden series comes back.
+        var candidateKey = ExternalCandidateKey(candidate);
         if (_itemCacheSession.Value is null && TryReuseCachedExternalCandidate(cachedEnrichment, candidate, criteria, out var cachedCandidateItem))
         {
             if (candidate.MediaType == PremiereMediaType.Series
@@ -461,7 +463,7 @@ public sealed partial class PremiereService
             return null;
         }
 
-        var mergedItem = MergeExternalCandidateSource(mappedItem, candidate);
+        var mergedItem = MergeExternalCandidateSource(mappedItem, candidate) with { ExternalCandidateKey = candidateKey };
         return await HydrateExternalCandidateRatingsAsync(mergedItem, candidate, cancellationToken, forceRefresh);
     }
 

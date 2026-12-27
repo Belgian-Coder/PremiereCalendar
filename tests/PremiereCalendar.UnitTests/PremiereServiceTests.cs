@@ -2463,6 +2463,26 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task GetPremieresAsync_AHiddenUnverifiedSeriesStaysHiddenWhenTmdbFindsIt()
+    {
+        var discovery = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Series, new DateOnly(2026, 5, 4), "Late Match", null, null, 9000, "Fake")]
+        };
+        var tmdb = new FakeTmdbClient();
+        async Task<PremiereItem> LoadAsync() => Assert.Single(await CreateService(tmdb, discoveryProviders: [discovery]).GetPremieresAsync(
+            new DateOnly(2026, 5, 4), new DateOnly(2026, 5, 10), CancellationToken.None, filters: NewSeriesOnlyFilters()));
+
+        var unverified = await LoadAsync();
+        tmdb.FindResults[(PremiereMediaType.Series, "tvdb_id", "9000")] = 190;
+        var verified = await LoadAsync();
+
+        Assert.Equal(190, verified.TmdbId);
+        var keys = HiddenTitleService.Keys([new HiddenTitle(HiddenTitleService.KeyFor(unverified), unverified.Title, unverified.ExternalCandidateKey)]);
+        Assert.True(HiddenTitleService.IsHidden(verified, keys));
+    }
+
+    [Fact]
     public async Task GetPremieresAsync_CollapsesEquivalentUnverifiedExternalCandidatesAndUnionsSources()
     {
         var tmdb = new FakeTmdbClient();

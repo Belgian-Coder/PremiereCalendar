@@ -84,7 +84,7 @@ public sealed class CalendarFeedTests
             DateOnly start, DateOnly end, CalendarFilters filters, CancellationToken cancellationToken)
         {
             Asked.Add(start);
-            if (MissingWithOnly == "movies" && filters is { IncludeMovies: true, IncludeSeries: false })
+            if (MissingWithOnly == "movies" && filters is { ShowMovies: true, ShowSeries: false })
                 return Task.FromResult<IReadOnlyList<PremiereItem>?>(null);
             return Task.FromResult<IReadOnlyList<PremiereItem>?>(weeks.GetValueOrDefault(start));
         }

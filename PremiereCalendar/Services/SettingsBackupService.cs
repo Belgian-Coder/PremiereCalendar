@@ -164,6 +164,8 @@ public sealed class SettingsBackupService
                     {
                         await _stateStore.SetValueAsync("Unreadable." + HiddenTitleService.StorageKey, unread, cancellationToken);
                         notices.Add("The hidden titles saved here could not be read. A copy of them was kept in the database.");
+                        // A file without a list is no wish to delete the one stored here.
+                        importedState.TryAdd(HiddenTitleService.StorageKey, unread);
                     }
 
                     // A title hidden here stays hidden, also when the file is older than that.
