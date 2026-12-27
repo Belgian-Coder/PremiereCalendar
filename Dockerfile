@@ -36,7 +36,10 @@ LABEL org.opencontainers.image.title="PremiereCalendar" \
       org.opencontainers.image.revision="$SOURCE_REVISION" \
       org.opencontainers.image.created="$BUILD_TIME_UTC"
 WORKDIR /app
+# The Alpine base runs .NET in invariant mode, where String.Normalize does nothing and accented titles never match their
+# unaccented form in other sources. ICU is installed below; the culture stays invariant because LANG is unset.
 ENV Urls=http://0.0.0.0:8080 \
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false \
     HOME=/tmp \
     DOTNET_EnableDiagnostics=0 \
     COMPlus_EnableDiagnostics=0
@@ -48,6 +51,7 @@ COPY --from=build /usr/share/zoneinfo/ /usr/share/zoneinfo/
 # silently shipping vulnerable packages when the Alpine repository cannot supply the fixes. Remove each floor once the
 # pinned Microsoft base image contains that fixed package version.
 RUN apk add --no-cache --upgrade \
+        'icu-libs' \
         'libcrypto3>=3.5.9-r1' 'libssl3>=3.5.9-r1' \
         'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
     && mkdir -p /app/App_Data && chown -R $APP_UID:$APP_UID /app/App_Data

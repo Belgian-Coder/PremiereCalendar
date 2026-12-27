@@ -175,6 +175,8 @@ $mounts = [regex]::Matches($dockerfile, '(?m)^RUN --mount=type=cache,id=premiere
 Assert-Speed ((@($mounts | ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ',') -ceq 'publish,restore') 'Restore and publish must both mount the NuGet cache (publish uses --no-restore).'
 Assert-Speed ($dockerfile -match '(?m)^ENV NUGET_PACKAGES=/nuget-packages\s*$') 'The build stage must point NuGet at the cache mount.'
 Assert-Speed (($dockerfile -split '(?m)^FROM ')[2] -notmatch 'nuget-packages') 'The development target must not depend on the cache mount.'
+$runtimeStage = ($dockerfile -split '(?m)^FROM ')[3]
+Assert-Speed ($runtimeStage -match '(?m)^\s+''icu-libs''' -and $runtimeStage -match 'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false') 'The runtime image must carry ICU: without it accented titles never match unaccented ones.'
 
 # Names of failed tests for a remote build: only failures, without arguments, each once; a broken report hides no other.
 $failedRun = Join-Path $work 'failed-names'; [void] (New-Item -ItemType Directory -Path $failedRun)
