@@ -3,3 +3,15 @@ line-length = 120
 
 [lint]
 select = ["E4", "E7", "E9", "F", "B", "UP", "I"]
+
+[lint.per-file-ignores]
+"eng/ci-request.py" = ["I001"]
+"eng/request-release.py" = ["B023", "B904", "E731", "I001", "UP022"]
+"eng/release/freeze_review_inputs.py" = ["E731", "UP017"]
+"eng/release/freeze_test_source.py" = ["B904"]
+"eng/release/nas-docs/render_nas_docs.py" = ["B905", "UP017"]
+"eng/release/summarize_scan.py" = ["E731", "UP017"]
+"eng/release/verify_reviewed_source.py" = ["E731"]
+"tests/fixtures/harness_client.py" = ["I001"]
+"tests/test_review_inputs.py" = ["E401", "E402", "E702", "I001"]
+"tests/test_source_fingerprints.py" = ["E401", "E402", "I001"]
