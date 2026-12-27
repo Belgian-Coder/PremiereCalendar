@@ -295,6 +295,11 @@ public sealed class ProviderDeltaSyncService : BackgroundService
         if (session is null || prior is not null && session.StartedUtc <= prior.LastCheckedUtc)
         {
             (var changes, end) = await ReadTmdbChangesAsync(mediaType, start, end, cancellationToken);
+            // Today's list grows while its pages are read, which can shift titles of earlier days past a page that was
+            // already read. Read those days alone; the watermark then makes the next cycle read today at once.
+            var today = DateOnly.FromDateTime(nowUtc.UtcDateTime);
+            if (changes is TmdbIncompleteChangeList && start < today && end >= today)
+                (changes, end) = await ReadTmdbChangesAsync(mediaType, start, today.AddDays(-1), cancellationToken);
             // Today is read again by the next cycles, up to and including the first one tomorrow. Earlier days are not.
             gap |= changes is TmdbIncompleteChangeList && start < DateOnly.FromDateTime(nowUtc.UtcDateTime);
             var candidates = changes.Where(change => change.Id > 0).Select(change => change.Id).Distinct().ToArray();

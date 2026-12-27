@@ -102,10 +102,29 @@ public sealed class SelectiveProviderDeltaTests
             : StubHttpMessageHandler.Json("""{"page":1,"total_pages":1,"results":[]}"""));
         var state = new StateStore();
         await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddDays(priorDays).AddHours(-2), null, "old", 0, null), TestContext.Current.CancellationToken);
-        await Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state, new()).RunOnceAsync(TestContext.Current.CancellationToken);
+        var run = Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state, new()).RunOnceAsync(TestContext.Current.CancellationToken);
+        if (gap) await Assert.ThrowsAsync<ProviderWorkContinuationException>(() => run); // Today follows at once.
+        else await run;
         var saved = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-changes", TestContext.Current.CancellationToken))!;
-        Assert.Equal(Now, saved.LastCheckedUtc);
+        Assert.Equal(gap ? DateTimeOffset.Parse("2026-05-16T00:00:00Z") : Now, saved.LastCheckedUtc);
         Assert.Contains($"\"coverageGap\":{(gap ? "true" : "false")}", saved.MetadataJson);
+    }
+
+    [Fact]
+    public async Task AListThatGrowsTodayLeavesNoGapInYesterday()
+    {
+        // Only a window that holds today changes while it is read.
+        var handler = new StubHttpMessageHandler(request => StubHttpMessageHandler.Json(
+            request.RequestUri!.AbsolutePath != "/3/movie/changes" ? """{"page":1,"total_pages":1,"results":[]}"""
+            : $$"""{"page":{{Page(request)}},"total_pages":{{(request.RequestUri.Query.Contains("end_date=2026-05-16") && Page(request) == 1 ? 3 : 2)}},"results":[]}"""));
+        var state = new StateStore();
+        await state.SaveAsync(new("tmdb", ProviderCacheScope.Global, "movie-changes", Now.AddHours(-13), null, "old", 0, null), TestContext.Current.CancellationToken);
+        var service = Service(Tmdb(handler), Tvmaze(new(_ => StubHttpMessageHandler.Json("{}")), false), state, new());
+
+        await Assert.ThrowsAsync<ProviderWorkContinuationException>(() => service.RunOnceAsync(TestContext.Current.CancellationToken));
+        var yesterday = (await state.GetAsync("tmdb", ProviderCacheScope.Global, "movie-changes", TestContext.Current.CancellationToken))!;
+        Assert.Contains("\"coverageGap\":false", yesterday.MetadataJson);
+        Assert.Contains("\"end\":\"2026-05-15\"", yesterday.MetadataJson);
     }
 
     [Fact]
