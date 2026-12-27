@@ -19,6 +19,7 @@ public partial class Calendar
     private IReadOnlyList<PremiereItem> _items = [];
     private IReadOnlyList<PremiereItem> _visibleItems = [];
     private IReadOnlyList<HiddenTitle> _hiddenTitles = [];
+    private long _hiddenTitlesReads;
     private HashSet<string> _hiddenKeys = [];
     private bool _preserveStreamedItemOrder;
     private IntegrationSettings _integrationSettings = new();
@@ -219,11 +220,13 @@ public partial class Calendar
         _locationMode = _pageMode = ResolvePageMode();
         ApplyQueryParameters();
         ApplyPageMode();
-        await LoadHiddenTitlesAsync();
-        RecalculateVisibleItems();
+        // Before the first wait: the page renders there, and that render can already navigate.
         Navigation.LocationChanged += OnLocationChanged;
         ViewSyncService.StateChanged += OnViewSyncStateChanged;
         ViewSyncService.DeviceChanged += OnViewSyncDeviceChanged;
+        HiddenTitleService.Changed += OnHiddenTitlesChanged;
+        await LoadHiddenTitlesAsync();
+        RecalculateVisibleItems();
         await LoadPresetsAsync();
     }
 
@@ -2701,13 +2704,16 @@ public partial class Calendar
         }
     }
 
-    private bool IsHidden(PremiereItem item) => _hiddenKeys.Contains(HiddenTitleService.KeyFor(item));
+    private bool IsHidden(PremiereItem item) => HiddenTitleService.IsHidden(item, _hiddenKeys);
 
     private async Task LoadHiddenTitlesAsync()
     {
+        // Only the newest read counts: an older one may end after it.
+        var read = ++_hiddenTitlesReads;
         try
         {
-            UseHiddenTitles(await HiddenTitleService.GetAsync(_disposeCancellation.Token));
+            var titles = await HiddenTitleService.GetAsync(_disposeCancellation.Token);
+            if (read == _hiddenTitlesReads) UseHiddenTitles(titles);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -2716,10 +2722,31 @@ public partial class Calendar
         }
     }
 
+    private void OnHiddenTitlesChanged() => _ = ApplyHiddenTitlesChangeAsync();
+
+    private async Task ApplyHiddenTitlesChangeAsync()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_isDisposed) return;
+                await LoadHiddenTitlesAsync();
+                if (_isDisposed) return;
+                RecalculateVisibleItems(preserveCurrentOrder: true, retainMissingItems: _isLoading);
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or ObjectDisposedException or JSDisconnectedException)
+        {
+            // The page is closing.
+        }
+    }
+
     private void UseHiddenTitles(IReadOnlyList<HiddenTitle> titles)
     {
         _hiddenTitles = titles;
-        _hiddenKeys = titles.Select(title => title.Key).ToHashSet(StringComparer.Ordinal);
+        _hiddenKeys = HiddenTitleService.Keys(titles);
     }
 
     private Task HideTitleAsync(PremiereItem item) => ChangeHiddenTitlesAsync(
@@ -3778,6 +3805,7 @@ public partial class Calendar
         Navigation.LocationChanged -= OnLocationChanged;
         ViewSyncService.StateChanged -= OnViewSyncStateChanged;
         ViewSyncService.DeviceChanged -= OnViewSyncDeviceChanged;
+        HiddenTitleService.Changed -= OnHiddenTitlesChanged;
         _disposeCancellation.Cancel();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();

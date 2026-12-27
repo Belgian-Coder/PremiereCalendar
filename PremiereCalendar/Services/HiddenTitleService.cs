@@ -1,10 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using PremiereCalendar.Models;
 
 namespace PremiereCalendar.Services;
 
 /// <summary>A movie or series the household does not want to see in the calendar.</summary>
-public sealed record HiddenTitle(string Key, string Name);
+public sealed record HiddenTitle(string Key, string Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CandidateKey = null);
 
 public sealed class HiddenTitleService(IAppStateStore store)
 {
@@ -13,10 +15,20 @@ public sealed class HiddenTitleService(IAppStateStore store)
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    /// <summary>The list changed; pages that are open on other devices read it again.</summary>
+    public event Action? Changed;
+
     // A whole series is hidden, so its later episodes stay hidden. A title without a TMDb number has only its own id.
     public static string KeyFor(PremiereItem item) => item.TmdbId > 0
         ? PremiereIdentity.CanonicalId(item.MediaType, item.TmdbId)
         : item.CanonicalId;
+
+    /// <summary>An unverified title gets another id once TMDb has it; its candidate key stays.</summary>
+    public static HashSet<string> Keys(IEnumerable<HiddenTitle> titles)
+        => titles.SelectMany(title => new[] { title.Key, title.CandidateKey }).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    public static bool IsHidden(PremiereItem item, IReadOnlySet<string> keys)
+        => keys.Contains(KeyFor(item)) || item.ExternalCandidateKey is { Length: > 0 } candidate && keys.Contains(candidate);
 
     public async Task<IReadOnlyList<HiddenTitle>> GetAsync(CancellationToken cancellationToken)
         => Read(await store.GetValueAsync(StorageKey, cancellationToken)) ?? [];
@@ -24,7 +36,7 @@ public sealed class HiddenTitleService(IAppStateStore store)
     public Task<IReadOnlyList<HiddenTitle>> HideAsync(PremiereItem item, CancellationToken cancellationToken)
     {
         var key = KeyFor(item);
-        return ChangeAsync(titles => titles.Where(title => title.Key != key).Append(new HiddenTitle(key, item.Title)), cancellationToken);
+        return ChangeAsync(titles => titles.Where(title => title.Key != key).Append(new HiddenTitle(key, item.Title, item.TmdbId > 0 ? null : item.ExternalCandidateKey)), cancellationToken);
     }
 
     public Task<IReadOnlyList<HiddenTitle>> ShowAsync(string key, CancellationToken cancellationToken)
@@ -36,6 +48,7 @@ public sealed class HiddenTitleService(IAppStateStore store)
         await _gate.WaitAsync(cancellationToken);
         try { await change(); }
         finally { _gate.Release(); }
+        Changed?.Invoke();
     }
 
     /// <summary>Reads a stored or imported list; null when the text is not one.</summary>
@@ -55,6 +68,7 @@ public sealed class HiddenTitleService(IAppStateStore store)
     private async Task<IReadOnlyList<HiddenTitle>> ChangeAsync(
         Func<IEnumerable<HiddenTitle>, IEnumerable<HiddenTitle>> change, CancellationToken cancellationToken)
     {
+        HiddenTitle[] changed;
         await _gate.WaitAsync(cancellationToken);
         try
         {
@@ -62,10 +76,12 @@ public sealed class HiddenTitleService(IAppStateStore store)
             var titles = Read(stored);
             // Keep a list that cannot be read; saving would otherwise destroy it.
             if (titles is null) await store.SetValueAsync("Unreadable." + StorageKey, stored!, cancellationToken);
-            var changed = change(titles ?? []).OrderBy(title => title.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            changed = change(titles ?? []).OrderBy(title => title.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             await store.SetValueAsync(StorageKey, Write(changed), cancellationToken);
-            return changed;
         }
         finally { _gate.Release(); }
+
+        Changed?.Invoke();
+        return changed;
     }
 }

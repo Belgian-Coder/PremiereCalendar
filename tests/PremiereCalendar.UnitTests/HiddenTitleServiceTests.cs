@@ -24,6 +24,18 @@ public sealed class HiddenTitleServiceTests
         => Assert.Equal("external:abc", HiddenTitleService.KeyFor(Episode("external:abc", 0)));
 
     [Fact]
+    public async Task AnUnverifiedTitleStaysHiddenWhenTmdbGetsIt()
+    {
+        var unverified = Episode("unverified:movie:film:1", 0) with { MediaType = PremiereMediaType.Movie, ExternalCandidateKey = "Movie:provider:Trakt:9" };
+        var service = new HiddenTitleService(new Store());
+        await service.HideAsync(unverified, CancellationToken.None);
+
+        var keys = HiddenTitleService.Keys(await service.GetAsync(CancellationToken.None));
+        Assert.True(HiddenTitleService.IsHidden(unverified with { CanonicalId = "movie:7", TmdbId = 7 }, keys));
+        Assert.False(HiddenTitleService.IsHidden(Episode("tv:8", 8), keys));
+    }
+
+    [Fact]
     public async Task AListThatCannotBeReadIsKeptBeforeItIsReplaced()
     {
         var store = new Store();

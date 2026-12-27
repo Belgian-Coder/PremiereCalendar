@@ -16,17 +16,20 @@ public sealed class SettingsBackupService
     private readonly IAppStateStore _stateStore;
     private readonly TimeProvider _timeProvider;
     private readonly CalendarPresetService _presets;
+    private readonly HiddenTitleService _hiddenTitles;
 
     public SettingsBackupService(
         IIntegrationSettingsStore settingsStore,
         IAppStateStore stateStore,
         TimeProvider timeProvider,
-        CalendarPresetService? presets = null)
+        CalendarPresetService? presets = null,
+        HiddenTitleService? hiddenTitles = null)
     {
         _settingsStore = settingsStore;
         _stateStore = stateStore;
         _timeProvider = timeProvider;
         _presets = presets ?? new CalendarPresetService(stateStore, timeProvider);
+        _hiddenTitles = hiddenTitles ?? new HiddenTitleService(stateStore);
     }
 
     private static bool IsVisitState(string key) => key.StartsWith(CalendarVisitChangeService.KeyPrefix, StringComparison.Ordinal);
@@ -122,7 +125,7 @@ public sealed class SettingsBackupService
             if (backup.AppState is null) notices.Add("The file has no saved calendar filters; the ones saved here were kept.");
             else
             {
-                await _presets.RunExclusiveAsync(async () =>
+                await _presets.RunExclusiveAsync(() => _hiddenTitles.RunExclusiveAsync(async () =>
                 {
                     // A file from before the first preset has no list of them; that is no wish to delete the ones saved since.
                     if (!importedState.ContainsKey(CalendarPresetService.StorageKey)
@@ -155,6 +158,14 @@ public sealed class SettingsBackupService
                         notices.Add("The filter presets saved here could not be read. A copy of them was kept in the database.");
                     }
 
+                    // A list of hidden titles that cannot be read is kept aside before the import replaces it.
+                    if (await _stateStore.GetValueAsync(HiddenTitleService.StorageKey, cancellationToken) is { } unread
+                        && HiddenTitleService.Read(unread) is null)
+                    {
+                        await _stateStore.SetValueAsync("Unreadable." + HiddenTitleService.StorageKey, unread, cancellationToken);
+                        notices.Add("The hidden titles saved here could not be read. A copy of them was kept in the database.");
+                    }
+
                     // A title hidden here stays hidden, also when the file is older than that.
                     if (await _stateStore.GetValueAsync(HiddenTitleService.StorageKey, cancellationToken) is { } savedHidden
                         && HiddenTitleService.Read(savedHidden) is { } hiddenHere)
@@ -172,7 +183,7 @@ public sealed class SettingsBackupService
                     }
 
                     await _stateStore.ReplaceValuesByPrefixAsync(StatePrefixes, importedState, cancellationToken);
-                }, cancellationToken);
+                }, cancellationToken), cancellationToken);
             }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

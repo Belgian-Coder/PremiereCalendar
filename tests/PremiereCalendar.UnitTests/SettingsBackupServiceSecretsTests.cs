@@ -69,6 +69,58 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task ATitleHiddenDuringSettingsImportStaysHidden()
+    {
+        var state = new FakeStateStore();
+        var hidden = new HiddenTitleService(state);
+        var backup = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), state,
+            TimeProvider.System, hiddenTitles: hidden);
+        var token = CancellationToken.None;
+        var json = await backup.ExportAsync(includeSecrets: false, token);
+        var movie = new PremiereItem
+        {
+            CanonicalId = "movie:42", Title = "Late hide", TmdbId = 42,
+            MediaType = PremiereMediaType.Movie, Type = PremiereItemType.MovieFirstRelease,
+            PremiereDate = new DateOnly(2026, 5, 4)
+        };
+        Task? hide = null;
+        state.BeforeReadingByPrefix = () => hide ??= hidden.HideAsync(movie, token);
+
+        await backup.ImportAsync(json, token);
+        await hide!;
+
+        Assert.Equal("movie:42", Assert.Single(await hidden.GetAsync(token)).Key);
+    }
+
+    [Fact]
+    public async Task ABackupWithoutHiddenTitlesKeepsAnUnreadableStoredList()
+    {
+        var state = new FakeStateStore();
+        var backup = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), state, TimeProvider.System);
+        var token = CancellationToken.None;
+        var json = await backup.ExportAsync(includeSecrets: false, token);
+        await state.SetValueAsync(HiddenTitleService.StorageKey, "[{ cut off", token);
+
+        await backup.ImportAsync(json, token);
+
+        Assert.Equal("[{ cut off", await state.GetValueAsync(HiddenTitleService.StorageKey, token));
+    }
+
+    [Fact]
+    public async Task AnImportKeepsACopyOfHiddenTitlesThatCannotBeRead()
+    {
+        var store = new FakeStateStore();
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), store, TimeProvider.System);
+        var older = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        store.Values[HiddenTitleService.StorageKey] = "{broken";
+
+        var notices = await service.ImportAsync(older, CancellationToken.None);
+
+        Assert.Equal("{broken", store.Values["Unreadable." + HiddenTitleService.StorageKey]);
+        Assert.Contains("hidden titles", Assert.Single(notices));
+    }
+
+    [Fact]
     public async Task ARedactedExportLeavesOutAPasswordInAnAddress()
     {
         var settings = SettingsWithSecrets();

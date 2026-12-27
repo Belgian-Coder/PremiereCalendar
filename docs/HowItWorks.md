@@ -88,7 +88,7 @@ For TV rows, source names are collected in this order:
 
 For movie rows, source names come from TMDb watch providers.
 
-Watch-provider names are merged from every TMDb region returned in the detail response by default. If `Tmdb:SourceRegions` is explicitly configured, those regions are used only for source-chip ordering and release/certification preference, not for discovery filtering. The list is de-duplicated case-insensitively before rendering. If no source is available, the card shows `No source listed`.
+Watch-provider names are merged from every TMDb region returned in the detail response by default. If `Tmdb:SourceRegions` is explicitly configured, those regions are used only for source-chip ordering and release/certification preference, not for discovery filtering. The list is de-duplicated case-insensitively before rendering. If no source is available, the finished card leaves the source row out.
 
 Open a card's provenance details when a row looks surprising. The inspector shows which provider contributions were accepted, which IDs matched, which date source was chosen, and why fields such as IMDb, TVDB, Rotten Tomatoes, poster, trailer, or source metadata are still missing.
 
@@ -216,7 +216,7 @@ External-source failures are handled narrowly:
 - TMDb discovery failure can fall back to an expired week cache if one exists.
 - If one discovery source fails but another returns items, the week still renders the successful source results.
 - TMDb detail failures skip detail enrichment for that item.
-- Missing OMDb, TVmaze, Fanart.tv, Trakt, TheTVDB, or Wikimedia data shows `n/a`, `No source listed`, or omits optional links rather than failing the page.
+- Missing OMDb, TVmaze, Fanart.tv, Trakt, TheTVDB, or Wikimedia data leaves the unknown country, runtime, or source row out (`Sources pending` while details load), shows `n/a` for a missing original language, or omits optional links rather than failing the page.
 - Image failures affect that image only; the card still renders with a placeholder.
 
 ## Hosting

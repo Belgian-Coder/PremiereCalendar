@@ -21,7 +21,10 @@ public static class CalendarFeed
         {
             var start = firstWeek.AddDays(7 * week);
             var saved = await premieres.GetSavedPremieresAsync(start, start.AddDays(6), filters, cancellationToken);
-            if (saved is null && week == 0)
+            // Series and movies are saved apart. Half of the current week would remove the other half from the phone.
+            if (week == 0 && (saved is null
+                || await HalfMissingAsync(premieres, start, CalendarPageMode.Series, cancellationToken)
+                || await HalfMissingAsync(premieres, start, CalendarPageMode.Movies, cancellationToken)))
             {
                 return null;
             }
@@ -30,12 +33,21 @@ public static class CalendarFeed
         }
 
         // One event for each title or episode: a calendar app drops or doubles events that share an identifier.
-        var hiddenKeys = hidden.Select(title => title.Key).ToHashSet(StringComparer.Ordinal);
+        var hiddenKeys = HiddenTitleService.Keys(hidden);
         var events = items
-            .Where(item => !hiddenKeys.Contains(HiddenTitleService.KeyFor(item)))
+            .Where(item => !HiddenTitleService.IsHidden(item, hiddenKeys))
             .OrderBy(item => item.PremiereDate)
             .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
             .DistinctBy(item => string.IsNullOrWhiteSpace(item.CanonicalId) ? $"{item.MediaType}:{item.TmdbId}:{item.PremiereDate:yyyyMMdd}" : item.CanonicalId);
         return CalendarExportService.ToIcs(events, generatedAtUtc: timeProvider.GetUtcNow(), refreshInterval: TimeSpan.FromHours(12));
+    }
+
+    private static async Task<bool> HalfMissingAsync(
+        IPremiereService premieres, DateOnly start, CalendarPageMode mode, CancellationToken cancellationToken)
+    {
+        var filters = CalendarFilters.CreateDefault();
+        CalendarFilterState.ApplyPageMode(filters, mode);
+        CalendarFilterState.Normalize(filters);
+        return await premieres.GetSavedPremieresAsync(start, start.AddDays(6), filters, cancellationToken) is null;
     }
 }

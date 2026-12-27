@@ -61,6 +61,8 @@ builder.Services.AddResponseCompression(options =>
         "image/svg+xml"
     ]);
 });
+// Only for the calendar feed: requests that arrive together share one read of the saved weeks.
+builder.Services.AddOutputCache();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
@@ -101,6 +103,7 @@ if (!app.Environment.IsDevelopment())
 app.UseResponseCompression();
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
+app.UseOutputCache();
 
 app.UseAntiforgery();
 
@@ -153,7 +156,8 @@ app.MapGet(
 
         return Results.Text(ics, "text/calendar; charset=utf-8");
     })
-    .WithMetadata(new SkipStatusCodePagesMetadata());
+    .WithMetadata(new SkipStatusCodePagesMetadata())
+    .CacheOutput(policy => policy.Expire(TimeSpan.FromMinutes(1)).SetVaryByHost(false).SetVaryByQuery([]));
 app.MapGet(
     "/cached-image",
     async Task<IResult> (

@@ -24,6 +24,63 @@ public sealed partial class CalendarPageTests
         parent.QuerySelectorAll("button").Single(button => button.TextContent.Trim() == text);
 
     [Fact]
+    public void States_ANavigationWhileTheHiddenTitlesAreReadIsFollowed()
+    {
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Services.AddSingleton<IAppStateStore>(new WaitingStateStore(read.Task));
+        var service = new FakePremiereService { Items = [] };
+        var component = RenderStates(service, "/movies?week=2026-05-04");
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/movies?week=2026-05-11");
+        read.SetResult();
+
+        component.WaitForAssertion(() => Assert.Contains(service.Calls, call => call.Start == new DateOnly(2026, 5, 11)));
+    }
+
+    private sealed class WaitingStateStore(Task hiddenTitlesRead) : IAppStateStore
+    {
+        private readonly InMemoryAppStateStore _inner = new();
+
+        public async Task<string?> GetValueAsync(string key, CancellationToken cancellationToken)
+        {
+            if (key == HiddenTitleService.StorageKey) await hiddenTitlesRead.WaitAsync(cancellationToken);
+            return await _inner.GetValueAsync(key, cancellationToken);
+        }
+
+        public Task SetValueAsync(string key, string value, CancellationToken cancellationToken) => _inner.SetValueAsync(key, value, cancellationToken);
+
+        public Task DeleteValueAsync(string key, CancellationToken cancellationToken) => _inner.DeleteValueAsync(key, cancellationToken);
+
+        public Task<IReadOnlyDictionary<string, string>> GetValuesByPrefixAsync(string prefix, CancellationToken cancellationToken)
+            => _inner.GetValuesByPrefixAsync(prefix, cancellationToken);
+    }
+
+    [Fact]
+    public void States_AHiddenTitleLeavesThePageOpenOnAnotherDevice()
+    {
+        var service = new FakePremiereService
+        {
+            Items =
+            [
+                new PremiereItem
+                {
+                    CanonicalId = "movie:1", Type = PremiereItemType.MovieFirstRelease, MediaType = PremiereMediaType.Movie,
+                    TmdbId = 1, Title = "Unwanted Film", PremiereDate = new DateOnly(2026, 5, 4),
+                    OriginalLanguage = "en", RuntimeMinutes = 100
+                }
+            ]
+        };
+        var first = RenderStates(service, "/movies?week=2026-05-04");
+        var second = Render<PremiereCalendar.Components.Pages.Calendar>();
+        first.WaitForAssertion(() => Assert.Single(first.FindAll("[data-canonical-id='movie:1']")));
+        second.WaitForAssertion(() => Assert.Single(second.FindAll("[data-canonical-id='movie:1']")));
+
+        first.Find("button.card-hide").Click();
+
+        second.WaitForAssertion(() => Assert.Empty(second.FindAll("[data-canonical-id='movie:1']")));
+    }
+
+    [Fact]
     public async Task States_AHiddenTitleStaysAwayUntilItIsShownAgain()
     {
         var service = new FakePremiereService
@@ -152,6 +209,7 @@ public sealed partial class CalendarPageTests
         var component = RenderStates(service, "/movies?week=2026-05-04");
         WaitForForegroundRelease(component);
         Assert.Empty(component.FindAll(MissingNotice));
+        Assert.Contains("Sources pending", component.Markup);
 
         service.Release.TrySetResult();
         await service.FirstStreamFinished.Task.WaitAsync(TimeSpan.FromSeconds(3), Xunit.TestContext.Current.CancellationToken);

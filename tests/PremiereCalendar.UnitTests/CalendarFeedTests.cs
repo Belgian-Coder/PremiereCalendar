@@ -37,7 +37,7 @@ public sealed class CalendarFeedTests
         Assert.Contains("DTSTART;VALUE=DATE:20261016", ics);
         Assert.DoesNotContain("20261027", ics);
         Assert.Contains("SUMMARY:In two weeks", ics);
-        Assert.Equal(9, service.Asked.Count);
+        Assert.Equal(9, service.Asked.Distinct().Count());
         Assert.Equal(new DateOnly(2026, 10, 12), service.Asked[0]);
     }
 
@@ -52,6 +52,15 @@ public sealed class CalendarFeedTests
         var ics = await CalendarFeed.BuildAsync(service, [new HiddenTitle("movie:1", "Unwanted")], Now, TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("BEGIN:VEVENT", ics);
+    }
+
+    [Fact]
+    public async Task BuildAsync_WaitsWhileOnlyHalfOfTheCurrentWeekIsSaved()
+    {
+        var monday = new DateOnly(2026, 10, 12);
+        var service = new SavedWeeks(new() { [monday] = [Movie("movie:1", "Film", monday)] }) { MissingWithOnly = "movies" };
+
+        Assert.Null(await CalendarFeed.BuildAsync(service, [], Now, TestContext.Current.CancellationToken));
     }
 
     private static PremiereItem Movie(string id, string title, DateOnly date) => new()
@@ -69,11 +78,14 @@ public sealed class CalendarFeedTests
     private sealed class SavedWeeks(Dictionary<DateOnly, PremiereItem[]> weeks) : IPremiereService
     {
         public List<DateOnly> Asked { get; } = [];
+        public string? MissingWithOnly { get; init; }
 
         public Task<IReadOnlyList<PremiereItem>?> GetSavedPremieresAsync(
             DateOnly start, DateOnly end, CalendarFilters filters, CancellationToken cancellationToken)
         {
             Asked.Add(start);
+            if (MissingWithOnly == "movies" && filters is { IncludeMovies: true, IncludeSeries: false })
+                return Task.FromResult<IReadOnlyList<PremiereItem>?>(null);
             return Task.FromResult<IReadOnlyList<PremiereItem>?>(weeks.GetValueOrDefault(start));
         }
 

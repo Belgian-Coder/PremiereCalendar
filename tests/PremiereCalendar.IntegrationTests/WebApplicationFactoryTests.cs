@@ -209,11 +209,34 @@ public sealed class WebApplicationFactoryTests(WebApplicationFactoryTests.HostFi
         Assert.Contains("BEGIN:VEVENT", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task CalendarFeed_ReadsTheSavedWeeksOnceForRequestsThatFollowEachOther()
+    {
+        var premieres = new OneSavedPremiere();
+        using var host = CreateFactory();
+        using var factory = host.WithWebHostBuilder(builder => Microsoft.AspNetCore.TestHost.WebHostBuilderExtensions.ConfigureTestServices(
+            builder, services => services.AddSingleton<IPremiereService>(premieres)));
+        using var client = factory.CreateClient();
+
+        for (var request = 0; request < 3; request++)
+        {
+            using var response = await client.GetAsync($"/calendar.ics?again={request}", TestContext.Current.CancellationToken);
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        }
+
+        Assert.Equal(11, premieres.Reads);
+    }
+
     private sealed class OneSavedPremiere : IPremiereService
     {
+        private int _reads;
+        public int Reads => _reads;
+
         public Task<IReadOnlyList<PremiereItem>?> GetSavedPremieresAsync(
             DateOnly start, DateOnly end, CalendarFilters filters, CancellationToken cancellationToken)
-            => Task.FromResult<IReadOnlyList<PremiereItem>?>(
+        {
+            Interlocked.Increment(ref _reads);
+            return Task.FromResult<IReadOnlyList<PremiereItem>?>(
             [
                 new PremiereItem
                 {
@@ -221,6 +244,7 @@ public sealed class WebApplicationFactoryTests(WebApplicationFactoryTests.HostFi
                     TmdbId = 1, Title = "Saved Premiere", PremiereDate = start
                 }
             ]);
+        }
 
         public IAsyncEnumerable<PremiereLoadProgress> StreamPremieresAsync(DateOnly start, DateOnly end, bool forceRefresh = false,
             CalendarFilters? filters = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();

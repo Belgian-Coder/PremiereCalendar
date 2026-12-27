@@ -248,7 +248,7 @@
     private int _seriesCount;
 
     // Cards that wait for details (for example ratings) show a reserved, muted placeholder.
-    private bool DetailsPending => IsUpdating || IsEnriching;
+    private bool DetailsPending => IsUpdating || IsEnriching || IsStillLoading;
 
     private bool FilteredEmpty => Items.Count == 0 && ActiveFilterCount > 0 && !IsUpdating && !IsEnriching && !IsStillLoading;
 
@@ -546,7 +546,7 @@
     {
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{_itemsSignature}|{WindowScope}|{ScoreSource}|{ImageCacheVersion}|{InitialVisibleCount}|{LoadBatchSize}|{MaxMountedItemCount}|{_windowStart}|{_visibleCount}|{_trimmedHeightPx}|{_windowMovePending}|{IntegrationSettings.Sonarr.Enabled}|{IntegrationSettings.Radarr.Enabled}|{Items.Count == 0 && IsUpdating}|{IsUpdating}|{IsEnriching}|{FilteredEmpty}");
+            $"{_itemsSignature}|{WindowScope}|{ScoreSource}|{ImageCacheVersion}|{InitialVisibleCount}|{LoadBatchSize}|{MaxMountedItemCount}|{_windowStart}|{_visibleCount}|{_trimmedHeightPx}|{_windowMovePending}|{IntegrationSettings.Sonarr.Enabled}|{IntegrationSettings.Radarr.Enabled}|{Items.Count == 0 && IsUpdating}|{DetailsPending}|{FilteredEmpty}");
     }
 
     private string BuildItemsSignature()
