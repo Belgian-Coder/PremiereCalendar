@@ -228,7 +228,7 @@ def assert_release_image_gates(context: rc.ReleaseContext) -> ImageGateResult:
     if not rc.SECURITY_PROOF_RE.search(sec_text) or not rc.DOWNGRADE_SUCCESS_RE.search(dg_text):
         raise rc.ReleaseError("The hardened-runtime or checkpoint-command smoke proof failed.")
     nuget_text = (bundle / "release-nuget-audit.log").read_text(encoding="utf-8-sig", errors="replace")
-    if "has no vulnerable packages" not in nuget_text:
+    if not rc.NO_VULNERABLE_PACKAGES_RE.search(nuget_text):
         raise rc.ReleaseError("The NuGet audit gate failed.")
     if rc.NU_WARNING_RE.search(nuget_text):
         raise rc.ReleaseError(

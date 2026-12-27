@@ -371,7 +371,7 @@ def plan_local_gates(
     def validate_nuget() -> str | None:
         log_path = bundle_path / "release-nuget-audit.log"
         text = log_path.read_text(encoding="utf-8-sig", errors="replace")
-        if "has no vulnerable packages" not in text:
+        if not rc.NO_VULNERABLE_PACKAGES_RE.search(text):
             return 'release-nuget-audit.log does not report "has no vulnerable packages"'
         if rc.NU_WARNING_RE.search(text):
             return "release-nuget-audit.log reports NU1900-NU1905"

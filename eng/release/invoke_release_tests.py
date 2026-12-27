@@ -29,7 +29,7 @@ ANSI_RE = re.compile(r"\x1B\[[0-9;?]*[A-Za-z]")
 XUNIT_TOTAL_RE = re.compile(
     r"Total:\s*(\d+),\s*Errors:\s*(\d+),\s*Failed:\s*(\d+),\s*Skipped:\s*(\d+),\s*Not Run:\s*(\d+)"
 )
-RESULTS_LINE_RE = re.compile(r"^Total wall time: .* Results: (.+)$")
+RESULTS_LINE_RE = re.compile(r"^(?:Total wall time: .* Results: |Results folder: )(.+)$")
 REUSED_LINE_RE = re.compile(r"(?m)^REUSED passing results from ")
 PC_BUDGET_RE = re.compile(r"^PC_TEST_BUDGET ")
 PG_CPUS_RE = re.compile(r"\bpostgresCpus=(\d+)\b")

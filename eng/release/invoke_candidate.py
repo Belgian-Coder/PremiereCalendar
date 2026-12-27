@@ -312,10 +312,11 @@ def apply_candidate(
     rc.assert_clean_source_at_revision(sess, opts.revision, repo_root=plan.repo_root)
 
     def run_cmd(argv: Sequence[str]) -> None:
+        child_env = {**os.environ, "PREMIERE_RELEASE_WSL_DISTRIBUTION": opts.wsl_distribution}
         if command_runner is not None:
             res = command_runner(argv)
         else:
-            res = rc.run_subprocess_with_tree_kill(argv, timeout_seconds=3600.0)
+            res = rc.run_subprocess_with_tree_kill(argv, env=child_env, timeout_seconds=3600.0)
         if res.timed_out:
             raise rc.ReleaseTimeoutError(f"Command timed out (tree killed: {res.tree_killed}): {argv[0]}")
         if res.returncode != 0:

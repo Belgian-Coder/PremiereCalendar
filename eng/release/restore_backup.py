@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 _RELEASE_DIR = Path(__file__).resolve().parent
 if str(_RELEASE_DIR) not in sys.path:
@@ -106,9 +106,59 @@ def _docker_cmd(session: rc.ReleaseSession, docker_args: Sequence[str]) -> list[
     ]
 
 
+def _open_dump_read_shared(path: Path) -> BinaryIO:
+    """Open backup dump read-only with FILE_SHARE_READ on Windows (no write/delete sharing)."""
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        generic_read = 0x80000000
+        file_share_read = 0x00000001
+        open_existing = 3
+        file_attribute_normal = 0x80
+        invalid_handle = wintypes.HANDLE(-1).value
+        handle = kernel32.CreateFileW(
+            str(path),
+            generic_read,
+            file_share_read,
+            None,
+            open_existing,
+            file_attribute_normal,
+            None,
+        )
+        if not handle or handle == invalid_handle:
+            err = ctypes.get_last_error()
+            raise OSError(err, f"Could not open backup dump {path} read-only (Win32 error {err}).")
+        try:
+            fd = msvcrt.open_osfhandle(int(handle), os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        except Exception:
+            kernel32.CloseHandle(handle)
+            raise
+        try:
+            return os.fdopen(fd, "rb")
+        except Exception:
+            os.close(fd)
+            raise
+    return path.open("rb")
+
+
 def _default_stream_restore(
     cmd: Sequence[str],
-    source_path: Path,
+    source: BinaryIO | Path,
     timeout_seconds: float,
     *,
     popen_factory: Callable[..., Any] | None = None,
@@ -146,9 +196,17 @@ def _default_stream_restore(
 
     def copy_in() -> None:
         try:
-            with source_path.open("rb") as src:
+            if isinstance(source, Path):
+                with _open_dump_read_shared(source) as src:
+                    while True:
+                        chunk = src.read(81920)
+                        if not chunk:
+                            break
+                        proc.stdin.write(chunk)
+                    proc.stdin.flush()
+            else:
                 while True:
-                    chunk = src.read(81920)
+                    chunk = source.read(81920)
                     if not chunk:
                         break
                     proc.stdin.write(chunk)
@@ -204,7 +262,7 @@ def apply_restore_backup(
     *,
     session: rc.ReleaseSession | None = None,
     docker_text_runner: Callable[[Sequence[str]], rc.SubprocessResult] | None = None,
-    stream_restore_runner: Callable[[Sequence[str], Path, float], dict[str, Any]] | None = None,
+    stream_restore_runner: Callable[[Sequence[str], BinaryIO, float], dict[str, Any]] | None = None,
     computer_name: str | None = None,
 ) -> dict[str, Any]:
     ctx = plan.context
@@ -227,14 +285,6 @@ def apply_restore_backup(
     if not backup_path.is_file():
         raise rc.ReleaseError("The backup file named in the summary does not exist.")
 
-    size = backup_path.stat().st_size
-    if size <= 0 or size != expected_bytes:
-        raise rc.ReleaseError("The backup byte count does not match the preparation evidence.")
-    with backup_path.open("rb") as src:
-        actual_hash = hashlib.file_digest(src, "sha256").hexdigest().upper()
-    if actual_hash != expected_sha256.upper():
-        raise rc.ReleaseError("Backup checksum mismatch; the restore was not started.")
-
     def run_docker_text(docker_args: Sequence[str]) -> str:
         cmd = _docker_cmd(sess, docker_args)
         if docker_text_runner is not None:
@@ -251,76 +301,86 @@ def apply_restore_backup(
             raise rc.ReleaseError(msg)
         return res.stdout.strip()
 
-    template = (
-        '{"name":{{json .Name}},"image":{{json .Config.Image}},'
-        '"validation":{{json (index .Config.Labels "premierecalendar.validation")}},'
-        '"readOnly":{{json .HostConfig.ReadonlyRootfs}},'
-        '"networkMode":{{json .HostConfig.NetworkMode}},'
-        '"portBindings":{{json .HostConfig.PortBindings}},'
-        '"binds":{{json .HostConfig.Binds}},"mounts":{{json .Mounts}}}'
-    )
-    destination = json.loads(
-        run_docker_text(["container", "inspect", "--format", template, plan.destination_container])
-    )
-    if (
-        destination.get("name") != f"/{plan.destination_container}"
-        or destination.get("image") != cfg["postgresImage"]
-        or destination.get("validation") != plan.label
-        or not destination.get("readOnly")
-        or destination.get("networkMode") != plan.destination_network
-    ):
-        raise rc.ReleaseError("The destination identity/isolation differs from the prepared validation database.")
+    with _open_dump_read_shared(backup_path) as src:
+        size = src.seek(0, os.SEEK_END)
+        if size <= 0 or size != expected_bytes:
+            raise rc.ReleaseError("The backup byte count does not match the preparation evidence.")
+        src.seek(0)
+        actual_hash = hashlib.file_digest(src, "sha256").hexdigest().upper()
+        if actual_hash != expected_sha256.upper():
+            raise rc.ReleaseError("Backup checksum mismatch; the restore was not started.")
+        src.seek(0)
 
-    binds = [b for b in (destination.get("binds") or []) if b is not None]
-    mounts = [m for m in (destination.get("mounts") or []) if isinstance(m, dict) and m.get("Type") in ("bind", "volume")]
-    port_bindings = destination.get("portBindings") or {}
-    if binds or mounts or (isinstance(port_bindings, dict) and len(port_bindings) > 0):
-        raise rc.ReleaseError("The restore destination unexpectedly has persistent mounts or published ports.")
+        template = (
+            '{"name":{{json .Name}},"image":{{json .Config.Image}},'
+            '"validation":{{json (index .Config.Labels "premierecalendar.validation")}},'
+            '"readOnly":{{json .HostConfig.ReadonlyRootfs}},'
+            '"networkMode":{{json .HostConfig.NetworkMode}},'
+            '"portBindings":{{json .HostConfig.PortBindings}},'
+            '"binds":{{json .HostConfig.Binds}},"mounts":{{json .Mounts}}}'
+        )
+        destination = json.loads(
+            run_docker_text(["container", "inspect", "--format", template, plan.destination_container])
+        )
+        if (
+            destination.get("name") != f"/{plan.destination_container}"
+            or destination.get("image") != cfg["postgresImage"]
+            or destination.get("validation") != plan.label
+            or not destination.get("readOnly")
+            or destination.get("networkMode") != plan.destination_network
+        ):
+            raise rc.ReleaseError("The destination identity/isolation differs from the prepared validation database.")
 
-    is_internal = run_docker_text(["network", "inspect", "--format", "{{.Internal}}", plan.destination_network])
-    if is_internal != "true":
-        raise rc.ReleaseError("The isolated restore network is not internal.")
+        binds = [b for b in (destination.get("binds") or []) if b is not None]
+        mounts = [m for m in (destination.get("mounts") or []) if isinstance(m, dict) and m.get("Type") in ("bind", "volume")]
+        port_bindings = destination.get("portBindings") or {}
+        if binds or mounts or (isinstance(port_bindings, dict) and len(port_bindings) > 0):
+            raise rc.ReleaseError("The restore destination unexpectedly has persistent mounts or published ports.")
 
-    count = run_docker_text(
-        [
-            "exec",
-            plan.destination_container,
-            "psql",
-            "-X",
-            "-A",
-            "-t",
-            "-q",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-U",
-            "postgres",
-            "-d",
-            "premierecalendar",
-            "-c",
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';",
-        ]
-    )
-    if count != "0":
-        raise rc.ReleaseError("The isolated restore database is not empty; refusing to overwrite or clean it.")
+        is_internal = run_docker_text(["network", "inspect", "--format", "{{.Internal}}", plan.destination_network])
+        if is_internal != "true":
+            raise rc.ReleaseError("The isolated restore network is not internal.")
 
-    restore_cmd = _docker_cmd(
-        sess,
-        [
-            "exec",
-            "-i",
-            plan.destination_container,
-            "pg_restore",
-            "--exit-on-error",
-            "--no-owner",
-            "--no-privileges",
-            "-U",
-            "postgres",
-            "-d",
-            "premierecalendar",
-        ],
-    )
-    runner = stream_restore_runner or _default_stream_restore
-    outcome = runner(restore_cmd, backup_path, float(plan.timeout_seconds))
+        count = run_docker_text(
+            [
+                "exec",
+                plan.destination_container,
+                "psql",
+                "-X",
+                "-A",
+                "-t",
+                "-q",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "premierecalendar",
+                "-c",
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';",
+            ]
+        )
+        if count != "0":
+            raise rc.ReleaseError("The isolated restore database is not empty; refusing to overwrite or clean it.")
+
+        restore_cmd = _docker_cmd(
+            sess,
+            [
+                "exec",
+                "-i",
+                plan.destination_container,
+                "pg_restore",
+                "--exit-on-error",
+                "--no-owner",
+                "--no-privileges",
+                "-U",
+                "postgres",
+                "-d",
+                "premierecalendar",
+            ],
+        )
+        runner = stream_restore_runner or _default_stream_restore
+        outcome = runner(restore_cmd, src, float(plan.timeout_seconds))
 
     report: dict[str, Any] = {
         "version": cfg["version"],

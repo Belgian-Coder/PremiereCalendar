@@ -93,7 +93,8 @@ def apply_persisted_setting(
     if app.get("Id") != before_app.get("Id") or app.get("State", {}).get("StartedAt") != before_app.get("StartedAt"):
         raise rc.ReleaseError("The pre-activation app changed since the baseline capture.")
 
-    sql = f"BEGIN READ ONLY; SELECT Value FROM AppParameters WHERE Key='{cfg['requiredSettingKey']}'; COMMIT;"
+    setting_key = rc.assert_required_setting_key(cfg["requiredSettingKey"])
+    sql = f"BEGIN READ ONLY; SELECT Value FROM AppParameters WHERE Key='{setting_key}'; COMMIT;"
     value = rc.invoke_release_exec(
         sess,
         container=str(cfg["databaseContainer"]),

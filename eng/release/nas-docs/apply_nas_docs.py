@@ -58,6 +58,40 @@ class ExclusiveFileHandle:
             wintypes.HANDLE,
         ]
         kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.GetFileSizeEx.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.LARGE_INTEGER),
+        ]
+        kernel32.GetFileSizeEx.restype = wintypes.BOOL
+        kernel32.SetFilePointerEx.argtypes = [
+            wintypes.HANDLE,
+            wintypes.LARGE_INTEGER,
+            ctypes.POINTER(wintypes.LARGE_INTEGER),
+            wintypes.DWORD,
+        ]
+        kernel32.SetFilePointerEx.restype = wintypes.BOOL
+        kernel32.ReadFile.argtypes = [
+            wintypes.HANDLE,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+            wintypes.LPVOID,
+        ]
+        kernel32.ReadFile.restype = wintypes.BOOL
+        kernel32.WriteFile.argtypes = [
+            wintypes.HANDLE,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+            wintypes.LPVOID,
+        ]
+        kernel32.WriteFile.restype = wintypes.BOOL
+        kernel32.SetEndOfFile.argtypes = [wintypes.HANDLE]
+        kernel32.SetEndOfFile.restype = wintypes.BOOL
+        kernel32.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+        kernel32.FlushFileBuffers.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
         generic_read = 0x80000000
         generic_write = 0x40000000
         open_existing = 3
@@ -72,7 +106,7 @@ class ExclusiveFileHandle:
             file_attribute_normal,
             None,
         )
-        if handle == invalid_handle:
+        if not handle or handle == invalid_handle:
             err = ctypes.get_last_error()
             raise OSError(err, f"Could not open {path} exclusively (Win32 error {err}).")
         self._handle = handle
@@ -93,9 +127,13 @@ class ExclusiveFileHandle:
         if os.name == "nt":
             from ctypes import wintypes
 
-            size_high = wintypes.DWORD(0)
-            size_low = self._kernel32.GetFileSize(self._handle, ctypes.byref(size_high))
-            total = (size_high.value << 32) | size_low
+            size = wintypes.LARGE_INTEGER(0)
+            if not self._kernel32.GetFileSizeEx(self._handle, ctypes.byref(size)):
+                err = ctypes.get_last_error()
+                raise OSError(err, f"GetFileSizeEx failed on {self.path} (Win32 error {err}).")
+            total = int(size.value)
+            if total < 0:
+                raise OSError(f"Invalid file size {total} for {self.path}.")
             self._seek_windows(0)
             buf = ctypes.create_string_buffer(total)
             read_bytes = wintypes.DWORD(0)
@@ -143,6 +181,8 @@ class ExclusiveFileHandle:
                 if not ok:
                     err = ctypes.get_last_error()
                     raise OSError(err, f"WriteFile failed on {self.path} (Win32 error {err}).")
+                if written.value == 0:
+                    raise OSError(f"WriteFile wrote 0 bytes to {self.path}.")
                 offset += written.value
             if not self._kernel32.SetEndOfFile(self._handle):
                 err = ctypes.get_last_error()

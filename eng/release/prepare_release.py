@@ -289,7 +289,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return rc.EXIT_ERROR
 
     if args.json:
-        print(json.dumps(summary, indent=2))
+        public_summary = {
+            "Version": summary["Version"],
+            "PreparedUtc": summary["PreparedUtc"],
+            "NativeEntries": summary["NativeEntries"],
+            "NativeSha256": summary["NativeSha256"],
+            "StackId": summary["StackId"],
+            "StackRevision": summary["StackRevision"],
+            "PreviousImage": summary["PreviousImage"],
+            "DatabaseDumpFileName": Path(summary["DatabaseDumpPath"]).name,
+            "DatabaseDumpBytes": summary["DatabaseDumpBytes"],
+            "DatabaseDumpSha256": summary["DatabaseDumpSha256"],
+            "RestrictedSummary": str(plan.context.private / "backup-summary.json"),
+        }
+        print(json.dumps(public_summary, indent=2))
     else:
         dump_name = Path(summary["DatabaseDumpPath"]).name
         print(

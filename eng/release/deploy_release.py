@@ -234,7 +234,8 @@ def apply_deploy_release(
         ],
     )
     if cfg.get("requiredSettingKey"):
-        sql = f"SELECT Value FROM AppParameters WHERE Key='{cfg['requiredSettingKey']}';"
+        setting_key = rc.assert_required_setting_key(cfg["requiredSettingKey"])
+        sql = f"SELECT Value FROM AppParameters WHERE Key='{setting_key}';"
         val_out = rc.invoke_release_exec(
             sess,
             container=str(cfg["databaseContainer"]),

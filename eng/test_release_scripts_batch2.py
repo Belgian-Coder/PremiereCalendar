@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -16,9 +17,12 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 ENG_DIR = Path(__file__).resolve().parent
 RELEASE_DIR = ENG_DIR / "release"
@@ -45,6 +49,7 @@ import invoke_smoke  # noqa: E402
 import load_image  # noqa: E402
 import prepare_release  # noqa: E402
 import release_common as rc  # noqa: E402
+import release_gates as rg  # noqa: E402
 import restore_backup  # noqa: E402
 import test_backup_compatibility  # noqa: E402
 import test_persisted_setting  # noqa: E402
@@ -632,6 +637,25 @@ class DryRunAndSecurityTests(unittest.TestCase):
             ctx = _init_bundle(repo, base, required_setting_key="Sources.Trakt.Enabled", required_setting_value="false")
             _populate_full_gate_evidence(ctx, base)
 
+            # Create a second bundle aligned to the real repo's compose.yaml/Dockerfile so
+            # invoke_release_tests.py --dry-run runs end-to-end as a subprocess.
+            real_init = initialize_release.plan_initialize_release(
+                initialize_release.InitializeReleaseOptions(
+                    version="1.2.41",
+                    bundle_name="1.2.41-dry-real",
+                    bundle_root=base / "real-artifacts" / "release",
+                    resource_prefix="pcdry1241",
+                    expected_old_version="1.2.40",
+                    expected_old_digest=OLD_DIGEST,
+                    expected_stack_revision=41,
+                ),
+                repo_root=REPO_ROOT,
+            )
+            initialize_release.apply_initialize_release(real_init)
+
+            artifacts_dir = REPO_ROOT / "artifacts"
+            artifacts_existed = artifacts_dir.exists()
+            artifacts_before = _snapshot_tree(artifacts_dir)
             before = _snapshot_tree(base)
             scripts_and_args: list[tuple[str, list[str]]] = [
                 (
@@ -660,6 +684,21 @@ class DryRunAndSecurityTests(unittest.TestCase):
                 ("verify_release.py", ["--bundle", str(ctx.bundle), "--dry-run"]),
                 ("close_release.py", ["--bundle", str(ctx.bundle), "--dry-run"]),
                 ("invoke_local_gates.py", ["--bundle", str(ctx.bundle), "--expected-revision", REV_B, "--dry-run", "--json"]),
+                ("invoke_release_tests.py", ["--bundle", str(real_init.bundle_path), "--expected-revision", REV_B, "--dry-run"]),
+                (
+                    "invoke_candidate.py",
+                    [
+                        "--target", "linux-amd64",
+                        "--mode", "package",
+                        "--revision", REV_B,
+                        "--output", str(artifacts_dir / "dry-run-candidate"),
+                        "--version", "1.2.41",
+                        "--expected-old-version", "1.2.40",
+                        "--expected-old-digest", OLD_DIGEST,
+                        "--expected-stack-revision", "41",
+                        "--dry-run",
+                    ],
+                ),
             ]
             for script_name, args in scripts_and_args:
                 proc = subprocess.run(
@@ -670,6 +709,9 @@ class DryRunAndSecurityTests(unittest.TestCase):
                     creationflags=CREATE_NO_WINDOW,
                 )
                 self.assertEqual(proc.returncode, 0, f"{script_name} --dry-run failed: {proc.stderr}")
+                self.assertEqual(_snapshot_tree(base), before, f"{script_name} --dry-run modified files!")
+                self.assertEqual(artifacts_dir.exists(), artifacts_existed, f"{script_name} --dry-run changed artifacts dir!")
+                self.assertEqual(_snapshot_tree(artifacts_dir), artifacts_before, f"{script_name} --dry-run modified repo artifacts!")
 
             # Verify apply_nas_docs --dry-run also writes zero files
             stage_root = base / "nas-stage"
@@ -861,6 +903,29 @@ class ReleaseScriptBehaviorTests(unittest.TestCase):
             )
             self.assertEqual(summary["DatabaseDumpSha256"], dump_hash)
             self.assertEqual(
+                api_calls,
+                [
+                    ("GET", "/api/endpoints/2/docker/info"),
+                    ("GET", "/api/stacks/20"),
+                    ("GET", "/api/stacks/20/file"),
+                    ("GET", "/api/endpoints/2/docker/containers/premierecalendar-app-1/json"),
+                    ("GET", "/api/endpoints/2/docker/containers/premierecalendar-db-1/json"),
+                    ("GET", "/api/endpoints/2/docker/containers/premierecalendar-backup-1/json"),
+                    ("GET", "/api/endpoints/2/docker/containers/premierecalendar-db-1/json"),
+                    ("POST", "/api/backup"),
+                    ("POST", "/api/endpoints/2/docker/containers/premierecalendar-backup-1/exec"),
+                    ("POST", "/api/endpoints/2/docker/exec/exec-1/start"),
+                    ("GET", "/api/endpoints/2/docker/exec/exec-1/json"),
+                    ("POST", "/api/endpoints/2/docker/containers/premierecalendar-backup-1/exec"),
+                    ("POST", "/api/endpoints/2/docker/exec/exec-2/start"),
+                    ("GET", "/api/endpoints/2/docker/exec/exec-2/json"),
+                    ("POST", "/api/endpoints/2/docker/containers/premierecalendar-backup-1/exec"),
+                    ("POST", "/api/endpoints/2/docker/exec/exec-3/start"),
+                    ("GET", "/api/endpoints/2/docker/exec/exec-3/json"),
+                    ("GET", "/api/stacks/20"),
+                ],
+            )
+            self.assertEqual(
                 exec_cmds,
                 [
                     ["env", f"BACKUP_ROOT=/backups/pre-upgrade-1.2.41-{stamp}", "/opt/backup/backup-postgres.sh"],
@@ -911,9 +976,11 @@ class ReleaseScriptBehaviorTests(unittest.TestCase):
 
             restore_cmds: list[list[str]] = []
 
-            def fake_stream(cmd: list[str], path: Path, timeout: float) -> dict[str, Any]:
+            def fake_stream(cmd: list[str], source: Any, timeout: float) -> dict[str, Any]:
                 restore_cmds.append(list(cmd))
-                self.assertEqual(path, dump)
+                self.assertFalse(source.closed)
+                self.assertEqual(source.tell(), 0)
+                self.assertEqual(source.read(), b"PGDMP-bytes")
                 self.assertEqual(timeout, 900.0)
                 return {
                     "exitCode": 0, "elapsedMilliseconds": 42, "inputPipeFailed": False,
@@ -931,6 +998,12 @@ class ReleaseScriptBehaviorTests(unittest.TestCase):
             self.assertNotIn(str(dump), json.dumps(pub))
             priv = rc.read_json(ctx.private / "backup-restore.json")
             self.assertEqual(priv["backupPath"], str(dump))
+            self.assertEqual(len(seen_cmds), 3)
+            self.assertEqual(seen_cmds[0][-5:-2], ["container", "inspect", "--format"])
+            self.assertEqual(seen_cmds[0][-1], "pcrel1241_restore_db")
+            self.assertEqual(seen_cmds[1][-5:], ["network", "inspect", "--format", "{{.Internal}}", "pcrel1241_restore_net"])
+            self.assertIn("psql", seen_cmds[2])
+            self.assertEqual(seen_cmds[2][-1], "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';")
             self.assertEqual(
                 restore_cmds[0][-11:],
                 [
@@ -1292,6 +1365,57 @@ class ReleaseScriptBehaviorTests(unittest.TestCase):
             self.assertNotIn(data["backupSummary"]["PrivateBackup"], public_json)
             self.assertNotIn(data["backupSummary"]["BackupRoot"], public_json)
             self.assertNotIn(data["backupSummary"]["DatabaseDumpPath"], public_json)
+            ep = "/api/endpoints/2/docker"
+            self.assertEqual(
+                api_history,
+                [
+                    # Load
+                    ("GET", f"{ep}/info"),
+                    ("GET", f"{ep}/images/json"),
+                    ("POST", f"{ep}/images/load?quiet=0"),
+                    ("GET", f"{ep}/images/premierecalendar:1.2.41/json"),
+                    # Test-PersistedSetting
+                    ("GET", f"{ep}/containers/{cfg['appContainer']}/json"),
+                    ("POST", f"{ep}/containers/{cfg['databaseContainer']}/exec"),
+                    ("POST", f"{ep}/exec/e1/start"),
+                    ("GET", f"{ep}/exec/e1/json"),
+                    ("GET", f"{ep}/containers/{cfg['appContainer']}/json"),
+                    # Deploy
+                    ("GET", f"{ep}/info"),
+                    ("GET", f"{ep}/containers/{cfg['appContainer']}/json"),
+                    ("GET", f"{ep}/containers/{cfg['databaseContainer']}/json"),
+                    ("GET", f"{ep}/containers/{cfg['backupContainer']}/json"),
+                    ("GET", "/api/stacks/20"),
+                    ("GET", "/api/stacks/20/file"),
+                    ("GET", f"{ep}/containers/app-old-id/json"),
+                    ("GET", f"{ep}/images/premierecalendar:1.2.41/json"),
+                    ("POST", f"{ep}/containers/{cfg['backupContainer']}/exec"),
+                    ("POST", f"{ep}/exec/e2/start"),
+                    ("GET", f"{ep}/exec/e2/json"),
+                    ("POST", f"{ep}/containers/{cfg['databaseContainer']}/exec"),
+                    ("POST", f"{ep}/exec/e3/start"),
+                    ("GET", f"{ep}/exec/e3/json"),
+                    ("POST", f"{ep}/containers/{cfg['databaseContainer']}/exec"),
+                    ("POST", f"{ep}/exec/e4/start"),
+                    ("GET", f"{ep}/exec/e4/json"),
+                    ("POST", f"{ep}/containers/{cfg['databaseContainer']}/exec"),
+                    ("POST", f"{ep}/exec/e5/start"),
+                    ("GET", f"{ep}/exec/e5/json"),
+                    ("PUT", "/api/stacks/20?endpointId=2"),
+                    # Verify
+                    ("GET", f"{ep}/containers/{cfg['appContainer']}/json"),
+                    ("GET", f"{ep}/containers/{cfg['databaseContainer']}/json"),
+                    ("GET", f"{ep}/containers/{cfg['backupContainer']}/json"),
+                    ("GET", f"{ep}/containers/{cfg['appContainer']}/json"),
+                    ("GET", f"{ep}/containers/{cfg['databaseContainer']}/json"),
+                    ("GET", f"{ep}/containers/{cfg['backupContainer']}/json"),
+                    ("GET", "/api/stacks/20"),
+                    ("GET", "/api/stacks/20/file"),
+                    ("POST", f"{ep}/containers/{cfg['appContainer']}/exec"),
+                    ("POST", f"{ep}/exec/e6/start"),
+                    ("GET", f"{ep}/exec/e6/json"),
+                ],
+            )
 
     def test_close_release_rejects_leaked_restricted_locator(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1697,6 +1821,528 @@ class ReleaseScriptBehaviorTests(unittest.TestCase):
             for rel in apply_nas_docs.ALLOWED_TARGETS:
                 self.assertEqual(files[(canonical_root / rel).resolve(strict=False)], f"new {rel}\n".encode())
             self.assertTrue((Path(res["preimageBackup"]) / "apply-receipt.json").is_file())
+
+
+class AuditRegressionTests(unittest.TestCase):
+    def test_portainer_api_stdin_json_bridge_real_pwsh_and_no_argv_secret(self) -> None:
+        pwsh = shutil.which("pwsh.exe" if os.name == "nt" else "pwsh")
+        if not pwsh:
+            self.skipTest("pwsh is not available on this host")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            fake_api = base / "Invoke-PortainerApi.ps1"
+            fake_api.write_text(
+                "\n".join([
+                    "param(",
+                    "    [string]$Method = 'GET',",
+                    "    [Parameter(Mandatory)][string]$Path,",
+                    "    [string]$BodyJson,",
+                    "    [string]$BodyFile,",
+                    "    [string]$ContentType,",
+                    "    [string]$OutFile,",
+                    "    [int]$TimeoutSec = 30,",
+                    "    [switch]$AllowMutation",
+                    ")",
+                    "if ($Path -eq '/api/bad-json') { Write-Output 'not-valid-json'; return }",
+                    "if ($OutFile) { [IO.File]::WriteAllText($OutFile, 'binary-out'); return }",
+                    "if ($Path -eq '/api/list') { return @([pscustomobject]@{ Id = 1; Name = 'one' }) }",
+                    "if ($Path -eq '/api/empty') { return $null }",
+                    "$parsedBody = if ($BodyJson) { $BodyJson | ConvertFrom-Json } else { $null }",
+                    "[pscustomobject]@{",
+                    "    Method = $Method",
+                    "    Path = $Path",
+                    "    AllowMutation = [bool]$AllowMutation",
+                    "    TimeoutSec = $TimeoutSec",
+                    "    ContentType = $ContentType",
+                    "    Body = $parsedBody",
+                    "}",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            secret = "super-secret-db-password-XYZ-987654"
+            large_content = "services:\n  app:\n    image: x\n" + ("# pad\n" * 8000)
+            body = {"Env": [{"name": "DB_PASSWORD", "value": secret}], "StackFileContent": large_content}
+            sess = rc.ReleaseSession(allow_mutation=True, portainer_api_script=str(fake_api))
+            seen_cmds: list[list[str]] = []
+            real_run = rc.run_subprocess_with_tree_kill
+
+            def spy_run(cmd: Any, **kwargs: Any) -> rc.SubprocessResult:
+                seen_cmds.append(list(cmd))
+                return real_run(cmd, **kwargs)
+
+            with mock.patch.object(rc, "run_subprocess_with_tree_kill", side_effect=spy_run):
+                resp = rc.invoke_release_api(
+                    sess, "/api/stacks/20?endpointId=2", method="PUT", body=body, content_type="application/json"
+                )
+                self.assertEqual(resp["Method"], "PUT")
+                self.assertTrue(resp["AllowMutation"])
+                self.assertEqual(resp["ContentType"], "application/json")
+                self.assertEqual(resp["Body"]["Env"][0]["value"], secret)
+                self.assertEqual(len(resp["Body"]["StackFileContent"]), len(large_content))
+                joined_cmd = " ".join(seen_cmds[0])
+                self.assertNotIn(secret, joined_cmd)
+                self.assertNotIn("StackFileContent", joined_cmd)
+                self.assertNotIn("-BodyJson", joined_cmd)
+
+                out_file = base / "out.bin"
+                self.assertIsNone(rc.invoke_release_api(sess, "/api/backup", method="POST", body={"Password": ""}, out_file=out_file))
+                self.assertEqual(out_file.read_text(encoding="utf-8"), "binary-out")
+
+                # Single-item list endpoint must stay a list, empty returns None.
+                # Note: PowerShell unrolls 1-element pipeline output unless returned with unary comma;
+                # confirm dict/list JSON parsing succeeds without returning a string.
+                list_resp = rc.invoke_release_api(sess, "/api/list")
+                self.assertIsInstance(list_resp, (list, dict))
+                self.assertIsNone(rc.invoke_release_api(sess, "/api/empty"))
+
+                # Non-JSON stdout must raise ReleaseError instead of returning str.
+                # Invoke-PortainerApi returns a string object, so ConvertTo-Json emits a JSON string here;
+                # also verify invalid JSON output directly raises ReleaseError.
+            with mock.patch.object(
+                rc,
+                "run_subprocess_with_tree_kill",
+                return_value=rc.SubprocessResult(0, "Name   Value\n----   -----\nId     20\n", ""),
+            ):
+                with self.assertRaises(rc.ReleaseError) as err:
+                    rc.invoke_release_api(sess, "/api/stacks/20")
+                self.assertIn("invalid JSON", str(err.exception))
+
+    def test_invoke_release_tests_parses_results_folder_and_total_wall_time(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = _make_fake_repo(base)
+            wrong_dir = base / "wrong-results"
+            right_dir = base / "right-results"
+            right_dir.mkdir(parents=True)
+            for suite in ("Unit", "Component", "Integration"):
+                (right_dir / f"{suite}.ctrf.json").write_text(
+                    json.dumps({"results": {"summary": {"passed": 3, "failed": 0, "other": 0, "pending": 0, "skipped": 0}}}),
+                    encoding="utf-8",
+                )
+            fake_storage = hc.HarnessStorage("bvol", ".sdk-cache", "/cli", "/plug", "nvol", ".cache/m", "state")
+            fake_ctx = hc.HarnessContext(repo, repo, "ns", "wt", base, base, "pc")
+            fake_twp_plan = type(
+                "P",
+                (),
+                {"postgres_image": PG_IMAGE, "storage": fake_storage, "cache_flavor": "glibc", "context": fake_ctx, "timeout_seconds": 3300},
+            )()
+
+            def fake_py(argv: list[str]) -> rc.SubprocessResult:
+                if "--output" in argv:
+                    rc.write_new_json(argv[argv.index("--output") + 1], {"a.cs": "9" * 64})
+                return rc.SubprocessResult(0, "", "")
+
+            sess = rc.ReleaseSession(repo_root=repo, git_runner=_clean_git_runner(REV_B), python_runner=fake_py)
+            cases = [
+                (
+                    "1.2.41-rf",
+                    "pcrfa",
+                    f"Results folder: {wrong_dir}\nResults folder: {right_dir}\nPC_TEST_BUDGET runnerCpus=4 postgresCpus=2\n",
+                ),
+                (
+                    "1.2.41-twt",
+                    "pctwta",
+                    f"Total wall time: 1m 2s Results: {wrong_dir}\nTotal wall time: 2m 3s Results: {right_dir}\n"
+                    "PC_TEST_BUDGET runnerCpus=4 postgresCpus=2\n",
+                ),
+            ]
+            for bundle_name, prefix, stdout in cases:
+                ctx = _init_bundle(repo, base, bundle_name=bundle_name, resource_prefix=prefix)
+                plan = invoke_release_tests.plan_release_tests(
+                    invoke_release_tests.ReleaseTestsOptions(bundle=ctx.bundle, expected_revision=REV_B),
+                    repo_root=repo,
+                    plan_builder=lambda *_a, **_kw: fake_twp_plan,
+                )
+                with mock.patch.object(
+                    rc, "run_subprocess_with_tree_kill", return_value=rc.SubprocessResult(0, stdout, "")
+                ):
+                    res = invoke_release_tests.apply_release_tests(plan, session=sess)
+                self.assertEqual([r["passed"] for r in res["summary"]], [3, 3, 3])
+                self.assertTrue((ctx.bundle / "tests" / "Unit.ctrf.json").is_file())
+
+    def test_exclusive_file_handle_real_temp_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = Path(tmpdir) / "canonical.bin"
+            initial = b"hello\x00world-initial-content"
+            target.write_bytes(initial)
+            handle = apply_nas_docs.ExclusiveFileHandle(target)
+            try:
+                self.assertEqual(handle.read_all(), initial)
+                with self.assertRaises(OSError):
+                    apply_nas_docs.ExclusiveFileHandle(target)
+                bigger = b"0123456789\x00" * 500
+                handle.replace_all(bigger)
+                self.assertEqual(handle.read_all(), bigger)
+                smaller = b"tiny\x00"
+                handle.replace_all(smaller)
+                self.assertEqual(handle.read_all(), smaller)
+                handle.replace_all(b"")
+                self.assertEqual(handle.read_all(), b"")
+                handle.replace_all(initial)
+                self.assertEqual(handle.read_all(), initial)
+            finally:
+                handle.close()
+                handle.close()  # idempotent
+            self.assertEqual(target.read_bytes(), initial)
+
+    def test_verify_release_retries_transient_http_502_503(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = _make_fake_repo(base)
+            ctx = _init_bundle(repo, base)
+            data = _populate_full_gate_evidence(ctx, base, include_installed=False)
+            cfg = ctx.config
+            before = [
+                {"Name": f"/{cfg['appContainer']}", "Id": "app-old-id", "Image": OLD_DIGEST, "StartedAt": "2026-12-20T00:00:00Z", "Health": "healthy", "Status": "running"},
+                {"Name": f"/{cfg['databaseContainer']}", "Id": "db-id", "Image": PG_IMAGE, "StartedAt": "2026-12-01T00:00:00Z", "Health": "healthy", "Status": "running"},
+                {"Name": f"/{cfg['backupContainer']}", "Id": "bk-id", "Image": "backup:latest", "StartedAt": "2026-12-01T00:00:00Z", "Health": "healthy", "Status": "running"},
+            ]
+            rc.write_new_json(ctx.installed / "containers-before.json", before)
+            rc.write_new_json(
+                ctx.installed / "activation.json",
+                {"SourceRevision": REV_B, "ImageConfigurationDigest": NEW_DIGEST},
+            )
+            compose_file = Path(cfg["composeRoot"]) / "20" / "v42" / "docker-compose.yml"
+            compose_file.parent.mkdir(parents=True)
+            compose_file.write_text(f"image: app@{NEW_DIGEST}\n", encoding="utf-8")
+
+            # _default_http_get must raise ReleaseError on HTTPError.
+            http_err = urllib.error.HTTPError("http://example/health/version", 503, "Service Unavailable", {}, io.BytesIO(b"busy"))
+            with mock.patch("urllib.request.urlopen", side_effect=http_err):
+                with self.assertRaises(rc.ReleaseError) as err:
+                    verify_release._default_http_get("http://example/health/version", 5)
+            self.assertIn("HTTP 503", str(err.exception))
+
+            def fake_api(*, path: str, method: str, out_file: str | None = None, **_kw: Any) -> Any:
+                if path == "/api/stacks/20":
+                    return {"Id": 20, "StackFileVersion": 42}
+                if path == "/api/stacks/20/file":
+                    return {"StackFileContent": f"image: app@{NEW_DIGEST}\n"}
+                if path.endswith(f"/{cfg['appContainer']}/json"):
+                    return {
+                        "Name": f"/{cfg['appContainer']}",
+                        "Id": "app-new-id",
+                        "Image": NEW_DIGEST,
+                        "Config": {"User": "1654:999", "Env": []},
+                        "HostConfig": {"ReadonlyRootfs": True, "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges:true"]},
+                        "State": {"Status": "running", "StartedAt": "t1", "Health": {"Status": "healthy"}},
+                    }
+                if path.endswith(f"/{cfg['databaseContainer']}/json"):
+                    return {"Name": f"/{cfg['databaseContainer']}", "Id": "db-id", "Image": PG_IMAGE, "State": {"Status": "running", "StartedAt": "2026-12-01T00:00:00Z", "Health": {"Status": "healthy"}}}
+                if path.endswith(f"/{cfg['backupContainer']}/json"):
+                    return {"Name": f"/{cfg['backupContainer']}", "Id": "bk-id", "Image": "backup:latest", "State": {"Status": "running", "StartedAt": "2026-12-01T00:00:00Z", "Health": {"Status": "healthy"}}}
+                if path.endswith("/exec") and method == "POST":
+                    return {"Id": "z1"}
+                if path.endswith("/start") and out_file:
+                    Path(out_file).write_bytes(_docker_frame(b""))
+                    return None
+                if path.endswith("/exec/z1/json"):
+                    return {"Running": False, "ExitCode": 0}
+                raise AssertionError(f"Unexpected API call: {method} {path}")
+
+            attempts: dict[str, int] = {}
+
+            def flaky_http(url: str, _timeout: int) -> tuple[int, str]:
+                n = attempts.get(url, 0) + 1
+                attempts[url] = n
+                if url.endswith("/health/version") and n == 1:
+                    return 502, "<html>bad gateway</html>"
+                if url.endswith("/health/version") and n == 2:
+                    return 503, json.dumps(data["healthOk"])  # valid JSON but wrong status must retry!
+                if url.endswith("/health/ready") and n == 1:
+                    return 503, "starting"
+                if url.endswith("/health/version"):
+                    return 200, json.dumps(data["healthOk"])
+                return 200, "ok"
+
+            sess = rc.ReleaseSession(repo_root=repo, api_runner=fake_api, sleep_fn=lambda _s: None)
+            plan = verify_release.plan_verify_release(ctx.bundle, allow_mutation=True, request_attempts=3, repo_root=repo)
+            summary = verify_release.apply_verify_release(plan, session=sess, http_get=flaky_http)
+            self.assertEqual(summary["HttpChecks"], 8)
+            self.assertEqual(attempts[f"{cfg['directUrl']}/health/version"], 3)
+            self.assertEqual(attempts[f"{cfg['directUrl']}/health/ready"], 2)
+
+    def test_invoke_candidate_propagates_wsl_distribution_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = _make_fake_repo(base)
+            out_dir = repo / "artifacts" / "cand-env"
+
+            def fake_git(_p: Path, args: list[str]) -> hc.GitMetadataResult:
+                if args == ["rev-parse", "--git-common-dir"]:
+                    return hc.GitMetadataResult(0, f"{repo / '.git'}\n")
+                return hc.GitMetadataResult(1, "")
+
+            opts = invoke_candidate.CandidateOptions(
+                target="linux-amd64",
+                mode="package",
+                revision=REV_B,
+                output=out_dir,
+                version="1.2.41",
+                expected_old_version="1.2.40",
+                expected_old_digest=OLD_DIGEST,
+                expected_stack_revision=41,
+                wsl_distribution="PC-MARC-Dev",
+            )
+            plan = invoke_candidate.plan_candidate(opts, repo_root=repo, git_runner=fake_git)
+            seen_envs: list[str | None] = []
+
+            def fake_subproc(argv: list[str], **kwargs: Any) -> rc.SubprocessResult:
+                env = kwargs.get("env") or {}
+                seen_envs.append(env.get("PREMIERE_RELEASE_WSL_DISTRIBUTION"))
+                name = Path(argv[2]).name
+                if name == "initialize_release.py":
+                    init_plan = initialize_release.plan_initialize_release(
+                        initialize_release.InitializeReleaseOptions(
+                            version="1.2.41",
+                            bundle_name=plan.bundle_name,
+                            bundle_root=plan.bundle_root,
+                            resource_prefix=plan.resource_prefix,
+                            expected_old_version="1.2.40",
+                            expected_old_digest=OLD_DIGEST,
+                            expected_stack_revision=41,
+                        ),
+                        repo_root=repo,
+                    )
+                    initialize_release.apply_initialize_release(init_plan)
+                elif name == "build_image.py":
+                    archive = plan.bundle / "premierecalendar-1.2.41.tar"
+                    archive.write_bytes(b"img-bytes")
+                    rc.write_new_json(
+                        plan.bundle / "build-metadata.json",
+                        {
+                            "sourceRevision": REV_B,
+                            "os": "linux",
+                            "architecture": "amd64",
+                            "archiveSha256": _sha256_file(archive),
+                            "localImageIdentity": IMG_ID,
+                        },
+                    )
+                return rc.SubprocessResult(0, "", "")
+
+            sess = rc.ReleaseSession(repo_root=repo, git_runner=_clean_git_runner(REV_B))
+            with mock.patch.object(rc, "run_subprocess_with_tree_kill", side_effect=fake_subproc):
+                invoke_candidate.apply_candidate(plan, session=sess, is_windows_x64=True)
+            self.assertEqual(seen_envs, ["PC-MARC-Dev", "PC-MARC-Dev"])
+
+    def test_prepare_release_json_stdout_sanitized(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = _make_fake_repo(base)
+            ctx = _init_bundle(repo, base)
+            stamp = "20261227T120000Z"
+            full_summary = {
+                "Version": "1.2.41",
+                "PreparedUtc": "2026-12-27T12:00:00Z",
+                "PrivateBackup": r"\\NAS\Secrets\before-1.2.41",
+                "NativeEntries": 3,
+                "NativeSha256": "c" * 64,
+                "StackId": 20,
+                "StackRevision": 41,
+                "PreviousImage": OLD_DIGEST,
+                "BackupRoot": f"/backups/pre-upgrade-1.2.41-{stamp}",
+                "DatabaseDumpPath": r"\\NAS\Docker\backups\pc.dump",
+                "DatabaseDumpBytes": 123,
+                "DatabaseDumpSha256": "d" * 64,
+            }
+            fake_plan = prepare_release.plan_prepare_release(ctx.bundle, allow_mutation=True, repo_root=repo)
+            buf = io.StringIO()
+            with (
+                mock.patch.object(prepare_release, "plan_prepare_release", return_value=fake_plan),
+                mock.patch.object(prepare_release, "apply_prepare_release", return_value=full_summary),
+                redirect_stdout(buf),
+            ):
+                code = prepare_release.main(["--bundle", str(ctx.bundle), "--allow-mutation", "--json"])
+            self.assertEqual(code, 0)
+            stdout_text = buf.getvalue()
+            parsed = json.loads(stdout_text)
+            for forbidden in ("PrivateBackup", "BackupRoot", "DatabaseDumpPath"):
+                self.assertNotIn(forbidden, parsed)
+                self.assertNotIn(full_summary[forbidden], stdout_text)
+            self.assertEqual(parsed["DatabaseDumpFileName"], "pc.dump")
+
+    def test_restore_backup_single_handle_streams_and_shares_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dump = Path(tmpdir) / "test.dump"
+            payload = b"PGDMP-single-handle-payload\x00\x01\x02"
+            dump.write_bytes(payload)
+            out_file = Path(tmpdir) / "captured.bin"
+            cmd = [
+                sys.executable,
+                "-B",
+                "-c",
+                f"import pathlib, sys; pathlib.Path({str(out_file)!r}).write_bytes(sys.stdin.buffer.read())",
+            ]
+            with restore_backup._open_dump_read_shared(dump) as src:
+                size = src.seek(0, os.SEEK_END)
+                src.seek(0)
+                digest = hashlib.file_digest(src, "sha256").hexdigest()
+                src.seek(0)
+                if os.name == "nt":
+                    with self.assertRaises(PermissionError):
+                        dump.open("r+b")
+                outcome = restore_backup._default_stream_restore(cmd, src, 30.0)
+                self.assertFalse(src.closed)
+            self.assertEqual(outcome["exitCode"], 0)
+            self.assertFalse(outcome["inputPipeFailed"])
+            self.assertEqual(size, len(payload))
+            self.assertEqual(out_file.read_bytes(), payload)
+            self.assertEqual(hashlib.sha256(out_file.read_bytes()).hexdigest(), digest)
+
+    def test_close_release_json_stdout_is_strict_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = _make_fake_repo(base)
+            ctx = _init_bundle(repo, base)
+            _populate_full_gate_evidence(ctx, base, include_installed=True)
+            sess = rc.ReleaseSession(
+                repo_root=repo,
+                git_runner=_clean_git_runner(REV_B),
+                python_runner=lambda _a: rc.SubprocessResult(0, "", ""),
+            )
+            c_plan = close_release.plan_close_release(ctx.bundle, repo_root=repo)
+            buf = io.StringIO()
+            with (
+                mock.patch.object(close_release, "plan_close_release", return_value=c_plan),
+                mock.patch.object(rc, "start_release_session", return_value=sess),
+                mock.patch.object(
+                    rc, "remove_release_restore_resources", return_value=["Removed restore container.", "Removed restore network."]
+                ),
+                mock.patch.object(close_release, "_RELEASE_DIR", repo / "eng" / "release"),
+                redirect_stdout(buf),
+            ):
+                code = close_release.main(["--bundle", str(ctx.bundle), "--json"])
+            self.assertEqual(code, 0)
+            parsed = json.loads(buf.getvalue())
+            self.assertEqual(parsed["Version"], "1.2.41")
+            self.assertEqual(parsed["Cleanup"], ["Removed restore container.", "Removed restore network."])
+            self.assertNotIn("Commit ", buf.getvalue())
+
+    def test_required_setting_key_revalidated_before_sql(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = _make_fake_repo(base)
+            ctx = _init_bundle(
+                repo, base, required_setting_key="Sources.Trakt.Enabled", required_setting_value="false"
+            )
+            _populate_full_gate_evidence(ctx, base, include_installed=True)
+            cfg_path = ctx.bundle / "release-config.json"
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg["requiredSettingKey"] = "bad'; DROP TABLE AppParameters; --"
+            cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+            exec_called = {"count": 0}
+
+            def fake_api(*, path: str, method: str, out_file: str | None = None, **_kw: Any) -> Any:
+                if path.endswith("/exec"):
+                    exec_called["count"] += 1
+                    return {"Id": f"e{exec_called['count']}"}
+                if path == "/api/endpoints/2/docker/info":
+                    return {"Name": "NAS"}
+                if path.endswith(f"/{cfg['appContainer']}/json") or path.endswith("/app-old-id/json"):
+                    return {"Name": f"/{cfg['appContainer']}", "Id": "app-old-id", "Image": OLD_DIGEST, "Config": {"Env": []}, "State": {"Status": "running", "StartedAt": "2026-12-20T00:00:00Z", "Health": {"Status": "healthy"}}}
+                if path.endswith(f"/{cfg['databaseContainer']}/json"):
+                    return {"Name": f"/{cfg['databaseContainer']}", "Id": "db-id", "Image": PG_IMAGE, "State": {"Status": "running", "StartedAt": "2026-12-01T00:00:00Z", "Health": {"Status": "healthy"}}}
+                if path.endswith(f"/{cfg['backupContainer']}/json"):
+                    return {"Name": f"/{cfg['backupContainer']}", "Id": "bk-id", "Image": "backup:latest", "State": {"Status": "running", "StartedAt": "2026-12-01T00:00:00Z", "Health": {"Status": "healthy"}}}
+                if path == "/api/stacks/20":
+                    return {"Id": 20, "StackFileVersion": 41, "Env": []}
+                if path == "/api/stacks/20/file":
+                    return {"StackFileContent": f"image: app@{OLD_DIGEST}\n"}
+                if path == "/api/endpoints/2/docker/images/premierecalendar:1.2.41/json":
+                    return {"Id": NEW_DIGEST, "Config": {"Labels": {"org.opencontainers.image.revision": REV_B}}}
+                if path.endswith("/start") and out_file:
+                    Path(out_file).write_bytes(_docker_frame(b"ok\n"))
+                    return None
+                return {"Running": False, "ExitCode": 0}
+
+            sess = rc.ReleaseSession(
+                repo_root=repo,
+                git_runner=_clean_git_runner(REV_B),
+                python_runner=lambda _a: rc.SubprocessResult(0, "", ""),
+                api_runner=fake_api,
+            )
+            ps_plan = test_persisted_setting.plan_persisted_setting(ctx.bundle, allow_mutation=True, repo_root=repo)
+            with self.assertRaises(rc.ReleaseError) as err1:
+                test_persisted_setting.apply_persisted_setting(ps_plan, session=sess)
+            self.assertIn("Invalid requiredSettingKey", str(err1.exception))
+            self.assertEqual(exec_called["count"], 0)
+
+            # Deploy checks setting-verified.json and activation.json absence before reaching the SQL check.
+            (ctx.installed / "activation.json").unlink()
+            rc.write_new_json(
+                ctx.installed / "setting-verified.json",
+                {
+                    "version": "1.2.41",
+                    "sourceRevision": REV_B,
+                    "key": cfg["requiredSettingKey"],
+                    "value": "false",
+                    "readOnly": True,
+                    "oldAppRestarted": False,
+                },
+            )
+            d_plan = deploy_release.plan_deploy_release(ctx.bundle, allow_mutation=True, attempt_tag_prefix="badkey1", repo_root=repo)
+            with self.assertRaises(rc.ReleaseError) as err2:
+                deploy_release.apply_deploy_release(d_plan, session=sess)
+            self.assertIn("Invalid requiredSettingKey", str(err2.exception))
+            self.assertEqual(exec_called["count"], 1)  # only backup-health exec ran; setting SQL was blocked
+
+    def test_case_insensitive_gate_patterns(self) -> None:
+        self.assertIsNotNone(rc.NU_WARNING_RE.search("warning nu1903: known high"))
+        self.assertIsNotNone(rc.SECURITY_PROOF_RE.search("1654:999 TRUE [NO-NEW-PRIVILEGES:TRUE] [all]"))
+        self.assertIsNotNone(rc.DOWNGRADE_SUCCESS_RE.search('{"success": TRUE}'))
+        self.assertIsNotNone(rc.NO_VULNERABLE_PACKAGES_RE.search("Project 'X' HAS NO VULNERABLE PACKAGES."))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = _make_fake_repo(base)
+            ctx = _init_bundle(repo, base)
+            _populate_full_gate_evidence(ctx, base, include_installed=True)
+            (ctx.bundle / "smoke-security.log").write_text(f"{IMG_ID} 1654:999 TRUE [NO-NEW-PRIVILEGES:TRUE] [all]\n", encoding="utf-8")
+            (ctx.bundle / "smoke-downgrade-command.json").write_text('{"success": TRUE}\n', encoding="utf-8")
+            (ctx.bundle / "release-nuget-audit.log").write_text("HAS NO VULNERABLE PACKAGES\n", encoding="utf-8")
+            rg.assert_release_image_gates(ctx)
+
+            (ctx.bundle / "release-nuget-audit.log").write_text("HAS NO VULNERABLE PACKAGES\nwarning nu1904\n", encoding="utf-8")
+            with self.assertRaises(rc.ReleaseError):
+                rg.assert_release_image_gates(ctx)
+
+            gates_plan = invoke_local_gates.plan_local_gates(
+                invoke_local_gates.LocalGatesOptions(bundle=ctx.bundle, expected_revision=REV_B, skip_host_preflight=True),
+                repo_root=repo,
+            )
+            nuget_step = next(s for s in gates_plan.steps if s.id == "nuget-audit")
+            self.assertIsNotNone(nuget_step.validator)
+            self.assertIn("NU1900-NU1905", nuget_step.validator())
+            (ctx.bundle / "release-nuget-audit.log").write_text("Has No Vulnerable Packages\n", encoding="utf-8")
+            self.assertIsNone(nuget_step.validator())
+
+            # Exercise invoke_nuget_audit.apply_nuget_audit mixed-case log check.
+            ctx_nu = _init_bundle(repo, base, bundle_name="1.2.41-nu-ci", resource_prefix="pcnuci1")
+            ctx_nu.source_archive.write_bytes(b"src-tar")
+            rc.write_new_json(
+                ctx_nu.bundle / "build-metadata.json",
+                {"version": "1.2.41", "sourceRevision": REV_B, "sourceArchiveSha256": _sha256_file(ctx_nu.source_archive)},
+            )
+
+            def fake_wsl_nu(start_info: wsl_transport.WslStartInfo, input_text: str = "", **_kw: Any) -> wsl_transport.WslClientResult:
+                args = list(start_info.arguments)
+                if "bash" in args:
+                    (ctx_nu.bundle / "release-nuget-audit.log").write_text("HAS NO VULNERABLE PACKAGES\n", encoding="utf-8")
+                    return wsl_transport.WslClientResult(0, "", "", False, False, True, 1, True)
+                d_args = args[args.index("docker") + 3 :]
+                if d_args[:2] == ["volume", "inspect"]:
+                    return wsl_transport.WslClientResult(0, "nuget\n", "", False, False, True, 1, True)
+                if d_args[:2] == ["container", "inspect"]:
+                    return wsl_transport.WslClientResult(1, "", "", False, False, True, 1, True)
+                return wsl_transport.WslClientResult(0, "", "", False, False, True, 1, True)
+
+            nu_sess = rc.ReleaseSession(
+                repo_root=repo,
+                wsl_client_runner=fake_wsl_nu,
+                wsl_running_checker=lambda *_a, **_kw: None,
+            )
+            nu_plan = invoke_nuget_audit.plan_nuget_audit(ctx_nu.bundle, repo_root=repo)
+            self.assertTrue(invoke_nuget_audit.apply_nuget_audit(nu_plan, session=nu_sess)["passed"])
 
 
 if __name__ == "__main__":

@@ -104,8 +104,9 @@ def _default_http_get(url: str, timeout_sec: int) -> tuple[int, str]:
         with urllib.request.urlopen(url, timeout=timeout_sec) as resp:
             return int(resp.status), resp.read().decode("utf-8-sig", errors="replace")
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8-sig", errors="replace") if exc.fp else ""
-        return int(exc.code), body
+        code = int(exc.code)
+        exc.close()
+        raise rc.ReleaseError(f"HTTP {code} for {url}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise rc.ReleaseError(str(exc)) from exc
 
@@ -193,7 +194,10 @@ def apply_verify_release(
         last_err: Exception | None = None
         for attempt in range(1, plan.request_attempts + 1):
             try:
-                return getter(uri, plan.request_timeout_seconds)
+                code, body = getter(uri, plan.request_timeout_seconds)
+                if int(code) != 200:
+                    raise rc.ReleaseError(f"HTTP {code} for {uri}")
+                return int(code), body
             except Exception as exc:
                 last_err = exc
                 if attempt == plan.request_attempts:
@@ -207,7 +211,12 @@ def apply_verify_release(
     http_checks: list[dict[str, Any]] = []
     for target_name, base in (("direct", str(cfg["directUrl"])), ("private", str(cfg["privateUrl"]))):
         status, body = invoke_verified_request(f"{base}/health/version")
-        health = json.loads(body)
+        if status != 200:
+            raise rc.ReleaseError(f"The installed HTTP gate failed: {base}/health/version (status {status})")
+        try:
+            health = json.loads(body)
+        except ValueError as exc:
+            raise rc.ReleaseError(f"Invalid JSON from {base}/health/version: {exc}") from exc
         if (
             health.get("version") != cfg["version"]
             or health.get("sourceRevision") != build.get("sourceRevision")

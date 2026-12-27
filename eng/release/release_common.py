@@ -85,9 +85,11 @@ POSTGRES_MAJOR_RE = re.compile(r"^postgres:(\d+)")
 PG_MAJOR_ENV_RE = re.compile(r"^PG_MAJOR=(\d+)$")
 SCHEMA_VERSION_RE = re.compile(r"<DatabaseSchemaVersion>(\d+)</DatabaseSchemaVersion>")
 APP_DB_SETTING_RE = re.compile(r"^\s*-?\s*[\"']?AppDatabase(?:__|:)(Path|Provider)[\"']?\s*[:=]\s*(.*?)\s*$")
-NU_WARNING_RE = re.compile(r"\bNU190[0-5]\b")
-SECURITY_PROOF_RE = re.compile(r"1654:999 true .*no-new-privileges:true.*ALL")
-DOWNGRADE_SUCCESS_RE = re.compile(r'"Success"\s*:\s*true')
+NU_WARNING_RE = re.compile(r"\bNU190[0-5]\b", re.IGNORECASE)
+SECURITY_PROOF_RE = re.compile(r"1654:999 true .*no-new-privileges:true.*ALL", re.IGNORECASE)
+DOWNGRADE_SUCCESS_RE = re.compile(r'"Success"\s*:\s*true', re.IGNORECASE)
+NO_VULNERABLE_PACKAGES_RE = re.compile(r"has no vulnerable packages", re.IGNORECASE)
+REQUIRED_SETTING_KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 UNTRACKED_PATHS: tuple[str, ...] = (
     "PremiereCalendar",
     "tests",
@@ -1106,6 +1108,30 @@ def wait_local_condition(
 # ---------------------------------------------------------------- Portainer (NAS), through wrapper
 
 
+_PORTAINER_API_BRIDGE = (
+    "$ErrorActionPreference = 'Stop'; "
+    "[Console]::InputEncoding = [Text.UTF8Encoding]::new($false); "
+    "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+    "$raw = [Console]::In.ReadToEnd(); "
+    "$req = $raw | ConvertFrom-Json -Depth 100; "
+    "$params = @{ Path = [string]$req.path; TimeoutSec = [int]$req.timeoutSec }; "
+    "if ($req.method -ne 'GET') { $params.Method = [string]$req.method; $params.AllowMutation = $true }; "
+    "if ($null -ne $req.bodyJson) { $params.BodyJson = [string]$req.bodyJson }; "
+    "if ($null -ne $req.bodyFile) { $params.BodyFile = [string]$req.bodyFile }; "
+    "if ($null -ne $req.contentType) { $params.ContentType = [string]$req.contentType }; "
+    "if ($null -ne $req.outFile) { $params.OutFile = [string]$req.outFile }; "
+    "$result = & ([string]$req.apiScript) @params; "
+    "if ($null -eq $req.outFile -and $null -ne $result) { "
+    "ConvertTo-Json -InputObject $result -Depth 60 -Compress }"
+)
+
+
+def assert_required_setting_key(value: Any) -> str:
+    if not isinstance(value, str) or not REQUIRED_SETTING_KEY_RE.fullmatch(value):
+        raise ReleaseError(f"Invalid requiredSettingKey in release configuration: {value!r}")
+    return value
+
+
 def invoke_release_api(
     session: ReleaseSession,
     path: str,
@@ -1138,28 +1164,28 @@ def invoke_release_api(
     pwsh = shutil.which("pwsh.exe" if os.name == "nt" else "pwsh")
     if not pwsh:
         raise ReleasePrerequisiteError("PowerShell 7 (pwsh) is required to run the Portainer API wrapper.")
+    payload = {
+        "apiScript": str(api_path),
+        "path": path,
+        "method": upper_method,
+        "timeoutSec": timeout_sec,
+        "bodyJson": json.dumps(body, separators=(",", ":")) if body is not None else None,
+        "bodyFile": str(body_file) if body_file is not None else None,
+        "contentType": content_type,
+        "outFile": str(out_file) if out_file is not None else None,
+    }
     cmd = [
         pwsh,
         "-NoProfile",
         "-NonInteractive",
-        "-File",
-        str(api_path),
-        "-Path",
-        path,
-        "-TimeoutSec",
-        str(timeout_sec),
+        "-Command",
+        _PORTAINER_API_BRIDGE,
     ]
-    if upper_method != "GET":
-        cmd.extend(["-Method", upper_method, "-AllowMutation"])
-    if body is not None:
-        cmd.extend(["-BodyJson", json.dumps(body, separators=(",", ":"))])
-    if body_file is not None:
-        cmd.extend(["-BodyFile", str(body_file)])
-    if content_type is not None:
-        cmd.extend(["-ContentType", content_type])
-    if out_file is not None:
-        cmd.extend(["-OutFile", str(out_file)])
-    res = run_subprocess_with_tree_kill(cmd, timeout_seconds=float(timeout_sec) + 30.0)
+    res = run_subprocess_with_tree_kill(
+        cmd,
+        input_bytes=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        timeout_seconds=float(timeout_sec) + 30.0,
+    )
     if res.timed_out:
         raise ReleaseTimeoutError(
             f"Portainer API call {upper_method} {path} timed out (tree killed: {res.tree_killed})."
@@ -1174,8 +1200,10 @@ def invoke_release_api(
         return None
     try:
         return json.loads(text)
-    except ValueError:
-        return text
+    except ValueError as exc:
+        raise ReleaseError(
+            f"Portainer API wrapper returned invalid JSON for {upper_method} {path}: {exc}"
+        ) from exc
 
 
 def convert_docker_frames(data: bytes) -> str:

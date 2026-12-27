@@ -82,13 +82,19 @@ def plan_close_release(
     )
 
 
-def _complete_closure(session: rc.ReleaseSession, context: rc.ReleaseContext) -> list[str]:
+def _complete_closure(
+    session: rc.ReleaseSession,
+    context: rc.ReleaseContext,
+    *,
+    emit_messages: bool = True,
+) -> list[str]:
     import time
 
     session.step_started_monotonic = time.monotonic()
     messages = rc.remove_release_restore_resources(session, context)
-    for msg in messages:
-        print(msg)
+    if emit_messages:
+        for msg in messages:
+            print(msg)
     return messages
 
 
@@ -97,6 +103,7 @@ def apply_close_release(
     *,
     session: rc.ReleaseSession | None = None,
     operations_source: Path | None = None,
+    emit_messages: bool = True,
 ) -> dict[str, Any]:
     ctx = plan.context
     cfg = ctx.config
@@ -112,7 +119,7 @@ def apply_close_release(
     ):
         files = rc.get_release_checksummed_files(ctx.bundle)
         rc.copy_release_artifacts(ctx.bundle, plan.nas_target, files)
-        cleanup = _complete_closure(sess, ctx)
+        cleanup = _complete_closure(sess, ctx, emit_messages=emit_messages)
         return {"resumed": True, "nasFilesVerified": len(files), "cleanup": cleanup}
 
     rc.assert_files_absent(
@@ -336,7 +343,7 @@ def apply_close_release(
         rc.copy_release_artifacts(ctx.bundle, plan.nas_target, rel_paths)
         copied = len(rel_paths)
 
-    cleanup = _complete_closure(sess, ctx)
+    cleanup = _complete_closure(sess, ctx, emit_messages=emit_messages)
     return {
         "Version": v,
         "SourceRevision": build["sourceRevision"],
@@ -372,7 +379,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return rc.EXIT_OK
 
     try:
-        result = apply_close_release(plan)
+        result = apply_close_release(plan, emit_messages=not args.json)
     except rc.ReleaseTimeoutError as exc:
         print(str(exc), file=sys.stderr)
         return rc.EXIT_TIMEOUT
@@ -384,7 +391,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return rc.EXIT_ERROR
 
     print(json.dumps(result))
-    if not result.get("resumed"):
+    if not args.json and not result.get("resumed"):
         print(
             f"Commit {plan.record_in_repo} (and the installed section of the release notes) "
             "as the closure commit. Tag the build commit, not the closure commit."

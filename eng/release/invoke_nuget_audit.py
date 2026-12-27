@@ -116,7 +116,7 @@ def apply_nuget_audit(
             tail = "\n".join(log_text.splitlines()[-40:])
             sys.stderr.write(tail + "\n")
         raise rc.ReleaseError(f"The NuGet restore/audit command failed (exit {exit_code}).")
-    if "has no vulnerable packages" not in log_text:
+    if not rc.NO_VULNERABLE_PACKAGES_RE.search(log_text):
         raise rc.ReleaseError('The NuGet audit did not report "has no vulnerable packages"; see the log.')
     if rc.NU_WARNING_RE.search(log_text):
         raise rc.ReleaseError(
