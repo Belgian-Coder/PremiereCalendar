@@ -85,10 +85,10 @@ Premiere Calendar has no built-in user login. Keep the service on a trusted LAN 
 Local development is container-only: Docker Engine runs inside Ubuntu 24.04 on WSL, and Compose supplies both the app SDK and a dedicated PostgreSQL database. No host .NET or PostgreSQL installation is required for the development workflow.
 
 ```powershell
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 up
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py up
 ```
 
-Docker must already be running in Ubuntu-24.04; the helper never starts services. Open `http://localhost:5299`. The first `up` creates the ignored development password file `.secrets/dev-postgres-password`. Use `build`, `check`, `test`, `logs`, `down`, or `reset` as the action when needed; `-Plan` previews a command without WSL/Docker execution. `reset` removes this checkout's development containers and named volumes and requires explicit permission for that deletion. The development database listens on `127.0.0.1:55432`, so a locally started app (Development environment, `launchSettings.json` profiles) connects to it with the password in `.secrets/dev-postgres-password`; see [Configuration](docs/Configuration.md#application-database).
+Docker must already be running in Ubuntu-24.04; the helper never starts services. Open `http://localhost:5299`. The first `up` creates the ignored development password file `.secrets/dev-postgres-password`. Use `build`, `check`, `test`, `logs`, `down`, `sync`, or `reset` as the action when needed; `--plan` previews a command without WSL/Docker execution. Legacy `pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 up` (with `-Plan`) remains side-by-side during transition. `reset` removes this checkout's development containers and named volumes and requires explicit permission for that deletion. The development database listens on `127.0.0.1:55432`, so a locally started app (Development environment, `launchSettings.json` profiles) connects to it with the password in `.secrets/dev-postgres-password`; see [Configuration](docs/Configuration.md#application-database).
 
 See [Docker and PostgreSQL](docs/DockerAndPostgres.md) for production Compose, migration, health, security, backup, and recovery details. The Docker/PostgreSQL stack is the only deployment.
 
@@ -191,15 +191,15 @@ The Windows host has no .NET SDK that matches `global.json` (11.0.101), so build
 always run inside Linux containers in WSL. Every test runs against PostgreSQL; none are
 skipped when it is missing. The script starts a throwaway PostgreSQL container, runs the
 unit, component and integration tests in the development image, and removes everything
-afterwards (build the development image once with `wsl-docker.ps1 build`):
+afterwards (build the development image once with `wsl_docker.py build`):
 
 ```powershell
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py
 ```
 
-Docker must already be running in Ubuntu-24.04; nothing is started or built implicitly. Add `-Plan` to preview the
-run without WSL/Docker, and pass `-Project Unit` (or `Component`, `Integration`, a comma list) or `-Filter ViewSync`
-to narrow it. Results (TRX, CTRF and a console log per suite) land in this checkout's ignored
+Docker must already be running in Ubuntu-24.04; nothing is started or built implicitly. Add `--plan` to preview the
+run without WSL/Docker, and pass `--project Unit` (or `Component`, `Integration`, a comma list) or `--filter ViewSync`
+to narrow it. Legacy `pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1` and `eng/wsl-docker.ps1` remain side-by-side during transition. Results (TRX, CTRF and a console log per suite) land in this checkout's ignored
 `artifacts\test-results\<timestamp>` folder. See [Testing](docs/Testing.md) for the environment variables and details.
 Tests use fake providers. They must not call live external services.
 
@@ -219,28 +219,32 @@ Check workspace hygiene after local work. Preview cleanup only when a deliberate
 reset of this checkout's build/test output has been approved:
 
 ```powershell
-pwsh -File D:\Projects\PremiereCalendar\eng\Workspace-Maintenance.ps1 -Mode Check
-pwsh -File D:\Projects\PremiereCalendar\eng\Workspace-Maintenance.ps1 -Mode Clean -WhatIf
+python -B D:\Projects\PremiereCalendar\eng\workspace_maintenance.py --mode Check
+python -B D:\Projects\PremiereCalendar\eng\workspace_maintenance.py --mode Clean --dry-run
 ```
 
 Follow the [development workflow](AGENTS.md#local-agent-workflow) when reviewing
 cleanup. Preserve warm caches and evidence; the separate `Clean` reset above
-requires explicit permission for the exact deletions.
+requires explicit permission for the exact deletions. Legacy
+`eng/Workspace-Maintenance.ps1` (`-Mode Check`, `-Mode Clean -WhatIf`,
+`-RemoveDevelopmentData`) remains side-by-side during transition.
 
 The check fails for unexpected `bin`/`obj`/`TestResults` directories, build output
 over 1.5 GB, or native Development data over 512 MB. Cleanup preserves package
 caches, SDKs, credentials, sibling paths and other worktrees. A deliberate native
-local-data reset additionally requires `-RemoveDevelopmentData`.
+local-data reset additionally requires `--remove-development-data`.
 
 Before committing, run the checks that cover what changed (documentation links,
-script syntax, harness and release-script tests, all in parallel); add `-Run` on
+script syntax, harness and release-script tests, all in parallel); add `--run` on
 the Windows builder to continue with the scoped build and test commands it lists:
 
 ```powershell
-pwsh -NoProfile -File D:\Projects\PremiereCalendar\eng\Invoke-Validation.ps1 -Changed
+python -B D:\Projects\PremiereCalendar\eng\invoke_validation.py --changed
 ```
 
-`eng\Invoke-StaticChecks.ps1` runs the whole portable static lane (Windows and macOS).
+`eng/invoke_static_checks.py` runs the whole portable static lane (Windows and
+macOS). Legacy `eng/Invoke-Validation.ps1 -Changed` and `eng/Invoke-StaticChecks.ps1`
+remain side-by-side during transition.
 
 ## Build And Release
 

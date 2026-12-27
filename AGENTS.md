@@ -13,23 +13,29 @@
 - The scripted local release (backup, build, scans, tests, smoke, load, deploy, verify, close) is in `eng/release` and documented in `docs/Releasing.md`.
   Release flow: run it from a clean detached worktree `.wt/release-<version>` at the
   release commit (the primary checkout may hold untracked files the source gate
-  refuses); `Initialize-Release` -> `Prepare-Release -AllowMutation` (fresh backup)
-  -> `Freeze-ReviewInputs` -> `Invoke-LocalGates` (steps 2-7) -> Browser suite on the
+  refuses); `initialize_release.py` -> `prepare_release.py --allow-mutation` (fresh backup)
+  -> `freeze_review_inputs_cli.py` -> `invoke_local_gates.py` (steps 2-7; legacy `Invoke-LocalGates`
+  remains side-by-side) -> Browser suite on the
   exact commit, copied into the bundle -> independent reviews recorded in
-  `source-review.json` -> `Load-Image`, `Deploy-Release`, `Verify-Release`
-  (all `-AllowMutation`) -> installed browser check -> `Close-Release -AllowNasWrite`
-  -> closure commit and tag the build commit. A failed step that wrote evidence
-  needs a new bundle (`<version>-candidateN`) and a fresh backup. Updating the
-  canonical NAS docs (`eng/release/nas-docs`) is covered by Standing approval.
+  `source-review.json` -> `load_image.py`, `deploy_release.py`, `verify_release.py`
+  (all `--allow-mutation`) -> installed browser check -> `close_release.py --allow-nas-write`
+  -> closure commit and tag the build commit. Legacy `.ps1` scripts remain side-by-side
+  during transition (`eng/release-targets.json` still invokes `eng/release/Invoke-Candidate.ps1`).
+  A failed step that wrote evidence needs a new bundle (`<version>-candidateN`) and a fresh backup.
+  Updating the canonical NAS docs (`eng/release/nas-docs`, `apply_nas_docs.py` with `render_nas_docs.py`)
+  is covered by Standing approval.
 
-Normal flow: `pwsh -NoProfile -File ./eng/Invoke-Validation.ps1 -Changed` runs the
-static checks that cover what changed and lists (or, with `-Run` on the Windows
-builder, runs) the scoped app commands, narrowed by test impact selection to the
-test classes that reference the changed types (`-FullSuites` only when needed); `./eng/Invoke-StaticChecks.ps1` runs the
-whole portable static lane in parallel (Windows and macOS). Releases run steps 2-7
-with `eng/release/Invoke-LocalGates.ps1`. Preview application work with
-`pwsh -NoProfile -File ./eng/wsl-docker.ps1 check -Project App -Plan`; the full
-service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
+Normal flow (Python 3.12+ primary entry points; legacy `.ps1` scripts remain side-by-side):
+`python -B ./eng/invoke_validation.py --changed` runs the static checks that cover what
+changed and lists (or, with `--run` on the Windows builder, runs) the scoped app commands,
+narrowed by test impact selection to the test classes that reference the changed types
+(`--full-suites` only when needed); `python -B ./eng/invoke_static_checks.py` runs the whole
+portable static lane in parallel (Windows and macOS). Releases run steps 2-7 with
+`eng/release/invoke_local_gates.py`. Preview application work with
+`python -B ./eng/wsl_docker.py check --project App --plan`; the full service/browser commands
+are in [Testing](docs/Testing.md#local-only-execution). Legacy equivalents:
+`pwsh -NoProfile -File ./eng/Invoke-Validation.ps1 -Changed`, `./eng/Invoke-StaticChecks.ps1`,
+and `eng/release/Invoke-LocalGates.ps1`.
 
 # Local agent workflow
 
@@ -44,19 +50,20 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
 - Read `docs/Testing.md` and `docs/DockerAndPostgres.md` before running checks.
   A prepared Linux/amd64 Docker image supplies the SDK. Local helpers select
   `PC-MARC-Dev` on PC-MARC and `Ubuntu-24.04` on WINDOWS11-VM. Override with
-  `-WslDistribution` when needed. Use the existing WSL/Docker configuration.
-- Start with `eng/Invoke-Validation.ps1 -Changed -Plan`,
-  `eng/wsl-docker.ps1 check -Project App -Plan` or
-  `eng/Test-WithPostgres.ps1 -Project <suite> -Filter <expression> -Plan`.
+  `--wsl-distribution` (legacy `-WslDistribution`) when needed. Use the existing WSL/Docker configuration.
+- Start with `eng/invoke_validation.py --changed --plan`,
+  `eng/wsl_docker.py check --project App --plan` or
+  `eng/test_with_postgres.py --project <suite> --filter <expression> --plan`
+  (legacy `Invoke-Validation.ps1`, `wsl-docker.ps1` and `Test-WithPostgres.ps1` remain side-by-side).
   Plans invoke neither WSL nor Docker. Execution requires an already running
   selected WSL distribution and Docker daemon; helpers never start them implicitly.
-- Tests run on xUnit.net 4 over Microsoft.Testing.Platform. `-Project` also accepts `Unit`,
-  `Component`, `Integration`, `Browser` or `All` (alias `-Suite`); `-Filter` takes test-name
-  substrings and `-QueryFilter` an xUnit.net query filter. Results (TRX, CTRF, log) go to
+- Tests run on xUnit.net 4 over Microsoft.Testing.Platform. `--project` (`-Project`) also accepts `Unit`,
+  `Component`, `Integration`, `Browser` or `All` (alias `--suite` / `-Suite`); `--filter` (`-Filter`) takes test-name
+  substrings and `--query-filter` (`-QueryFilter`) an xUnit.net query filter. Results (TRX, CTRF, log) go to
   this checkout's `artifacts/test-results/<timestamp>`.
-- While you work on Windows, `eng/Test-Quick.ps1 -Project Unit|Component|Integration -Class <name>` (or `-Method <part>`)
+- While you work on Windows, `eng/test_quick.py --project Unit|Component|Integration --class <name>` (or `--method <part>`; legacy `eng/Test-Quick.ps1`)
   runs a few tests in about 10 seconds, plus the build: natively built, with a throwaway PostgreSQL container. Feedback only.
-  `eng/Test-OnOldCode.ps1 -Base <commit> ...` proves in 30 to 45 seconds that new tests fail on the old code.
+  `eng/test_on_old_code.py --base <commit> ...` (legacy `eng/Test-OnOldCode.ps1`) proves in 30 to 45 seconds that new tests fail on the old code.
 - Use the smallest relevant project/filter for feedback. Razor/UI changes need
   component checks; navigation, layout or JS changes also need browser checks.
   This Blazor project has no separate npm frontend build.
@@ -75,31 +82,31 @@ service/browser commands are in [Testing](docs/Testing.md#local-only-execution).
   separate build directory. Only one development stack can bind the default
   ports at a time. Worktree Compose names isolate containers/volumes but do not
   grant permission to reset another stack or copy its secrets/database.
-- Speed and test-minimisation rules (enforced by `tests/HarnessPolicy.Tests.ps1`
-  in the static lane): builds and tests read source from the verified
+- Speed and test-minimisation rules (enforced by `tests/HarnessPolicy.Tests.ps1` and
+  `tests/test_harness_policy.py` in the static lane): builds and tests read source from the verified
   ext4 source mirror that the WSL helpers sync from this checkout by content hash.
   Edit and use Git for Windows in `D:\Projects\PremiereCalendar` or its Windows
-  worktree. Start the development stack with `eng/wsl-docker.ps1 up`, then run
-  `eng/wsl-docker.ps1 sync` after edits to send verified deltas to its own ext4
-  mirror. Use `-SourceMount Windows` only for a deliberate comparison. Feedback runs reuse an earlier passing run of identical inputs (same UTC
-  day, verified mirror sources, no `-NoBuild`/`-FreshBuild`/`-SourceMount
-  Windows`); release gates always run their own tests with `-NoCache` and
-  `-Lane Wsl`. Run narrowed suites for feedback and the complete suites once per
+  worktree. Start the development stack with `eng/wsl_docker.py up`, then run
+  `eng/wsl_docker.py sync` (legacy `eng/wsl-docker.ps1` remains side-by-side) after edits to send verified deltas to its own ext4
+  mirror. Use `--source-mount Windows` (`-SourceMount Windows`) only for a deliberate comparison. Feedback runs reuse an earlier passing run of identical inputs (same UTC
+  day, verified mirror sources, no `--no-build`/`--fresh-build`/`--source-mount Windows`, or legacy `-NoBuild`/`-FreshBuild`/`-SourceMount
+  Windows`); release gates always run their own tests with `-NoCache` (`--no-cache`) and
+  `--lane Wsl` (`-Lane Wsl`). Run narrowed suites for feedback and the complete suites once per
   release candidate (release step 6); do not rerun full suites, builds or the
   static lane without a changed input or a concrete reason.
 - Worker budgets default to `auto` (half of the shared engine's CPUs, at least
   two) for the runner container, xUnit threads and MSBuild workers; PostgreSQL
   gets half of the resolved runner budget (at least two). Pass
-  `-Cpus 2 -MaxThreads 2 -BuildMaxCpuCount 2` to throttle on a busy host. The
+  `--cpus 2 --max-threads 2 --build-max-cpu-count 2` (legacy `-Cpus 2 -MaxThreads 2 -BuildMaxCpuCount 2`) to throttle on a busy host. The
   release runner records the requested and resolved budgets; benchmark
   scheduling changes without removing tests or gates.
 - Scoped feedback is not release acceptance. Preserve the complete regression,
   browser timing, vulnerability, SBOM and exact-image runtime gates documented
   in `docs/Testing.md` and `docs/DockerAndPostgres.md`. Never publish or deploy
   merely to validate a harness change. Record unrun checks and blockers plainly.
-- Use `Workspace-Maintenance.ps1 -Mode Check` for hygiene. Its separate `Clean`
+- Use `eng/workspace_maintenance.py --mode Check` (legacy `Workspace-Maintenance.ps1 -Mode Check`) for hygiene. Its separate `Clean`
   mode resets build/test output and is not the routine cleanup checkpoint:
-  it requires explicit permission for those exact deletions; inspect `-WhatIf`
+  it requires explicit permission for those exact deletions; inspect `--dry-run` (`-WhatIf`)
   first. Never clean a sibling directory or remove credentials.
 
 ## Standing approval
@@ -126,7 +133,7 @@ change order and time windows still apply.
 - Keep editable source in native host folders. Use native PowerShell 7, Git,
   Python 3 and Bash for the static checks in `docs/Testing.md#portable-static-checks`.
   These checks require neither a .NET SDK nor a running service. On a fresh
-  host, `eng/Test-Docs.ps1 -SourceOnly` explicitly reports unavailable historical
+  host, `eng/test_docs.py --source-only` (legacy `eng/Test-Docs.ps1 -SourceOnly`) explicitly reports unavailable historical
   machine-local evidence; the default documentation check remains strict.
 - Application builds, PostgreSQL tests and release acceptance still use the
   supported Linux containers. Windows helpers require an explicitly selected,
@@ -134,9 +141,9 @@ change order and time windows still apply.
   inherited remote context. Never replace container acceptance with native SDK
   compilation, even when a host has the exact SDK (the macOS native lane is
   feedback only).
-- macOS ARM64 supports the static lane (`eng/Invoke-StaticChecks.ps1`) and, as a
+- macOS ARM64 supports the static lane (`eng/invoke_static_checks.py`, legacy `eng/Invoke-StaticChecks.ps1`) and, as a
   feedback-only lane, native application builds and Unit, Component and Integration
-  tests (`eng/Test-WithPostgres.ps1`, `Invoke-Validation.ps1 -Run`) using the host
+  tests (`eng/test_with_postgres.py`, `eng/invoke_validation.py --run`; legacy `eng/Test-WithPostgres.ps1` and `eng/Invoke-Validation.ps1 -Run` remain side-by-side) using the host
   .NET SDK and a throwaway local PostgreSQL (prerequisites: PowerShell 7, Python
   3.10+, the `global.json` SDK, PostgreSQL 18 binaries). Native results never
   replace release acceptance: complete regression, Browser, vulnerability, SBOM and

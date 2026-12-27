@@ -6,29 +6,34 @@ Validation, tests, builds and CI run locally on PC-MARC, WINDOWS11-VM or Mac ARM
 where the lane is supported. GitHub Actions run only on local self-hosted `build-dispatch` runners through the shared `.github/workflows/build.yml`, never on GitHub-hosted runners. The former workflow
 entrypoints are removed.
 
-From a PowerShell 7 session in the native checkout, run source checks with:
+Run source checks with Python 3.12+ (primary side-by-side entry points; legacy `pwsh -NoProfile -File` equivalents remain side-by-side during transition):
 
 ```powershell
-# What changed since origin/main: the covering static checks, then the builder commands (add -Run on Windows)
-pwsh -NoProfile -File ./eng/Invoke-Validation.ps1 -Changed
+# What changed since origin/main: the covering static checks, then the builder commands (add --run on Windows)
+python -B ./eng/invoke_validation.py --changed
 # The whole portable static lane in parallel (Windows and macOS)
-pwsh -NoProfile -File ./eng/Invoke-StaticChecks.ps1
+python -B ./eng/invoke_static_checks.py
 ```
 
-Both find a Python 3.10+ interpreter themselves; pass `-PythonExecutable` only to
-choose another one. Individual checks (for example `eng/Test-Docs.ps1`) still run
-on their own; see [Portable static checks](#portable-static-checks). The portable-static lane below applies to Mac ARM; application acceptance
-still requires the supported local Windows/WSL Linux/amd64 builder. Select the
-already running distribution (`PC-MARC-Dev` on PC-MARC, `Ubuntu-24.04` on
-WINDOWS11-VM). Preview first, then run the service suites and all browser cases
-sequentially when execution is allocated:
+The legacy `eng/Invoke-Validation.ps1 -Changed` and `eng/Invoke-StaticChecks.ps1`
+scripts find a Python 3.10+ interpreter themselves (`-PythonExecutable` overrides
+discovery); the Python entry points accept `--python-executable` for child checks.
+Individual checks (for example `eng/test_docs.py` and legacy `eng/Test-Docs.ps1`)
+still run on their own; see [Portable static checks](#portable-static-checks). Note
+that `eng/invoke_validation.py` still prints builder follow-up commands using
+`pwsh -NoProfile -File`, and `eng/static_checks_common.py` runs both the `.ps1`
+and `Py*` `.py` checks. The portable-static lane below applies to Mac ARM;
+application acceptance still requires the supported local Windows/WSL Linux/amd64
+builder. Select the already running distribution (`PC-MARC-Dev` on PC-MARC,
+`Ubuntu-24.04` on WINDOWS11-VM). Preview first, then run the service suites and all
+browser cases sequentially when execution is allocated:
 
 ```powershell
 $distro = 'PC-MARC-Dev'
-& ./eng/wsl-docker.ps1 check -Project App -WslDistribution $distro -Plan
-& ./eng/Test-WithPostgres.ps1 -Project Unit,Component,Integration -WslDistribution $distro
+python -B ./eng/wsl_docker.py check --project App --wsl-distribution $distro --plan
+python -B ./eng/test_with_postgres.py --project Unit,Component,Integration --wsl-distribution $distro
 # Set $browserImage to the prepared local Linux/amd64 browser image (see "Prepared browser image" below).
-& ./eng/Test-WithPostgres.ps1 -Project Browser -WslDistribution $distro -DevImage $browserImage -CacheFlavor glibc -TimeoutSeconds 2400
+python -B ./eng/test_with_postgres.py --project Browser --wsl-distribution $distro --dev-image $browserImage --cache-flavor glibc --timeout-seconds 2400
 ```
 
 Both test commands retain restore/build validation, isolated PostgreSQL, TRX,
@@ -117,7 +122,7 @@ Component tests cover Blazor rendering:
 
 ## Run
 
-The selected WSL distribution and its local Linux/amd64 Docker Engine must already be running, and the development image must exist. Local helpers select `PC-MARC-Dev` on PC-MARC and `Ubuntu-24.04` on WINDOWS11-VM. Use `-WslDistribution` to override the default. Helpers never start the distribution or daemon, install tools, pull images or build them implicitly (build the image once with the explicit `wsl-docker.ps1 build` action). All commands work from any folder; each script works on its containing checkout, so use the worktree's own script. Add `-Plan` to print the selected projects, arguments, storage profile and output paths without invoking WSL or Docker.
+The selected WSL distribution and its local Linux/amd64 Docker Engine must already be running, and the development image must exist. Local helpers select `PC-MARC-Dev` on PC-MARC and `Ubuntu-24.04` on WINDOWS11-VM. Use `--wsl-distribution` (legacy `-WslDistribution`) to override the default. Helpers never start the distribution or daemon, install tools, pull images or build them implicitly (build the image once with the explicit `wsl_docker.py build` action; legacy `wsl-docker.ps1 build` remains side-by-side). All commands work from any folder; each script works on its containing checkout, so use the worktree's own script. Add `--plan` (legacy `-Plan`) to print the selected projects, arguments, storage profile and output paths without invoking WSL or Docker.
 
 `-TimeoutSeconds` sets the total helper budget, including WSL execution, guest
 cleanup and output drain. By default it scales with the selected suites: 600
@@ -125,7 +130,7 @@ seconds plus 900 per Unit/Component/Integration suite and 1800 per Browser suite
 at most 7200 (3300 seconds for the default three suites); an explicit value wins.
 The earlier fixed 1800-second default could not fit a full run on a loaded host. Browser qualification
 explicitly passes `-TimeoutSeconds 2400` to retain its 2400-second bound.
-`wsl-docker.ps1` and `Invoke-ReleaseTests.ps1` forward this budget. The guest
+`wsl_docker.py` and `invoke_release_tests.py` (legacy `wsl-docker.ps1` and `Invoke-ReleaseTests.ps1`) forward this budget. The guest
 deadline reserves 15 seconds for termination/cleanup (300 seconds for the test
 runner at timeouts of 900 seconds or more, a third of the timeout, at least 30 seconds, below that; its six bounded cleanup Docker calls get 45 seconds each, 46 with the kill
 grace, because a loaded shared engine was measured at 19 seconds per `docker inspect`
@@ -142,7 +147,7 @@ failure preserves an earlier test failure; otherwise it makes the run fail.
 If cleanup is unresolved, preserve the log and inspect the exact recorded
 resources before another run. Do not infer cleanup from Windows process exit.
 
-Development and release text calls share `eng/Wsl.Transport.ps1`. Release Docker
+Development and release text calls share `eng/wsl_transport.py` (legacy `eng/Wsl.Transport.ps1` remains side-by-side). Release Docker
 arguments use `ArgumentList` and the explicit local socket; SQL text travels on
 stdin. JSON reads stdout only, while stderr stays separate. Combined UTF-8 logs
 are opened with `CreateNew` and drain continuously; existing evidence is never
@@ -157,56 +162,58 @@ points. Poll loops also cap each child call within their attempts/delay budget;
 existence probes have a 90-second cap. Guest termination and output drain are
 reserved inside each call. Outer stage watchdogs still bound non-WSL work and
 total completion, and must report retained clients/resources on failure.
-Binary `Restore-Backup.ps1` keeps its separate 900-second streaming contract;
+Binary `restore_backup.py` (and legacy `Restore-Backup.ps1`) keeps its separate 900-second streaming contract;
 it is not converted to text or claimed to use this cancellation/drain path.
 
 ```powershell
 # Preview only (no WSL/Docker): what would run and where the output goes
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit -Filter ViewSync -Plan
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py --project Unit --filter ViewSync --plan
 
 # Build the development image once (it is also used by the test script)
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 build
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py build
 
 # Unit + Component + Integration
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py
 
-# One suite (Unit | Component | Integration | Browser | All, or UnitTests ...; a comma list is allowed; -Suite is an alias of -Project)
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit
+# One suite (Unit | Component | Integration | Browser | All, or UnitTests ...; a comma list is allowed; --suite is an alias of --project)
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py --project Unit
 
 # A subset: substrings of the full test name, combined with OR (FullyQualifiedName~X is still accepted)
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit,Component -Filter ViewSync,Wikimedia
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py --project Unit,Component --filter ViewSync,Wikimedia
 
 # An xUnit.net query filter
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Integration -QueryFilter '/*/*/PostgresResponseCacheTests/*'
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py --project Integration --query-filter '/*/*/PostgresResponseCacheTests/*'
 
 # Compile only (no PostgreSQL): the app, or one test project
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 check -Project App
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py check --project App
 ```
 
-Every test runs against PostgreSQL (SQLite no longer exists). In one WSL shell the script takes this checkout's check lock (a second run waits up to 10 minutes for it), starts a throwaway `postgres` container (the digest-pinned image from `compose.yaml`, data on tmpfs, `max_connections=300`) on a private Docker network with an explicit `10.141.x.0/24` subnet, builds the requested projects inside `premierecalendar-dev-app:latest` with ONE MSBuild invocation (a solution filter generated in the container's `/tmp` lists the selected test projects and the application, so MSBuild start-up, restore and the application's up-to-date check happen once; if that combined build fails, each project is rebuilt separately so the failure is attributed per suite), runs each test executable directly (faster than `dotnet test`) and removes its own server, runner and network on exit, however it exits. PostgreSQL starts first and overlaps the build: the runner container is started right after it, the host polls the server every 0.2 s (bounded to 180 s) and signals readiness through a marker file the runner waits for before its first suite. `-Cpus`, `-MaxThreads` and `-BuildMaxCpuCount` default to `auto`: half of the engine's CPUs (`nproc` in the WSL guest, at least 2, at most 64), resolved before any container starts and printed as a `PC_TEST_BUDGET` line; explicit numbers win. `-TimeoutSeconds` defaults to 600 s plus 900 s per Unit/Component/Integration suite (1800 s per Browser suite), at most 7200 s, and an explicit value (at least 60 s) wins; the guest cleanup grace is 300 s for timeouts of 900 s or more and a third of the timeout (at least 30 s) below that. The result-cache key records the resolved `-MaxThreads` (read with `nproc` in the guest), so a changed engine CPU budget never reuses an earlier pass. Other switches: `-NoBuild`, `-NoRestore`, `-FreshBuild`, `-NoRuntimeAsync`, `-SourceMount Windows`, `-NoCache`, `-Cpus`, `-Parallel`, `-MaxThreads` and `-RunnerArguments` (see the script's built-in help). `wsl-docker.ps1 test` forwards `-Project` and `-Filter` to the script; it does not build the image. The release process runs the same script and records the outcome (see [Releasing](Releasing.md)).
+Legacy `eng/Test-WithPostgres.ps1` (`-Project`, `-Filter`, `-QueryFilter`, `-Plan`, `-NoBuild`, `-NoRestore`, `-FreshBuild`, `-NoRuntimeAsync`, `-SourceMount Windows`, `-NoCache`, `-Cpus`, `-Parallel`, `-MaxThreads`, `-RunnerArguments`) and `eng/wsl-docker.ps1` remain side-by-side during transition.
 
-**A few tests in seconds (Windows).** `eng/Test-Quick.ps1` builds with the .NET SDK of this computer and runs the classes or
+Every test runs against PostgreSQL (SQLite no longer exists). In one WSL shell the script takes this checkout's check lock (a second run waits up to 10 minutes for it), starts a throwaway `postgres` container (the digest-pinned image from `compose.yaml`, data on tmpfs, `max_connections=300`) on a private Docker network with an explicit `10.141.x.0/24` subnet, builds the requested projects inside `premierecalendar-dev-app:latest` with ONE MSBuild invocation (a solution filter generated in the container's `/tmp` lists the selected test projects and the application, so MSBuild start-up, restore and the application's up-to-date check happen once; if that combined build fails, each project is rebuilt separately so the failure is attributed per suite), runs each test executable directly (faster than `dotnet test`) and removes its own server, runner and network on exit, however it exits. PostgreSQL starts first and overlaps the build: the runner container is started right after it, the host polls the server every 0.2 s (bounded to 180 s) and signals readiness through a marker file the runner waits for before its first suite. `--cpus`, `--max-threads` and `--build-max-cpu-count` default to `auto`: half of the engine's CPUs (`nproc` in the WSL guest, at least 2, at most 64), resolved before any container starts and printed as a `PC_TEST_BUDGET` line; explicit numbers win. `--timeout-seconds` defaults to 600 s plus 900 s per Unit/Component/Integration suite (1800 s per Browser suite), at most 7200 s, and an explicit value (at least 60 s) wins; the guest cleanup grace is 300 s for timeouts of 900 s or more and a third of the timeout (at least 30 s) below that. The result-cache key records the resolved `--max-threads` (read with `nproc` in the guest), so a changed engine CPU budget never reuses an earlier pass. Other switches: `--no-build`, `--no-restore`, `--fresh-build`, `--no-runtime-async`, `--source-mount Windows`, `--no-cache`, `--cpus`, `--parallel`, `--max-threads` and `--runner-arguments` (see `--help`). `wsl_docker.py test` forwards `--project` and `--filter` to `test_with_postgres.py`; it does not build the image. The release process runs the same script and records the outcome (see [Releasing](Releasing.md)).
+
+**A few tests in seconds (Windows).** `eng/test_quick.py` (legacy `eng/Test-Quick.ps1` remains side-by-side) builds with the .NET SDK of this computer and runs the classes or
 test names that you give. Unit and Integration tests get a throwaway PostgreSQL container with its data in memory. The 39 tests of
 `ItemEnrichmentStoreTests` take 10 seconds, against 38 to 65 seconds in the container lane. It is feedback only, it cannot run the
 Browser suite, and it fails when no test matches or when a name does not exist.
 
 ```powershell
-pwsh -NoProfile -File D:\Projects\PremiereCalendar\eng\Test-Quick.ps1 -Project Integration -Class ItemEnrichmentStoreTests
+python -B D:\Projects\PremiereCalendar\eng\test_quick.py --project Integration --class ItemEnrichmentStoreTests
 ```
 
-**Does a new test notice the bug? (Windows)** `eng/Test-OnOldCode.ps1` runs the tests on the old application code in its own
+**Does a new test notice the bug? (Windows)** `eng/test_on_old_code.py` (legacy `eng/Test-OnOldCode.ps1` remains side-by-side) runs the tests on the old application code in its own
 worktree `.wt/proof` and removes it afterwards; it never changes your files. It takes 30 to 45 seconds. Exit 0: every test
 failed on the old code. Exit 1: a test passed there. Exit 2: nothing was proved, for example because the tests do not compile.
 
 ```powershell
-pwsh -NoProfile -File D:\Projects\PremiereCalendar\eng\Test-OnOldCode.ps1 -Base main -Project Unit -Class ViewSyncServiceTests -OldPath PremiereCalendar/Services/ViewSyncService.cs
+python -B D:\Projects\PremiereCalendar\eng\test_on_old_code.py --base main --project Unit --class ViewSyncServiceTests --old-path PremiereCalendar/Services/ViewSyncService.cs
 ```
 
-**Source mirror (default).** The Windows drive is slow to read from Linux (`/mnt/d` is a virtiofs mount: `git status` took 10-36 s against 0.02-0.3 s on ext4, reading every tracked file 24.5 s against 0.13 s, and an application build about twice as long). `Test-WithPostgres.ps1` and `wsl-docker.ps1 check` therefore mount a per-checkout copy of the source that lives on the WSL distribution's ext4 disk (`~/.cache/premierecalendar/mirror/<checkout hash>`, the same hash that isolates the build volumes; checkouts never share a mirror) as `/src`, and mount this checkout's `artifacts\` over `/src/artifacts` so results and logs still land in the Windows checkout. The copy holds exactly what a build can read: `git ls-files --cached --others --exclude-standard` (tracked plus untracked-not-ignored files; `artifacts\`, `.wt\` and `.git` are not in it). Before the WSL work the helper computes a manifest of path to Git blob id on Windows (one `git hash-object --no-filters --stdin-paths`, raw bytes, no line-ending conversion), compares it with the manifest recorded after the last verified sync (`artifacts\mirror\manifest.txt`), packs only new or changed files (they get the extraction time of the guest: with Windows modification times and a guest clock that runs ahead, a file saved just after a build looked older than its output and the next run tested the old code) into one tar under `artifacts\mirror\run-<id>\` and, inside the same WSL shell that holds the check lock, extracts it (one sequential read of the Windows drive), removes files that are not in the manifest (deleted files, stray build products; never `artifacts/`) and VERIFIES with one `git hash-object` over the mirror that every path's blob id equals the Windows manifest. A mirror that does not verify is never used: a delta that fails (mirror wiped or edited) is repeated once as a full copy, a full copy that fails stops the run (exit 52). The recorded manifest is replaced only after a verification passed. The guest prints one `PC_SOURCE_MIRROR mode=<full|delta> files=<n> changed=<n> ms=<n>` line. Measured on the reference host: first full sync (647 files, 18 MB) about 12 s, a one-file delta about 1.7 s in the guest plus about 1 s of Windows-side hashing. `-SourceMount Windows` restores the former live Windows mount (use it only to diagnose the mirror); `-Plan` prints `SourceStorage` (`wsl:~/.cache/...` or `windows`) without invoking WSL. The Compose development watcher uses a separate ext4 mirror with `wsl-docker.ps1 up` and accepts an explicit verified delta via `wsl-docker.ps1 sync` after edits in the Windows checkout. See [Docker and PostgreSQL](DockerAndPostgres.md) for the watcher workflow. Changes made after a run starts are not seen by that run, exactly like a build that has already read its files.
+**Source mirror (default).** The Windows drive is slow to read from Linux (`/mnt/d` is a virtiofs mount: `git status` took 10-36 s against 0.02-0.3 s on ext4, reading every tracked file 24.5 s against 0.13 s, and an application build about twice as long). `test_with_postgres.py` and `wsl_docker.py check` (and legacy `Test-WithPostgres.ps1` / `wsl-docker.ps1`) therefore mount a per-checkout copy of the source that lives on the WSL distribution's ext4 disk (`~/.cache/premierecalendar/mirror/<checkout hash>`, the same hash that isolates the build volumes; checkouts never share a mirror) as `/src`, and mount this checkout's `artifacts\` over `/src/artifacts` so results and logs still land in the Windows checkout. The copy holds exactly what a build can read: `git ls-files --cached --others --exclude-standard` (tracked plus untracked-not-ignored files; `artifacts\`, `.wt\` and `.git` are not in it). Before the WSL work the helper computes a manifest of path to Git blob id on Windows (one `git hash-object --no-filters --stdin-paths`, raw bytes, no line-ending conversion), compares it with the manifest recorded after the last verified sync (`artifacts\mirror\manifest.txt`), packs only new or changed files (they get the extraction time of the guest: with Windows modification times and a guest clock that runs ahead, a file saved just after a build looked older than its output and the next run tested the old code) into one tar under `artifacts\mirror\run-<id>\` and, inside the same WSL shell that holds the check lock, extracts it (one sequential read of the Windows drive), removes files that are not in the manifest (deleted files, stray build products; never `artifacts/`) and VERIFIES with one `git hash-object` over the mirror that every path's blob id equals the Windows manifest. A mirror that does not verify is never used: a delta that fails (mirror wiped or edited) is repeated once as a full copy, a full copy that fails stops the run (exit 52). The recorded manifest is replaced only after a verification passed. The guest prints one `PC_SOURCE_MIRROR mode=<full|delta> files=<n> changed=<n> ms=<n>` line. Measured on the reference host: first full sync (647 files, 18 MB) about 12 s, a one-file delta about 1.7 s in the guest plus about 1 s of Windows-side hashing. `--source-mount Windows` (legacy `-SourceMount Windows`) restores the former live Windows mount (use it only to diagnose the mirror); `--plan` prints `SourceStorage` (`wsl:~/.cache/...` or `windows`) without invoking WSL. The Compose development watcher uses a separate ext4 mirror with `wsl_docker.py up` and accepts an explicit verified delta via `wsl_docker.py sync` after edits in the Windows checkout. See [Docker and PostgreSQL](DockerAndPostgres.md) for the watcher workflow. Changes made after a run starts are not seen by that run, exactly like a build that has already read its files.
 
 **Mirror lifecycle and cleanup.** Test containers write the application's runtime data (`/src/.local-data`, root-owned logs) into the run's `artifacts/test-results/<run>/local-data`, not into the mirror; `artifacts` and `.local-data` are mount points that the stray check and the full-copy clear never touch. Each checkout has one mirror at `~/.cache/premierecalendar/mirror/<checkout hash>` in the WSL distribution (the hash that isolates the build volumes) and one Windows-side record, `artifacts\mirror\manifest.txt`, written only after a verification passed. After the extract and the removal of stray files the guest lists the mirror again (excluding the `artifacts` mount point) and fails closed (exit 51, retried once as a full copy; a full copy that still fails exits 52 and deletes `manifest.txt`, so the next run starts with a full copy) when anything outside the manifest remains, when a path that is a directory in the mirror is a file in the manifest, or when `tar` fails. A full copy first clears the mirror completely, directories included. A run killed mid-way can leave `artifacts\mirror\run-<id>\` folders (delta tar, path and blob lists); they contain no source of record and may be deleted when no check is running. To remove a mirror that holds root-owned files (container builds can create them), delete it through a container with the dev image instead of the host shell, for example `wsl.exe -d Ubuntu-24.04 -- docker run --rm -v <mirror parent>:/m premierecalendar-dev-app:latest rm -rf /m/<checkout hash>`, then delete `artifacts\mirror\manifest.txt`; the next run recreates the mirror with a full copy. Never remove a mirror that another check of the same checkout is using.
 
-**Result cache.** Minimising test runs is a goal in itself, so `Test-WithPostgres.ps1` does not run a selection whose inputs already passed. The key is a SHA-256 over the verified source manifest (every path and blob id), the immutable ID of the development image it would run, the selected suites, `-Filter`/`-QueryFilter`, `-Parallel`, `-RunnerArguments`, the configuration, the runtime-async mode, the PostgreSQL image, the cache flavor, the effective `-MaxThreads` (scheduling can change outcomes) and the UTC date (this is a calendar application with date-dependent tests, so a pass is reused only within the same UTC day); `-Cpus`, `-BuildMaxCpuCount`, timeouts and `-NoRestore` do not change what is tested and are not part of it. Only verified sources are cached: `-NoBuild`, `-FreshBuild` and `-SourceMount Windows` runs (unverified live checkout, unknown or throwaway build) neither use nor record the cache. A record or CTRF report with missing or malformed properties is simply not reusable. Only a run that passed completely records `result-key.json` (key, inputs, image identity) in its results folder: every suite exited 0 and its CTRF report shows at least one test and no failed, errored or pending test. A later run with an identical key, found by the helper under this checkout's `artifacts\test-results\` and confirmed against the image identity in the guest before it takes the lock, prints `REUSED passing results from <folder> (key <16 hex digits>)`, still ends with `Total wall time: <n> s. Results: <folder>` naming the reused folder, exits 0 and starts no container. Failed, partial, empty or differently keyed runs are never reused. `-NoCache` forces a run (nothing is reused or recorded). Reuse proves "these exact bytes passed on this exact image"; it does not replace the release gates in [Releasing](Releasing.md): the release test step always passes `-NoCache` and `-Lane Wsl` and fails if the log contains a `REUSED` line, so its receipt's `reusedResults` is false by construction.
+**Result cache.** Minimising test runs is a goal in itself, so `test_with_postgres.py` (and legacy `Test-WithPostgres.ps1`) does not run a selection whose inputs already passed. The key is a SHA-256 over the verified source manifest (every path and blob id), the immutable ID of the development image it would run, the selected suites, `--filter`/`--query-filter`, `--parallel`, `--runner-arguments`, the configuration, the runtime-async mode, the PostgreSQL image, the cache flavor, the effective `--max-threads` (scheduling can change outcomes) and the UTC date (this is a calendar application with date-dependent tests, so a pass is reused only within the same UTC day); `--cpus`, `--build-max-cpu-count`, timeouts and `--no-restore` do not change what is tested and are not part of it. Only verified sources are cached: `--no-build`, `--fresh-build` and `--source-mount Windows` runs (unverified live checkout, unknown or throwaway build) neither use nor record the cache. A record or CTRF report with missing or malformed properties is simply not reusable. Only a run that passed completely records `result-key.json` (key, inputs, image identity) in its results folder: every suite exited 0 and its CTRF report shows at least one test and no failed, errored or pending test. A later run with an identical key, found by the helper under this checkout's `artifacts\test-results\` and confirmed against the image identity in the guest before it takes the lock, prints `REUSED passing results from <folder> (key <16 hex digits>)`, still ends with `Total wall time: <n> s. Results: <folder>` naming the reused folder, exits 0 and starts no container. Failed, partial, empty or differently keyed runs are never reused. `--no-cache` (legacy `-NoCache`) forces a run (nothing is reused or recorded). Reuse proves "these exact bytes passed on this exact image"; it does not replace the release gates in [Releasing](Releasing.md): the release test step always passes `--no-cache` and `--lane Wsl` (`-NoCache -Lane Wsl` in legacy `.ps1`) and fails if the log contains a `REUSED` line, so its receipt's `reusedResults` is false by construction.
 
 Results go to this checkout's ignored `artifacts\test-results\<yyyyMMdd-HHmmss>\<Suite>.trx`, `<Suite>.ctrf.json` and `<Suite>.log`, and the run ends with a `Results:` line naming that folder. All requested suites run even when an earlier one fails; the script prints a per-suite summary and exits non-zero if any failed or if a filter matched no test at all. Test credentials are generated per run and passed over stdin and inherited container environment; the helper writes no secret-bearing files to WSL `/tmp`, and no development or production database is used.
 
@@ -220,15 +227,15 @@ Hosting tests (`WebApplicationFactory<Program>`, each with a migrated database) 
 
 ### Native macOS lane
 
-On macOS (and Linux) `eng/Test-WithPostgres.ps1` does not use WSL or Docker: it runs the same suites natively with the host's .NET SDK against a throwaway local PostgreSQL. This is a fast FEEDBACK lane for the MacBook-Pro (arm64); it is not release acceptance. Release builds, the complete regression run, the Browser suite, vulnerability/SBOM scans and the exact-image gates stay on the Windows/WSL linux/amd64 container builder, and no ARM64 release or browser acceptance exists. The release scripts never use the native lane (`tests/HarnessPolicy.Tests.ps1` enforces it). The Windows/WSL path is unchanged: `-Lane Auto` (default) picks WSL on Windows and the native lane everywhere else, and `-Lane Native|Wsl` forces a lane (for plans and tests).
+On macOS (and Linux) `eng/test_with_postgres.py` (legacy `eng/Test-WithPostgres.ps1` remains side-by-side) does not use WSL or Docker: it runs the same suites natively with the host's .NET SDK against a throwaway local PostgreSQL. This is a fast FEEDBACK lane for the MacBook-Pro (arm64); it is not release acceptance. Release builds, the complete regression run, the Browser suite, vulnerability/SBOM scans and the exact-image gates stay on the Windows/WSL linux/amd64 container builder, and no ARM64 release or browser acceptance exists. The release scripts never use the native lane (`tests/HarnessPolicy.Tests.ps1` and `tests/test_harness_policy.py` enforce it). The Windows/WSL path is unchanged: `--lane Auto` (legacy `-Lane Auto`, default) picks WSL on Windows and the native lane everywhere else, and `--lane Native|Wsl` forces a lane (for plans and tests).
 
 ```bash
 # Preview (executes nothing, works without dotnet or PostgreSQL installed): Lane=native, dotnet path and SDK, PostgreSQL bin, build output
-pwsh -NoProfile -File /Users/<user>/Projects/<checkout>/eng/Test-WithPostgres.ps1 -Plan
+python3 -B /Users/<user>/Projects/<checkout>/eng/test_with_postgres.py --plan
 
 # Unit + Component + Integration, one suite, a subset: the same switches as the container lane
-pwsh -NoProfile -File /Users/<user>/Projects/<checkout>/eng/Test-WithPostgres.ps1
-pwsh -NoProfile -File /Users/<user>/Projects/<checkout>/eng/Test-WithPostgres.ps1 -Project Unit -Filter ViewSync
+python3 -B /Users/<user>/Projects/<checkout>/eng/test_with_postgres.py
+python3 -B /Users/<user>/Projects/<checkout>/eng/test_with_postgres.py --project Unit --filter ViewSync
 ```
 
 Nothing is installed and no service, PATH or profile is touched. The lane resolves `dotnet` (`DOTNET_ROOT`, `PATH`, `/usr/local/share/dotnet`) and requires an SDK that satisfies `global.json` (`dotnet --list-sdks`: same major.minor, not older, no prerelease). It resolves PostgreSQL binaries (`-PostgresBin`, default `/opt/homebrew/opt/postgresql@18/bin`, `/usr/local/opt/postgresql@18/bin`, then `pg_ctl` on `PATH`; `initdb`, `pg_ctl`, `postgres` and `psql` are required) and refuses with a message naming what it tried when either is missing. It builds all selected suites with one `dotnet build` of a generated solution filter (a single suite builds its project), into the isolated output `artifacts/build/native-<os>-<arch>` with the package cache `artifacts/packages/native-<os>-<arch>`, so Linux, Windows and macOS outputs never mix; `-nodeReuse:false` and no shared compiler server mean no build server outlives the run. `auto` budgets are half the CPU count (at least 2, at most 64) for MSBuild workers and xUnit threads.
@@ -237,7 +244,7 @@ The throwaway server is `initdb` in a fresh temporary folder (`/tmp/pcpg-<id>`, 
 
 Each suite runs its test executable (or `dotnet <dll>` without an apphost) with the same runner arguments under a deadline derived from `-TimeoutSeconds`, writes `<Suite>.trx`, `<Suite>.ctrf.json` and `<Suite>.log` to `artifacts/test-results/<timestamp>/`, applies the same `Total: 0` guard, prints a per-suite summary and ends with the same `Total wall time: <n> s. Results: <folder>` line. `artifacts/check.lock` is held with an exclusive file handle, so a second check in the same checkout is refused. The passing-result cache follows the container lane's rules. Its key is a SHA-256 over the source manifest of the working tree (path and Git blob id from `git hash-object --stdin-paths`), the SDK version, the runtime identifier and the PostgreSQL version (in place of the dev image id), the lane, suites, filters, `-Parallel`/`-RunnerArguments`, the effective `-MaxThreads`, configuration, runtime-async mode and the UTC date. `-NoCache` forces a run; `-NoBuild` and `-FreshBuild` neither use nor record the cache, and a pass is recorded only when the source manifest, hashed again right before the build and after the run, equals the manifest of the key (otherwise the reason is printed and nothing is recorded). The Browser suite is refused on this lane (it needs the prepared linux browser image), as are `-WslDistribution`, `-DevImage`, `-SourceMount`, `-BuildVolume`, `-NugetVolume` and `-CacheFlavor`.
 
-`eng/Invoke-Validation.ps1 -Changed -Run` on macOS executes the service-test commands it prints (after impact selection) through this lane and keeps printing the Windows-builder-only commands (`wsl-docker.ps1 check`) as follow-up. Run the lane from a native checkout of committed source and never copy another host's `artifacts`.
+`eng/invoke_validation.py --changed --run` (legacy `eng/Invoke-Validation.ps1 -Changed -Run`) on macOS executes the service-test commands it prints (after impact selection) through this lane and keeps printing the Windows-builder-only commands (`wsl-docker.ps1 check`) as follow-up. Run the lane from a native checkout of committed source and never copy another host's `artifacts`.
 
 Platform finding of the first native run (fixed): the application's `CalendarCachePublicationLock` recognised a busy lock file only by the Linux and Windows error numbers (11, 32, 33), not by the macOS `EWOULDBLOCK` value (35), so five tests that hold or contend for `.publish.lock` failed on macOS with an `IOException`. The application now accepts errno 35 on macOS only (35 is `EDEADLK` on Linux, so the Linux container behaviour is unchanged); the native lane runs those tests like any other.
 
@@ -255,49 +262,49 @@ work by absolute path from any folder and have no Windows-only dependency.
 
 ```powershell
 # Everything the portable lane covers, concurrently, one summary (see the measurement below)
-pwsh -NoProfile -File ./eng/Invoke-StaticChecks.ps1
+python -B ./eng/invoke_static_checks.py
 # Only what your change can affect (docs, eng/tests scripts, app code incl. the impacted test classes), see below
-pwsh -NoProfile -File ./eng/Invoke-Validation.ps1 -Changed
+python -B ./eng/invoke_validation.py --changed
 ```
 
-`eng/Invoke-StaticChecks.ps1` runs the checks in the table below as separate child
-processes with up to `-ThrottleLimit` at a time (default: the logical CPU count; `1`
+`eng/invoke_static_checks.py` (legacy `eng/Invoke-StaticChecks.ps1` remains side-by-side) runs the checks in the table below as separate child
+processes with up to `--throttle-limit` at a time (legacy `-ThrottleLimit`; default: the logical CPU count; `1`
 runs them one at a time, heaviest first). Each check's output goes to
 `artifacts/static-checks/<timestamp>-<pid>/<name>.log`. It prints a per-check table
 (status, seconds), the total wall time, the last 30 lines of every failing check,
-and exits 1 when any check fails or exceeds `-TimeoutSeconds`. `-Only <names>` and
-`-Exclude <names>` take check names (wildcards allowed), `-PythonExecutable <path>`
-overrides discovery and `-Plan` prints the table without running anything.
+and exits 1 when any check fails or exceeds `--timeout-seconds`. `--only <names>` and
+`--exclude <names>` take check names (wildcards allowed), `--python-executable <path>`
+overrides discovery and `--plan` (or `--dry-run`) prints the table without running anything.
 Fixtures live in GUID-named sandboxes below `artifacts/`, so the checks do not
 collide; the three checks with sub-second child-process deadlines share the
 `timing` group and run one after another so they do not starve each other.
 
-Python is chosen once by `eng/Python.Common.ps1`: the explicit
-`-PythonExecutable`, otherwise the first real Python 3.10 or newer among
+Python is chosen once by `eng/python_common.py` (legacy `eng/Python.Common.ps1`): the explicit
+`--python-executable` (`-PythonExecutable`), otherwise the first real Python 3.10 or newer among
 `python3`, then `python` on PATH. The Windows Store alias stub
 (`WindowsApps\python.exe`) and older interpreters are skipped; the result is
-always a single path. The same helper serves `Test-ScriptSyntax.ps1` and the
+always a single path. The same helper serves `test_script_syntax.py` (`Test-ScriptSyntax.ps1`) and the
 Python-using tests, so none of them needs the parameter on a normal host.
 
-`eng/Invoke-Validation.ps1 -Changed [-Base <ref>]` classifies the paths changed
-since the merge-base with `-Base` (default `origin/main`) plus staged, unstaged
+`eng/invoke_validation.py --changed [--base <ref>]` (legacy `eng/Invoke-Validation.ps1 -Changed [-Base <ref>]`) classifies the paths changed
+since the merge-base with `--base` (default `origin/main`) plus staged, unstaged
 and untracked files, following the table in "Scoped application checks":
 
 | Changed paths | Static checks | Builder follow-up (Windows/WSL) |
 | --- | --- | --- |
 | Documentation only (`*.md`, `docs/**`) | `Docs` and `GitDiffCheck` | none |
 | `eng/**`, `tests/*.ps1`, `tests/*.py`, `tests/fixtures/**` | the checks whose table row covers those files (for example `eng/run-with-sdk-cache.sh` runs `SdkCache` and `ScriptSyntax`); all checks for a file no row covers | none |
-| `PremiereCalendar/**/*.cs`, `*.razor` | applicable rows plus `GitDiffCheck` | test impact selection (below): `eng/Test-WithPostgres.ps1 -Project <suites> -Filter <classes>` for the test classes that reference the changed types; whole suites for each fallback |
+| `PremiereCalendar/**/*.cs`, `*.razor` | applicable rows plus `GitDiffCheck` | test impact selection (below): `eng/test_with_postgres.py --project <suites> --filter <classes>` (follow-up output still formats the legacy `pwsh -NoProfile -File` form) for the test classes that reference the changed types; whole suites for each fallback |
 | `*.css`, `*.js` (no type to follow) | same | `-Project Component` (its build compiles the app); Browser checks are required before release; a Razor component is mapped by its name like C# |
 | `tests/PremiereCalendar.<X>Tests/**/*.cs` | same | the changed test classes in `<X>` plus the tests that reference them (Browser tests are only flagged: they need the prepared browser image); test-project `*.csproj`, `AssemblyConfiguration.cs`, data files: whole `<X>` suite |
 | `Dockerfile`, `compose*.yaml`, `global.json`, `Directory.Build.props`, `PremiereCalendar.slnx`, `tests/Shared/**`, `PremiereCalendar.csproj`, `Program.cs`, `Hosting/**`, `appsettings*.json`, `_Imports.razor` | same | all three service suites (their single build compiles the app; a separate App check runs only when no suite is selected) |
 
 #### Test impact selection
 
-Minimising test runs matters more than minimising commands, so `-Changed` does not
-schedule whole suites for an application change. `Get-TestImpact` in
-`eng/StaticChecks.Common.ps1` (pure PowerShell text analysis, no SDK, about
-3 to 7 s) works as follows:
+Minimising test runs matters more than minimising commands, so `--changed` does not
+schedule whole suites for an application change. `get_test_impact` in
+`eng/static_checks_common.py` (and `Get-TestImpact` in `eng/StaticChecks.Common.ps1`;
+pure text analysis, no SDK, about 3 to 7 s) works as follows:
 
 1. It reads the types declared in each changed `PremiereCalendar/**/*.cs` and
    `*.razor` file (class, record, struct, interface, enum, partial; a Razor
@@ -314,8 +321,9 @@ schedule whole suites for an application change. `Get-TestImpact` in
    as a whole word is selected. Matching is textual and over-selects (comments and
    strings count); it is meant never to under-select by design, but it is not a
    proof, which is why the complete suites remain the release gate.
-4. The command is `eng/Test-WithPostgres.ps1 -Project <suites with a selection>
-   -Filter .ClassA.,.ClassB.`. The runner matches `-Filter` values as
+4. The command is `eng/test_with_postgres.py --project <suites with a selection>
+   --filter .ClassA.,.ClassB.` (legacy `eng/Test-WithPostgres.ps1 -Project ... -Filter ...`
+   remains side-by-side). The runner matches `--filter` values as
    `*value*` against `Namespace.Class.Method`, so the dot-delimited `.Class.`
    cannot hit `ClassExtra` or `MyClass`. Suites without a selected class do not run.
 
@@ -343,10 +351,22 @@ static lane, and `-Plan` prints the classification and commands only. The result
 is scoped feedback and never release acceptance: complete suites, Browser,
 vulnerability, SBOM and exact-image gates stay as documented below.
 
-What the lane runs (names for `-Only`/`-Exclude`; the declared table is
+What the lane runs (names for `--only`/`--exclude`; the declared table is
+`get_static_check_table` in `eng/static_checks_common.py`, kept side-by-side with
 `Get-StaticCheckTable` in `eng/StaticChecks.Common.ps1`, and
-`tests/StaticChecks.Tests.ps1` fails when a `tests/*.Tests.ps1` or `test_*.py`
-file is missing from it):
+`tests/StaticChecks.Tests.ps1` / `tests/test_static_checks.py` fail when a
+`tests/*.Tests.ps1` or `test_*.py` file is missing from it). The table currently
+contains 33 checks: the 16 PowerShell checks below (including `NativeLane` and
+`HarnessPolicy`), 16 Python checks (`SourceFingerprints`, `ReviewInputs`, and the
+14 side-by-side `Py*` checks matching the PowerShell suites: `PyHarness`,
+`PyHarnessProcess`, `PyReleaseTransport`, `PyHarnessCacheRoot`,
+`PyExistingRestoreFixture`, `PyReleaseDockerArguments`, `PyValidationTools`,
+`PySdkCache`, `PyPerformanceLogAudit`, `PyNativeLane`, `PyHarnessPolicy`,
+`PyReleaseOrchestrator`, `PyReleaseSpeed`, `PyStaticChecks`), and `GitDiffCheck`.
+Side-by-side Python entry points `eng/test_script_syntax.py`, `eng/test_docs.py`,
+`eng/read_calendar_performance.py`, and `eng/run_with_sdk_cache.py` mirror their
+PowerShell counterparts (`Docs` and `ScriptSyntax` still invoke the `.ps1` entry
+points).
 
 | Name | Command | Guards |
 | --- | --- | --- |
@@ -428,24 +448,24 @@ macOS ARM64 runs two things natively: the static lane above and, as a feedback-o
 ### Scoped application checks
 
 ```powershell
-# Check the harness itself without SDK, PostgreSQL, Docker or WSL.
-pwsh -NoProfile -File D:\Projects\PremiereCalendar\tests\Harness.Tests.ps1
-# Verify marked CLI/plugin cache reuse and refusal of unknown state without an SDK.
-pwsh -NoProfile -File D:\Projects\PremiereCalendar\tests\SdkCache.Tests.ps1
-# Run only the behavior under development, then its complete affected suite.
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit -Filter ViewSync
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit
+# Check the harness itself without SDK, PostgreSQL, Docker or WSL (legacy tests/Harness.Tests.ps1 remains side-by-side).
+python -B D:\Projects\PremiereCalendar\tests\test_harness.py
+# Verify marked CLI/plugin cache reuse and refusal of unknown state without an SDK (legacy tests/SdkCache.Tests.ps1 remains side-by-side).
+python -B D:\Projects\PremiereCalendar\tests\test_sdk_cache.py
+# Run only the behavior under development, then its complete affected suite (legacy eng/Test-WithPostgres.ps1 remains side-by-side).
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py --project Unit --filter ViewSync
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py --project Unit
 ```
 
 | Change | Feedback | Acceptance before release |
 | --- | --- | --- |
 | Instructions/documentation only | Text/reference review and `git diff --check`; no WSL, Docker or unrelated tests | No application qualification needed for prose alone |
-| Executable harness changes | Affected `Harness.Tests.ps1` cases and relevant command `-Plan` | Exercise changed execution paths in a prepared local environment; disclose anything unrun |
+| Executable harness changes | Affected `test_harness.py` / `Harness.Tests.ps1` cases and relevant command `--plan` | Exercise changed execution paths in a prepared local environment; disclose anything unrun |
 | Pure logic/provider/cache | Relevant unit/integration project plus a focused filter | Complete unit, component and integration suites |
 | Razor/CSS/JavaScript/navigation | App build and relevant component tests; affected browser cases | Complete suites and serial browser performance/accessibility checks |
 | Database, dependency, container or cross-cutting change | Affected integration/project build first | Complete regression, database and exact-image release gates |
 
-`eng/Invoke-Validation.ps1 -Changed` applies the feedback column to the current changes (see [Portable static checks](#portable-static-checks)); the acceptance column is never implied by it. For application code the feedback column is narrowed to the impacted test classes by the [test impact selection](#test-impact-selection); `-FullSuites` runs whole suites.
+`eng/invoke_validation.py --changed` (legacy `eng/Invoke-Validation.ps1 -Changed`) applies the feedback column to the current changes (see [Portable static checks](#portable-static-checks)); the acceptance column is never implied by it. For application code the feedback column is narrowed to the impacted test classes by the [test impact selection](#test-impact-selection); `--full-suites` (legacy `-FullSuites`) runs whole suites.
 
 Each checkout/worktree owns named ext4 Docker build volumes, separated by Linux/amd64 ABI (`musl` or `glibc`), runtime-async mode and check/watcher role. A project-scoped Linux/amd64 NuGet volume is shared across worktrees. Source and timestamped `artifacts/test-results/<run>` reports stay in the native checkout. Existing native output remains under `artifacts/build/host` and native packages under `artifacts/packages/host`; old Linux bind caches are preserved. Helpers retain the worktree's `artifacts/check.lock` to reject concurrent check/test writers. Do not bypass that lock with concurrent raw `dotnet` commands. Sharing packages does not share `obj`/`bin`, test databases, results or application data. See [Docker and PostgreSQL](DockerAndPostgres.md#local-development) for the profile naming and watcher mapping.
 
@@ -454,7 +474,7 @@ execution clones. A validated protocol owner, exact manifest-derived clone path,
 native primary root and matching credential-free origin bind this hint before
 any cache use. Invalid hints fail without fallback. The canonical primary selects
 the shared package/HTTP/SCRATCH namespace; mutable build state remains per clone.
-`HarnessCacheRoot.Tests.ps1` exercises real independent and linked Git fixtures,
+`tests/test_harness_cache_root.py` (legacy `HarnessCacheRoot.Tests.ps1`) exercises real independent and linked Git fixtures,
 refuses foreign/linked/malformed bindings, and checks primary WIP preservation.
 
 SDK CLI state and NuGet plugin metadata persist at
@@ -477,8 +497,8 @@ Storage verification on 15 November 2026: Compose configuration validated; an Ap
 
 `-NoRestore` and `-NoBuild` are explicit rerun options only after a successful matching restore/build of the same worktree, configuration, image ABI and runtime-async mode. Normal runs keep restore validation and incremental compilation enabled; `-FreshBuild` builds from scratch in a throwaway container location. `-BuildVolume`/`-NugetVolume` preserve explicit Docker cache overrides; a build-volume override must belong exclusively to that worktree/ABI/mode. A custom prepared `-DevImage` requires explicit `-CacheFlavor musl|glibc`, and the browser lane uses `glibc`. Execution checks the local image's Linux/amd64 identity and runs its immutable ID with pulls disabled. A filtered run is feedback, never proof that the complete regression suite passed.
 
-Worker budgets default to `auto` everywhere (`Test-WithPostgres.ps1`,
-`wsl-docker.ps1 check|test` and the release test step): half of the engine's CPUs
+Worker budgets default to `auto` everywhere (`test_with_postgres.py`,
+`wsl_docker.py check|test` and the release test step; legacy `.ps1` side-by-side): half of the engine's CPUs
 (`nproc` in the WSL guest), at least 2 and at most 64. `-Cpus`, `-MaxThreads` and
 `-BuildMaxCpuCount` bound the runner container, xUnit scheduling and MSBuild
 workers respectively; pass explicit numbers (for example `-Cpus 2 -MaxThreads 2

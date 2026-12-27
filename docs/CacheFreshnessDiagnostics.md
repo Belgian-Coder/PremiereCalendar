@@ -4,17 +4,16 @@ Detailed performance logging runs automatically. The application records item de
 
 ## Read a recent session
 
-Run in PowerShell 7 (the full path works from any folder). Choose an explicit UTC cutoff and, when available, the process instance ID from a performance-log filename:
+Run with Python 3.12+ (the full path works from any folder; legacy `D:\Projects\PremiereCalendar\eng\Read-CalendarPerformance.ps1` remains side-by-side during transition). Choose an explicit UTC cutoff and, when available, the process instance ID from a performance-log filename:
 
 ```powershell
-& D:\Projects\PremiereCalendar\eng\Read-CalendarPerformance.ps1 `
-  -LogDirectory '\\NAS\Docker\PremiereCalendar\app-data\logs\performance' `
-  -SinceUtc '2026-11-03T17:15:00Z' `
-  -InstanceId '<instance GUID>' -CacheAudit |
-  ConvertTo-Json -Depth 12
+python -B D:\Projects\PremiereCalendar\eng\read_calendar_performance.py `
+  --log-directory '\\NAS\Docker\PremiereCalendar\app-data\logs\performance' `
+  --since-utc '2026-11-03T17:15:00Z' `
+  --instance-id '<instance GUID>' --cache-audit --json
 ```
 
-Use `-LoadId '<load GUID>'` or `-JobId '<job GUID>'` to follow one operation. `-WeekStart '2026-11-02'` selects a week and follows its recorded job attachments. Omit `-CacheAudit` to inspect ordered individual events. The default retained-selection bound is 100,000 events; increase `-MaximumEvents` up to 500,000 when necessary.
+Use `--load-id '<load GUID>'` or `--job-id '<job GUID>'` to follow one operation. `--week-start '2026-11-02'` selects a week and follows its recorded job attachments. Omit `--cache-audit` to inspect ordered individual events. The default retained-selection bound is 100,000 events; increase `--maximum-events` up to 500,000 when necessary.
 
 `Pages` separates the first nonempty cached result from final completion or navigation cancellation. Durations are server-side, rather than browser paint times. `StatusCodedResponses` counts observed HTTP responses; failed attempts with no observed status are not confirmed network downloads. `SchedulerOutcomes` includes background jobs, whose durations can overlap and must not be summed as elapsed time.
 
@@ -54,10 +53,10 @@ Metadata and ratings remain retained in the database for three calendar months s
 
 Availability provenance is separate from clock tracking: an unrelated refresh cannot make legacy sources Watchmode-owned. A provider's verified-empty artwork result cannot withdraw another owner's image. Remembered owner-absence evidence applies only to the retained poster/source and resets when a new image wins. Retained images and legacy availability keep their original successful clocks.
 
-The standalone analyzer regression can be run with:
+The standalone analyzer regression can be run with (legacy `D:\Projects\PremiereCalendar\tests\PerformanceLogAudit.Tests.ps1` remains side-by-side):
 
 ```powershell
-pwsh -NoProfile -File D:\Projects\PremiereCalendar\tests\PerformanceLogAudit.Tests.ps1
+python -B D:\Projects\PremiereCalendar\tests\test_performance_log_audit.py
 ```
 
 Its fixture checks load/job correlation, status-coded response counting, explicit retry deadlines, component clearing/reconciliation/rejection evidence, hidden files, malformed tails, truncation and an empty window. It leaves its temporary fixture directory for inspection.

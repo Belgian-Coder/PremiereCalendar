@@ -15,28 +15,30 @@ They do not install
 tools, start services or keep WSL alive. `-Plan` previews commands without invoking WSL/Docker:
 
 ```powershell
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 up
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 check -Project App -Plan
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 test -Project Unit -Plan
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 logs
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 down
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py up
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py check --project App --plan
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py test --project Unit --plan
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py logs
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py down
 ```
+
+Legacy `pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1` (`-Project`, `-WslDistribution`, `-Plan`) remains side-by-side during transition.
 
 Edit in the Windows checkout with Git for Windows. The image build and
 `dotnet watch` read a worktree-specific ext4 mirror. After editing, run:
 
 ```powershell
-pwsh -File D:\Projects\PremiereCalendar\eng\wsl-docker.ps1 sync
+python -B D:\Projects\PremiereCalendar\eng\wsl_docker.py sync
 ```
 
 The same commands work on both Windows hosts. The sync sends changed
 files and verifies the source manifest before reporting
 success. It does not invoke Docker. Run `up` again for changes to Compose
 configuration, the Dockerfile or dependency image. Diagnostic
-`-SourceMount Windows` on `up` restores the direct Windows source mount.
+`--source-mount Windows` (legacy `-SourceMount Windows`) on `up` restores the direct Windows source mount.
 
 
-The first `up` creates the ignored development password file `.secrets/dev-postgres-password` (it is never overwritten and never printed). Image-only `build` creates no password. Other actions are `build` (rebuild the development image, which the test script needs), `check` (compile one project without PostgreSQL), `test` (forwards project/filter, distro, profile and scheduling options to `Test-WithPostgres.ps1`; it does not build the image) and `reset`.
+The first `up` creates the ignored development password file `.secrets/dev-postgres-password` (it is never overwritten and never printed). Image-only `build` creates no password. Other actions are `build` (rebuild the development image, which the test script needs), `check` (compile one project without PostgreSQL), `test` (forwards project/filter, distro, profile and scheduling options to `test_with_postgres.py`; legacy `wsl-docker.ps1` forwards to `Test-WithPostgres.ps1`; it does not build the image) and `reset`.
 
 The development app is available only on `127.0.0.1:5299`; PostgreSQL is exposed only on `127.0.0.1:55432` for debugging and for running the app outside the container (`dotnet run` or the `launchSettings.json` profiles use `appsettings.Development.json`, which points at that port and reads the password from `.secrets/dev-postgres-password`). The password remains in the ignored `.secrets` directory; worktrees do not copy credentials or databases. Worktrees get a path-derived Compose project name and separate application/database volumes; the primary checkout keeps `premierecalendar-dev`. Ports are unchanged, so only one stack can own them. Never stop/reset another stack to free a port without authorization. `reset` deletes that stack's application/database volumes and requires permission for that exact deletion. External build/package caches survive reset. Existing data volumes, old bind caches and obsolete output locations are never migrated or removed by the helpers.
 
@@ -86,22 +88,22 @@ execution checks the local engine and each required local image for Linux/amd64,
 then runs the inspected image ID with pulls disabled. An inherited remote Docker
 context cannot redirect these operations: helpers pin the local Unix socket.
 Images and the daemon must already exist; `build`/`up` remain explicit image-build
-actions. The WSL/Docker helpers add no native SDK backend; the separate macOS native feedback lane of `Test-WithPostgres.ps1` (host SDK, throwaway local PostgreSQL, feedback only, see [Testing](Testing.md)) is not release acceptance and never uses WSL or Docker.
+actions. The WSL/Docker helpers add no native SDK backend; the separate macOS native feedback lane of `test_with_postgres.py` (legacy `Test-WithPostgres.ps1`; host SDK, throwaway local PostgreSQL, feedback only, see [Testing](Testing.md)) is not release acceptance and never uses WSL or Docker.
 
-Test/check default to `-Cpus auto -BuildMaxCpuCount auto` and tests to
-`-MaxThreads auto` (half of the engine's CPUs, at least 2); explicit numbers win.
+Test/check default to `--cpus auto --build-max-cpu-count auto` and tests to
+`--max-threads auto` (legacy `-Cpus`/`-BuildMaxCpuCount`/`-MaxThreads`; half of the engine's CPUs, at least 2); explicit numbers win.
 PostgreSQL gets half of the resolved runner budget (at least 2); the resolved
-values are printed as the `PC_TEST_BUDGET` line. `wsl-docker.ps1 test` forwards those
+values are printed as the `PC_TEST_BUDGET` line. `wsl_docker.py test` forwards those
 budgets, distribution, image/ABI, runtime-async mode and volume overrides without
 changing the selected suites. Plans report the resolved storage/profile and
 budgets without querying WSL/Docker or creating files or volumes. For example:
 
 ```powershell
-pwsh -File ./eng/wsl-docker.ps1 check -WslDistribution PC-MARC-Dev -Plan
-pwsh -File ./eng/Test-WithPostgres.ps1 -Project Browser -WslDistribution PC-MARC-Dev -DevImage prepared-browser:local -CacheFlavor glibc -Plan
+python -B ./eng/wsl_docker.py check --wsl-distribution PC-MARC-Dev --plan
+python -B ./eng/test_with_postgres.py --project Browser --wsl-distribution PC-MARC-Dev --dev-image prepared-browser:local --cache-flavor glibc --plan
 ```
 
-Run the automated tests with `D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1` (or `wsl-docker.ps1 test`; add `-Plan` to preview), which starts a separate throwaway PostgreSQL server instead of using the development database (see [Testing](Testing.md)).
+Run the automated tests with `python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py` (or `wsl_docker.py test`; add `--plan` to preview; legacy `Test-WithPostgres.ps1` and `wsl-docker.ps1` remain side-by-side), which starts a separate throwaway PostgreSQL server instead of using the development database (see [Testing](Testing.md)).
 
 ## Production container
 
@@ -121,7 +123,7 @@ After every release, complete the [development cleanup review](../AGENTS.md#loca
 before reporting completion; ordinary commits need no separate cleanup receipt.
 Retain release/rollback/audit evidence and warm build/dependency caches; remove
 only verified task-owned disposable files and eligible completed worktrees.
-`Workspace-Maintenance.ps1 -Mode Clean` is a separate, explicitly authorized
+`eng/workspace_maintenance.py --mode Clean` (legacy `Workspace-Maintenance.ps1 -Mode Clean`) is a separate, explicitly authorized
 reset, not an automatic release step. No release script currently calls it.
 Deploy by digest. The runtime:
 
@@ -189,18 +191,20 @@ For application compatibility checks, use the test harness's disposable,
 tmpfs-backed PG19 mode instead of editing a Compose file:
 
 ```powershell
-pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Project Unit,Component,Integration -Postgres19Candidate
+python -B D:\Projects\PremiereCalendar\eng\test_with_postgres.py --project Unit,Component,Integration --postgres19-candidate
 ```
 
 The helper records the selected PostgreSQL image in its result-cache key and
 rejects this option on the native lane. Browser tests can be added with
-`-Project All -DevImage <prepared-browser-image> -CacheFlavor glibc`.
+`--project All --dev-image <prepared-browser-image> --cache-flavor glibc`. Legacy
+`pwsh -File D:\Projects\PremiereCalendar\eng\Test-WithPostgres.ps1 -Postgres19Candidate`
+remains side-by-side during transition.
 
 Restore only a checksum-verified `pg_dump` into this new instance, run
 `database verify` with an application image in an isolated validation setup,
 and exercise the release gates before proposing a production migration plan.
-For the full local release gates, pass `-Postgres19Candidate` to
-`eng/release/Initialize-Release.ps1`; that bundle records the image and routes
+For the full local release gates, pass `--postgres19-candidate` to
+`eng/release/initialize_release.py` (legacy `-Postgres19Candidate` to `Initialize-Release.ps1`); that bundle records the image and routes
 disposable tests, smoke and the isolated production-backup restore check to
 PostgreSQL 19.0. The regular bundle default remains PostgreSQL 18.
 The data migration between major versions is a dump/restore operation; this

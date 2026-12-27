@@ -43,14 +43,14 @@ Render completion means **server render commit**, not a browser paint or image-l
 
 ## Investigating a later load
 
-On the installed container the default directory is `/app/App_Data/logs/performance`, backed by NAS app data. From the Windows host, read it through the NAS share (the full script path works from any folder):
+On the installed container the default directory is `/app/App_Data/logs/performance`, backed by NAS app data. From the Windows host, read it through the NAS share (the full script path works from any folder; legacy `D:\Projects\PremiereCalendar\eng\Read-CalendarPerformance.ps1` remains side-by-side):
 
 ```powershell
-& D:\Projects\PremiereCalendar\eng\Read-CalendarPerformance.ps1 -LogDirectory '<performance directory>' -WeekStart '2026-08-31' -Summary
-& D:\Projects\PremiereCalendar\eng\Read-CalendarPerformance.ps1 -LogDirectory '<performance directory>' -LoadId '<load GUID>'
+python -B D:\Projects\PremiereCalendar\eng\read_calendar_performance.py --log-directory '<performance directory>' --week-start '2026-08-31' --summary
+python -B D:\Projects\PremiereCalendar\eng\read_calendar_performance.py --log-directory '<performance directory>' --load-id '<load GUID>'
 ```
 
-The reader follows load-to-job links and shares active files safely with the writer/retention process. It keeps at most 100,000 matching events by default; `-MaximumEvents` can increase this to 500,000. Truncation emits a warning. Summary percentiles describe retained matching events, not all production traffic or a complete retention period.
+The reader follows load-to-job links and shares active files safely with the writer/retention process. It keeps at most 100,000 matching events by default; `--maximum-events` can increase this to 500,000. Truncation emits a warning. Summary percentiles describe retained matching events, not all production traffic or a complete retention period.
 
 Local Debug capture of 10,000 detailed events took approximately 293–339 ms, followed by 8–17 ms for durable drain/flush; producer allocations were approximately 1,957 bytes per event, with roughly 5.3 MiB saved including warmup. A default-capacity burst persisted all 10,000 with no drops. Controlled blocked-writer tests verify bounded overflow, health responsiveness and persisted loss markers. A permanently hung OS write may retain its background handle until the call returns or the process exits; capture and health remain responsive. Installed NAS overhead and retention duration depend on traffic and storage. Fine-grained history begins after installation and cannot reconstruct missing details from earlier loads.
 
