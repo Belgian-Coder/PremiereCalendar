@@ -92,7 +92,8 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
         await using var session = _itemEnrichmentCache is null ? null : await _itemEnrichmentCache.CreateSessionAsync(cancellationToken);
         using var scope = UseItemCacheSession(session);
         var snapshot = await ReadCalendarCacheAsync(start, end, filters, cancellationToken);
-        return snapshot.Items is { } items ? ApplyRequestedFilters(items, filters) : null;
+        // A partial week without any title says nothing; showing it would empty a subscribed calendar.
+        return snapshot.Items is { } items && (items.Count > 0 || !snapshot.HasPartialCache) ? ApplyRequestedFilters(items, filters) : null;
     }
 
     public async Task<IReadOnlyList<PremiereItem>> GetPremieresAsync(
@@ -1946,7 +1947,9 @@ public sealed partial class PremiereService : IPremiereService, IPremiereLoadPip
             TvdbId = FirstPositiveInt(allItems.Select(item => item.TvdbId)),
             WikidataId = CoalesceText(target.WikidataId, FirstText(allItems.Select(item => item.WikidataId))),
             ExternalProviderId = CoalesceText(target.ExternalProviderId, FirstText(allItems.Select(item => item.ExternalProviderId))),
-            ExternalCandidateKey = target.ExternalCandidateKey ?? FirstText(allItems.Select(item => item.ExternalCandidateKey)),
+            // A key with a TMDb number never belonged to an unverified row; prefer the one a title can be hidden under.
+            ExternalCandidateKey = FirstText(allItems.Select(item => item.ExternalCandidateKey).Where(key => key?.Contains(":tmdb:", StringComparison.Ordinal) == false))
+                ?? FirstText(allItems.Select(item => item.ExternalCandidateKey)),
             ExternalUrl = CoalesceText(target.ExternalUrl, FirstText(allItems.Select(item => item.ExternalUrl))),
             // Only the listed row may have found these at OMDb.
             Overview = CoalesceText(target.Overview, FirstText(allItems.Select(item => item.Overview))),

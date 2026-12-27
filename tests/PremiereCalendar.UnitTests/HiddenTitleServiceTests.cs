@@ -20,6 +20,28 @@ public sealed class HiddenTitleServiceTests
     }
 
     [Fact]
+    public async Task HidingAnUnverifiedEpisodeAlsoHidesLaterEpisodesOfItsSeries()
+    {
+        var service = new HiddenTitleService(new Store());
+        var first = Episode("unverified:1", 0) with { TvdbId = 9000, ExternalCandidateKey = "Series:tvdb:9000:20260504:1:1" };
+        var later = Episode("unverified:2", 0) with
+        {
+            PremiereDate = new DateOnly(2026, 5, 11),
+            TvdbId = 9000,
+            ExternalCandidateKey = "Series:tvdb:9000:20260511:1:2"
+        };
+
+        var hidden = Assert.Single(await service.HideAsync(first, CancellationToken.None));
+        var keys = HiddenTitleService.Keys([hidden]);
+        Assert.True(HiddenTitleService.IsHidden(later, keys));
+        Assert.True(HiddenTitleService.IsHidden(later with { CanonicalId = "tv:7:s1e2", TmdbId = 7 }, keys));
+        Assert.False(HiddenTitleService.IsHidden(later with { TvdbId = 9001 }, keys));
+
+        var shown = await service.ShowAsync(hidden.Key, CancellationToken.None);
+        Assert.False(HiddenTitleService.IsHidden(later, HiddenTitleService.Keys(shown)));
+    }
+
+    [Fact]
     public void ATitleWithoutANumberIsHiddenByItsOwnId()
         => Assert.Equal("external:abc", HiddenTitleService.KeyFor(Episode("external:abc", 0)));
 

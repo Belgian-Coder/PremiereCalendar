@@ -55,4 +55,6 @@ public sealed record ExternalPremiereCandidate(
     string? BackdropUrl = null,
     int? ReleaseYear = null,
     double? ImdbScore = null,
-    int? ImdbVoteCount = null);
+    int? ImdbVoteCount = null,
+    // The key from before a TMDb number was found; set when a candidate is mapped a second time.
+    string? CandidateKey = null);

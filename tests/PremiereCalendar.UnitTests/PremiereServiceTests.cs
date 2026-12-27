@@ -2483,6 +2483,47 @@ public sealed partial class PremiereServiceTests
     }
 
     [Fact]
+    public async Task GetPremieresAsync_AHiddenUnverifiedSeriesKeepsItsKeyWhenAnotherSourceKnowsTheTmdbNumber()
+    {
+        var day = new DateOnly(2026, 5, 4);
+        ExternalPremiereCandidate Show(int? tmdbId, string source) => new(PremiereMediaType.Series, day, "Late Match", tmdbId, null, 9000, source);
+        var schedule = new FakeDiscoveryProvider { DisplayName = "Schedule", Candidates = [Show(null, "TVmaze schedule")] };
+        var simkl = new FakeDiscoveryProvider { DisplayName = "SIMKL", Candidates = [Show(190, "Simkl")] };
+        var tmdb = new FakeTmdbClient();
+        async Task<PremiereItem> LoadAsync(params IPremiereDiscoveryProvider[] providers) => Assert.Single(await CreateService(tmdb, discoveryProviders: providers)
+            .GetPremieresAsync(day, day.AddDays(6), CancellationToken.None, filters: NewSeriesOnlyFilters()));
+
+        var unverified = await LoadAsync(schedule);
+        tmdb.FindResults[(PremiereMediaType.Series, "tvdb_id", "9000")] = 190;
+        var verified = await LoadAsync(schedule, simkl);
+
+        Assert.Equal(unverified.ExternalCandidateKey, verified.ExternalCandidateKey);
+    }
+
+    [Fact]
+    public async Task GetPremieresAsync_AHiddenUnverifiedSeriesStaysHiddenAfterItsDetailsAreCompleted()
+    {
+        var day = new DateOnly(2026, 5, 4);
+        var discovery = new FakeDiscoveryProvider
+        {
+            Candidates = [new ExternalPremiereCandidate(PremiereMediaType.Series, day, "Late Match", null, null, 9000, "Fake")]
+        };
+        var tmdb = new FakeTmdbClient();
+        tmdb.SeasonOneEpisodeOneDatesById[190] = day;
+        var clock = new ItemCacheClock();
+        var cache = ItemCacheCoordinator(new MemoryItemEnrichmentStore(clock), clock);
+        async Task<PremiereItem> LoadAsync() => Assert.Single(await CreateService(tmdb, discoveryProviders: [discovery], itemEnrichmentCache: cache)
+            .GetPremieresAsync(day, day.AddDays(6), CancellationToken.None, filters: NewSeriesOnlyFilters()));
+
+        var unverified = await LoadAsync();
+        tmdb.FindResults[(PremiereMediaType.Series, "tvdb_id", "9000")] = 190;
+        var verified = await LoadAsync();
+
+        Assert.Equal(190, verified.TmdbId);
+        Assert.Equal(unverified.ExternalCandidateKey, verified.ExternalCandidateKey);
+    }
+
+    [Fact]
     public async Task GetPremieresAsync_CollapsesEquivalentUnverifiedExternalCandidatesAndUnionsSources()
     {
         var tmdb = new FakeTmdbClient();

@@ -121,6 +121,23 @@ public sealed class SettingsBackupServiceSecretsTests
     }
 
     [Fact]
+    public async Task ImportingAHiddenTitleWithoutCandidateKeyKeepsTheStoredCandidateKey()
+    {
+        var store = new FakeStateStore();
+        var service = new SettingsBackupService(new FakeSettingsStore(SettingsWithSecrets()), store, TimeProvider.System);
+        await store.SetValueAsync(HiddenTitleService.StorageKey,
+            "[{\"key\":\"unverified:series:late:abc\",\"name\":\"Late Match\"}]", CancellationToken.None);
+        var backup = await service.ExportAsync(includeSecrets: false, CancellationToken.None);
+        await store.SetValueAsync(HiddenTitleService.StorageKey,
+            "[{\"key\":\"unverified:series:late:abc\",\"name\":\"Late Match\",\"candidateKey\":\"Series:tvdb:9000\"}]", CancellationToken.None);
+
+        await service.ImportAsync(backup, CancellationToken.None);
+
+        var merged = Assert.Single(HiddenTitleService.Read(await store.GetValueAsync(HiddenTitleService.StorageKey, CancellationToken.None))!);
+        Assert.Equal("Series:tvdb:9000", merged.CandidateKey);
+    }
+
+    [Fact]
     public async Task ARedactedExportLeavesOutAPasswordInAnAddress()
     {
         var settings = SettingsWithSecrets();

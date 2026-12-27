@@ -2761,6 +2761,7 @@ public partial class Calendar
     {
         try
         {
+            _hiddenTitlesReads++;
             UseHiddenTitles(await change());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -37,6 +37,29 @@ public sealed partial class CalendarPageTests
         component.WaitForAssertion(() => Assert.Contains(service.Calls, call => call.Start == new DateOnly(2026, 5, 11)));
     }
 
+    [Fact]
+    public void States_AnOlderHiddenTitlesReadDoesNotUndoAHide()
+    {
+        var service = new FakePremiereService
+        {
+            Items =
+            [
+                new PremiereItem
+                {
+                    CanonicalId = "movie:1", Type = PremiereItemType.MovieFirstRelease, MediaType = PremiereMediaType.Movie,
+                    TmdbId = 1, Title = "Unwanted Film", PremiereDate = new DateOnly(2026, 5, 4),
+                    OriginalLanguage = "en", RuntimeMinutes = 100
+                }
+            ]
+        };
+        var component = RenderStates(service, "/movies?week=2026-05-04");
+        component.WaitForAssertion(() => Assert.Single(component.FindAll("[data-canonical-id='movie:1']")));
+
+        component.Find("button.card-hide").Click();
+
+        component.WaitForAssertion(() => Assert.Empty(component.FindAll("[data-canonical-id='movie:1']")));
+    }
+
     private sealed class WaitingStateStore(Task hiddenTitlesRead) : IAppStateStore
     {
         private readonly InMemoryAppStateStore _inner = new();

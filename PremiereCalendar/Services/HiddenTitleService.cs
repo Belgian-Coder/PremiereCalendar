@@ -18,17 +18,22 @@ public sealed class HiddenTitleService(IAppStateStore store)
     /// <summary>The list changed; pages that are open on other devices read it again.</summary>
     public event Action? Changed;
 
-    // A whole series is hidden, so its later episodes stay hidden. A title without a TMDb number has only its own id.
+    // An unverified series can already have a series-level TVDB ID.
     public static string KeyFor(PremiereItem item) => item.TmdbId > 0
         ? PremiereIdentity.CanonicalId(item.MediaType, item.TmdbId)
-        : item.CanonicalId;
+        : SeriesTvdbKey(item) ?? item.CanonicalId;
+
+    private static string? SeriesTvdbKey(PremiereItem item)
+        => item.MediaType == PremiereMediaType.Series && item.TvdbId is > 0 ? $"tvdb-series:{item.TvdbId}" : null;
 
     /// <summary>An unverified title gets another id once TMDb has it; its candidate key stays.</summary>
     public static HashSet<string> Keys(IEnumerable<HiddenTitle> titles)
         => titles.SelectMany(title => new[] { title.Key, title.CandidateKey }).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
     public static bool IsHidden(PremiereItem item, IReadOnlySet<string> keys)
-        => keys.Contains(KeyFor(item)) || item.ExternalCandidateKey is { Length: > 0 } candidate && keys.Contains(candidate);
+        => keys.Contains(KeyFor(item))
+            || SeriesTvdbKey(item) is { } tvdbKey && keys.Contains(tvdbKey)
+            || item.ExternalCandidateKey is { Length: > 0 } candidate && keys.Contains(candidate);
 
     public async Task<IReadOnlyList<HiddenTitle>> GetAsync(CancellationToken cancellationToken)
         => Read(await store.GetValueAsync(StorageKey, cancellationToken)) ?? [];

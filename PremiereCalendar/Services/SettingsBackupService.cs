@@ -174,7 +174,9 @@ public sealed class SettingsBackupService
                     {
                         var fromFile = HiddenTitleService.Read(importedState.GetValueOrDefault(HiddenTitleService.StorageKey)) ?? [];
                         importedState[HiddenTitleService.StorageKey] = HiddenTitleService.Write(
-                            fromFile.Concat(hiddenHere).DistinctBy(title => title.Key));
+                            fromFile.Concat(hiddenHere)
+                                .GroupBy(title => title.Key, StringComparer.Ordinal)
+                                .Select(group => group.First() with { CandidateKey = group.Select(title => title.CandidateKey).FirstOrDefault(key => !string.IsNullOrEmpty(key)) }));
                     }
 
                     // Older files carry the record of what was seen. The one kept here stays as it is.
